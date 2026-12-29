@@ -28,6 +28,7 @@ import { namedCharacters } from "./named-chars"
 import { PrettyCode } from "./pretty-view"
 import { createPreviewScheduler } from "./preview-scheduler"
 import type { CellsResponse } from "./preview-protocol"
+import { createViewerStorage, preferenceKeys, readFolds, readNumber, readWrap } from "./viewer-storage"
 
 const ID = "local.mathematica-notebook"
 
@@ -208,7 +209,23 @@ function CellEditor(props: {
   )
 }
 
-export function NotebookViewer(props: FileViewerProps & { context: ExtensionContext }) {
+type NotebookViewerProps = FileViewerProps & {
+  context: ExtensionContext
+  persistence: ReturnType<typeof createViewerStorage>
+}
+
+const notebookFileKey = (file: FileViewerProps["file"]) => JSON.stringify([file.directory, file.absolutePath])
+
+export function NotebookViewer(props: NotebookViewerProps) {
+  return (
+    <Show when={notebookFileKey(props.file)} keyed>
+      {(key) => <NotebookFile {...props} fileKey={key} />}
+    </Show>
+  )
+}
+
+function NotebookFile(props: NotebookViewerProps & { fileKey: string }) {
+  const { directory, absolutePath } = props.file
   const [document, setDocument] = createSignal<ViewerContent>()
   const [folded, setFolded] = createSignal<Record<number, boolean>>({})
   const [drafts, setDrafts] = createSignal<Record<number, string>>({})
@@ -240,36 +257,29 @@ export function NotebookViewer(props: FileViewerProps & { context: ExtensionCont
   let runBatch = false
   const reloadGate = createReloadGate()
   const resize = createEditorResizeQueue((message) => props.context.log.debug(message))
+  const currentFile = () => alive && notebookFileKey(props.file) === props.fileKey
+  const font = props.persistence.preference(preferenceKeys.font)
+  const spacing = props.persistence.preference(preferenceKeys.spacing)
+  const wrap = props.persistence.preference(preferenceKeys.wrap)
+  void font.load(readNumber(0.7, 2.2), setFontScale, currentFile)
+  void spacing.load(readNumber(0.8, 1.5), setLineSpacing, currentFile)
+  void wrap.load(readWrap, setWordWrap, currentFile)
   const setFont = (value: number) => {
     const next = Math.min(2.2, Math.max(0.7, Math.round(value * 100) / 100))
     setFontScale(next)
-    try {
-      localStorage.setItem("oc-nb-font-scale", String(next))
-    } catch {}
+    void font.write(String(next))
   }
   const setSpacing = (value: number) => {
     const next = Math.min(1.5, Math.max(0.8, Math.round(value * 100) / 100))
     setLineSpacing(next)
-    try {
-      localStorage.setItem("oc-nb-line-height", String(next))
-    } catch {}
+    void spacing.write(String(next))
   }
   const setWrap = (value: boolean) => {
     setWordWrap(value)
-    try {
-      localStorage.setItem("oc-nb-wrap", value ? "1" : "0")
-    } catch {}
+    void wrap.write(value ? "1" : "0")
   }
   let formatRef: HTMLDivElement | undefined
   onMount(() => {
-    try {
-      const stored = Number(localStorage.getItem("oc-nb-font-scale"))
-      if (stored >= 0.7 && stored <= 2.2) setFontScale(stored)
-      const spacing = Number(localStorage.getItem("oc-nb-line-height"))
-      if (spacing >= 0.8 && spacing <= 1.5) setLineSpacing(spacing)
-      const wrap = localStorage.getItem("oc-nb-wrap")
-      if (wrap === "0" || wrap === "1") setWordWrap(wrap === "1")
-    } catch {}
     const dismiss = (event: PointerEvent) => {
       if (formatRef && !formatRef.contains(event.target as Node)) setFormatOpen(false)
     }
@@ -288,21 +298,14 @@ export function NotebookViewer(props: FileViewerProps & { context: ExtensionCont
   const cells = createMemo(() => applyOutline(document()?.cells ?? []))
   const visible = createMemo(() => visibleCells(cells(), folded()))
   const keepMounted = createMemo(() => pinnedCellPositions(visible(), focused(), composing()))
-  const foldKey = (path: string) => `oc-nb-fold:${path}`
-  const storedFolds = (path: string, revision: string) => {
-    try {
-      const stored = JSON.parse(localStorage.getItem(foldKey(path)) ?? "null")
-      if (stored && stored.revision === revision && stored.folds && typeof stored.folds === "object")
-        return stored.folds as Record<number, boolean>
-    } catch {}
-  }
+  let foldState: { revision: string; entry: ReturnType<typeof props.persistence.folds>; known: boolean } | undefined
   const persistFolds = (folds: Record<number, boolean>) => {
-    const revision = document()?.revision
-    try {
-      if (revision) localStorage.setItem(foldKey(props.file.absolutePath), JSON.stringify({ revision, folds }))
-    } catch {}
+    if (!foldState || !currentFile()) return
+    foldState.known = true
+    void foldState.entry.write(JSON.stringify({ revision: foldState.revision, folds }))
   }
   const toggleFold = (cell: ViewerCell) => {
+    if (!currentFile()) return
     const next = { ...folded(), [cell.index]: !folded()[cell.index] }
     setFolded(next)
     persistFolds(next)
@@ -366,9 +369,9 @@ export function NotebookViewer(props: FileViewerProps & { context: ExtensionCont
   const call = <T,>(method: string, data: object = {}, signal?: AbortSignal) =>
     props.context.rpc.call<T>(
       method,
-      { path: props.file.absolutePath, ...data },
+      { path: absolutePath, ...data },
       {
-        directory: props.file.directory,
+        directory,
         signal,
         timeoutMs: method === "notebook.open" || method === "notebook.cells" ? 20_000 : 3_660_000,
       },
@@ -378,12 +381,13 @@ export function NotebookViewer(props: FileViewerProps & { context: ExtensionCont
       call<CellsResponse>("notebook.cells", { revision, indexes, kind: "preview" }, signal),
     (message) => props.context.log.debug(message),
   )
-  const adopt = (next: ViewerDocument) => {
+  const adopt = (next: ViewerDocument, saved = false) => {
+    if (!currentFile()) return
     reloadGate.invalidate()
     props.context.log.info(`notebook loaded path=${next.path} cells=${next.cells.length}`)
     const changed = document()?.revision !== next.revision || document()?.path !== next.path
     if (changed) previews.reset(next.revision)
-    const previousPath = document()?.path
+    const carried = saved && document()?.path === next.path && foldState?.known ? folded() : undefined
     batch(() => {
       // Do not retain next.outputs inside document as well as in the live outputs signal.
       setDocument(viewerContent(next))
@@ -397,15 +401,24 @@ export function NotebookViewer(props: FileViewerProps & { context: ExtensionCont
       if (changed) {
         setDetails({})
         setFull({})
-        // Fold state comes from the file's serialized group flags, overlaid by
-        // stored user folds for this revision, or by the live folds after a
-        // save (same path, stable cell indexes).
+        // Start with the file's group flags. Only our own save can carry live
+        // folds between revisions, since it preserves existing cell indexes.
         const base: Record<number, boolean> = {}
         for (const cell of next.cells) if (cell.closed) base[cell.index] = true
-        setFolded({
-          ...base,
-          ...(storedFolds(next.path, next.revision) ?? (previousPath === next.path ? folded() : {})),
-        })
+        const state = { revision: next.revision, entry: props.persistence.folds(directory, absolutePath), known: false }
+        foldState = state
+        setFolded({ ...base, ...carried })
+        if (carried) persistFolds(folded())
+        else {
+          void state.entry.load(
+            readFolds(state.revision),
+            (folds) => {
+              state.known = true
+              setFolded({ ...base, ...folds })
+            },
+            () => currentFile() && foldState === state,
+          )
+        }
       }
     })
     props.setDirty?.(false)
@@ -419,7 +432,7 @@ export function NotebookViewer(props: FileViewerProps & { context: ExtensionCont
       props.context.log.debug(
         `notebook rpc completed cells=${next.cells.length} rpcMs=${Math.round(performance.now() - started)}`,
       )
-      if (!alive || !request.current()) return
+      if (!currentFile() || !request.current()) return
       const current = untrack(document)
       if (!discard && current?.revision === next.revision && current.path === next.path) {
         // Same revision: previews are still valid — only outputs can differ.
@@ -478,7 +491,7 @@ export function NotebookViewer(props: FileViewerProps & { context: ExtensionCont
       }),
       append,
     })
-    if (alive) adopt(next)
+    adopt(next, true)
   }
   const run = async (cell: ViewerCell) => {
     const current = document()
@@ -964,9 +977,10 @@ export default defineWebExtension({
   apiVersion: 1,
   activate(context) {
     context.log.info("activating Mathematica Notebook viewer")
+    const persistence = createViewerStorage(context, (message) => context.log.warn(message))
     const viewer = context.fileViewers.register({
       id: "mathematica-notebook",
-      component: (props) => <NotebookViewer {...props} context={context} />,
+      component: (props) => <NotebookViewer {...props} context={context} persistence={persistence} />,
     })
     return () => viewer.dispose()
   },

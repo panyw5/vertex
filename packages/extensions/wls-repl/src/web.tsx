@@ -3,6 +3,7 @@ import { Button } from "@opencode-ai/ui/button"
 import { defineWebExtension, type ExtensionContext, type FileViewerProps } from "@opencode-ai/extension-kit/web"
 import "./web.css"
 import { messages } from "./i18n"
+import { watchLocale, type LocaleContext } from "./host-locale"
 import { createWlsHighlight } from "./highlight"
 import { VIRTUAL_THRESHOLD, centeredScrollTop, maxColumns, visibleRange } from "./viewport"
 
@@ -69,16 +70,14 @@ export function stripNamePrefix(name: string, definition: string): string {
   return definition
 }
 
-export function WlsViewer(props: FileViewerProps) {
-  const [locale, setLocale] = createSignal(document.documentElement.lang || "en")
+export function WlsViewer(props: FileViewerProps & { localeContext?: LocaleContext }) {
+  const [locale, setLocale] = createSignal("en")
   const t = createMemo(() => messages(locale()))
   onMount(() => {
-    const observer = new MutationObserver(() => setLocale(document.documentElement.lang || "en"))
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] })
+    onCleanup(watchLocale(props.localeContext, setLocale))
     bridge().log?.info(
       `wls viewer layout mounted ${JSON.stringify({ path: props.file.absolutePath, pinnedInput: true })}`,
     )
-    onCleanup(() => observer.disconnect())
   })
   createEffect(() => bridge().log?.info(`wls viewer locale ${locale()}`))
   const filePath = () => props.file.absolutePath
@@ -819,7 +818,10 @@ export default defineWebExtension({
   activate(context: ExtensionContext) {
     context.log.info("activating wls-repl viewer")
     setBridge({ rpc: context.rpc, events: context.events, log: context.log, settings: context.settings })
-    const registration = context.fileViewers.register({ id: "wls-repl", component: WlsViewer })
+    const registration = context.fileViewers.register({
+      id: "wls-repl",
+      component: (props) => <WlsViewer {...props} localeContext={context} />,
+    })
     return () => {
       registration.dispose()
       setBridge({})
