@@ -1110,6 +1110,8 @@ export class ExtensionInstallation extends HeyApiClient {
       id: string
       operationId?: string
       acceptRegistryUpgrade?: boolean
+      acceptPermissions?: boolean
+      acceptDowngrade?: boolean
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -1122,6 +1124,8 @@ export class ExtensionInstallation extends HeyApiClient {
             { in: "path", key: "id" },
             { in: "body", key: "operationId" },
             { in: "body", key: "acceptRegistryUpgrade" },
+            { in: "body", key: "acceptPermissions" },
+            { in: "body", key: "acceptDowngrade" },
           ],
         },
       ],

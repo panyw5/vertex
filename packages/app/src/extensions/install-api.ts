@@ -78,6 +78,10 @@ export function createInstallationApi(globalSDK: Pick<ReturnType<typeof useGloba
       const fields = { operationId: prepared.operationId, "x-opencode-extension-token": prepared.token }
       const upgrade =
         input.acceptRegistryUpgrade === undefined ? {} : { acceptRegistryUpgrade: input.acceptRegistryUpgrade }
+      const updateConsent = {
+        ...(input.acceptPermissions === undefined ? {} : { acceptPermissions: input.acceptPermissions }),
+        ...(input.acceptDowngrade === undefined ? {} : { acceptDowngrade: input.acceptDowngrade }),
+      }
       if (prepared.kind === "install")
         return result(() =>
           client.install(
@@ -91,7 +95,7 @@ export function createInstallationApi(globalSDK: Pick<ReturnType<typeof useGloba
           ),
         )
       if (prepared.kind === "update")
-        return result(() => client.update({ ...fields, ...upgrade, id: prepared.id }, noRedirect))
+        return result(() => client.update({ ...fields, ...upgrade, ...updateConsent, id: prepared.id }, noRedirect))
       return result(() => client.uninstall({ ...fields, id: prepared.id }, noRedirect))
     },
     async status(prepared: PreparedInstallation) {

@@ -19,7 +19,10 @@ import { isSha256Hex } from "@opencode-ai/util/extension-release"
 import {
   installationBlocked,
   installationArtifactMismatch,
+  installationCommitConsent,
   installationContributionSummary,
+  installationHasAddedPermissions,
+  installationIsDowngrade,
   installationOrigin,
   installationRetainedConflict,
   installationPublicResult,
@@ -287,9 +290,7 @@ export function ExtensionInstallationForm(props: ExtensionInstallationProps) {
     try {
       const result = await operation.operations.commitInstallation(operation.prepared, {
         enable: state.enable,
-        ...(operation.prepared.registryUpgrade ? { acceptRegistryUpgrade: true } : {}),
-        // Confirming a preview that shows leftover data means "delete it".
-        ...(installationRetainedConflict(operation.prepared) ? { discardRetainedData: true } : {}),
+        ...installationCommitConsent(operation.prepared),
       })
       console.info(
         `[extension-install] commit returned state=${result.state} committed=${result.committed} synced=${result.synced} current=${current(ticket)}`,
@@ -641,7 +642,15 @@ export function ExtensionInstallationForm(props: ExtensionInstallationProps) {
                   {(description) => <p data-preview="description">{description()}</p>}
                 </Show>
                 <Show when={prepared().versionChange || prepared().downgrade || prepared().sameVersion}>
-                  <p data-preview="version-change">
+                  <p
+                    data-preview="version-change"
+                    role={prepared().downgrade || prepared().versionChange === "downgrade" ? "alert" : undefined}
+                    class={
+                      prepared().downgrade || prepared().versionChange === "downgrade"
+                        ? "text-13-medium text-text-danger-base"
+                        : undefined
+                    }
+                  >
                     {t(
                       prepared().downgrade || prepared().versionChange === "downgrade"
                         ? "config.extensions.install.downgrade"
@@ -668,11 +677,20 @@ export function ExtensionInstallationForm(props: ExtensionInstallationProps) {
                 when={
                   installationArtifactMismatch(prepared().source) ||
                   prepared().hasServer ||
-                  (prepared().kind === "update" && prepared().permissionsAdded.length > 0) ||
+                  installationHasAddedPermissions(prepared()) ||
+                  installationIsDowngrade(prepared()) ||
                   prepared().warnings?.length
                 }
               >
-                <div data-preview="risks" class="flex flex-col gap-1 text-text-danger-base">
+                <div
+                  data-preview="risks"
+                  class="flex flex-col gap-1.5 rounded-lg border border-border-critical-base/40 bg-surface-critical-base/10 p-3 text-text-danger-base"
+                >
+                  <Show when={installationIsDowngrade(prepared())}>
+                    <p role="alert" data-preview="downgrade-warning" class="text-13-medium">
+                      {t("config.extensions.install.downgrade")}
+                    </p>
+                  </Show>
                   <Show when={installationArtifactMismatch(prepared().source)}>
                     {(host) => (
                       <p role="alert" class="break-all">
@@ -683,8 +701,8 @@ export function ExtensionInstallationForm(props: ExtensionInstallationProps) {
                   <Show when={prepared().hasServer}>
                     <p role="alert">{t("config.extensions.install.serverWarning")}</p>
                   </Show>
-                  <Show when={prepared().kind === "update" && prepared().permissionsAdded.length > 0}>
-                    <p role="alert">
+                  <Show when={installationHasAddedPermissions(prepared())}>
+                    <p role="alert" data-preview="permissions-added" class="text-13-medium">
                       {t("config.extensions.install.permissionsAdded")}
                       {t("config.extensions.install.colon")}
                       {prepared().permissionsAdded.map(permissionLabel).join("、")}

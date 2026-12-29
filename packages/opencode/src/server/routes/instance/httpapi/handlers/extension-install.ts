@@ -71,6 +71,8 @@ export const extensionInstallHandlers = HttpApiBuilder.group(RootHttpApi, "exten
           enable?: boolean
           acceptRegistryUpgrade?: boolean
           discardRetainedData?: boolean
+          acceptPermissions?: boolean
+          acceptDowngrade?: boolean
         }
         params?: { id: string }
       }) =>
@@ -80,7 +82,9 @@ export const extensionInstallHandlers = HttpApiBuilder.group(RootHttpApi, "exten
           const raw = yield* rawPayload
           if (
             kind === "uninstall" &&
-            ("enable" in raw || "acceptRegistryUpgrade" in raw || "discardRetainedData" in raw)
+            ["enable", "acceptRegistryUpgrade", "discardRetainedData", "acceptPermissions", "acceptDowngrade"].some(
+              (key) => key in raw,
+            )
           )
             return yield* new InvalidRequestError({ message: "Removal does not accept installation options" })
           return yield* run(async (service) => {
@@ -100,7 +104,11 @@ export const extensionInstallHandlers = HttpApiBuilder.group(RootHttpApi, "exten
                       acceptRegistryUpgrade: ctx.payload.acceptRegistryUpgrade,
                       discardRetainedData: ctx.payload.discardRetainedData,
                     }
-                  : { acceptRegistryUpgrade: ctx.payload.acceptRegistryUpgrade },
+                  : {
+                      acceptRegistryUpgrade: ctx.payload.acceptRegistryUpgrade,
+                      acceptPermissions: ctx.payload.acceptPermissions,
+                      acceptDowngrade: ctx.payload.acceptDowngrade,
+                    },
             )
           })
         })

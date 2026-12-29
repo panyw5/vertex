@@ -41,7 +41,7 @@ describe("createLocalInstallationOperations", () => {
     expect(sent.source).toMatchObject({ type: "local" })
   })
 
-  test("commit maps enable and registry upgrade flags", async () => {
+  test("commit maps enable, registry upgrade, permission, and downgrade flags", async () => {
     const calls: Array<{ op: string; payload: Record<string, unknown> }> = []
     const operations = createLocalInstallationOperations(async (op, payload) => {
       calls.push({ op, payload })
@@ -50,15 +50,31 @@ describe("createLocalInstallationOperations", () => {
     await operations.commitInstallation({ operationId: "op-1", token: "tok-1" } as never, {
       enable: true,
       acceptRegistryUpgrade: true,
+      acceptPermissions: true,
+      acceptDowngrade: true,
     })
     expect(calls[0]).toMatchObject({
       op: "commit",
       payload: {
         operationId: "op-1",
         token: "tok-1",
-        input: { enable: true, acceptRegistryUpgrade: true },
+        input: { enable: true, acceptRegistryUpgrade: true, acceptPermissions: true, acceptDowngrade: true },
       },
     })
+    await operations.commitInstallation({ operationId: "op-2", token: "tok-2" } as never, {
+      acceptPermissions: false,
+      acceptDowngrade: false,
+    })
+    expect(calls[1]).toMatchObject({
+      op: "commit",
+      payload: {
+        operationId: "op-2",
+        token: "tok-2",
+        input: { enable: false, acceptPermissions: false, acceptDowngrade: false },
+      },
+    })
+    await operations.commitInstallation({ operationId: "op-3", token: "tok-3" } as never, {})
+    expect(calls[2]?.payload.input).toEqual({ enable: false })
   })
 
   test("committed local installs refresh the manifest list and preserve unsynced durable success", async () => {

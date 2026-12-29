@@ -63,7 +63,7 @@ mock.module(${JSON.stringify(path.join(root, "src/cli/effect-cmd.ts"))}, () => (
 if (${JSON.stringify(mode)} === "format") {
   const { formatExtensionList, formatExtensionListJSON, formatInstallPreview, formatInstallResult, extensionInstallSource } = await import(${JSON.stringify(path.join(root, "src/cli/cmd/extension.ts"))})
   const source = { type: "archive", location: "https://example.test/pkg.tgz?signature=SIGNED_SECRET#PRIVATE", sha256: "a".repeat(64) }
-  const preview = { operationId: "operation", token: "CAPABILITY_SECRET", kind: "update", id: "test.cli", name: "cli-extension", oldVersion: "2.0.0", version: "1.0.0", versionChange: "downgrade", source, permissions: ["read"], permissionsAdded: [], permissionsRemoved: ["write"], enable: false }
+  const preview = { operationId: "operation", token: "CAPABILITY_SECRET", kind: "update", id: "test.cli", name: "cli-extension", oldVersion: "2.0.0", version: "1.0.0", versionChange: "downgrade", downgrade: true, source, permissions: ["read"], permissionsAdded: [], permissionsRemoved: ["write"], enable: false }
   console.log(formatInstallPreview(preview as any))
   console.log(formatExtensionList([{ ...preview, state: "disabled" }] as any))
   console.log(formatExtensionList([{ ...preview, state: "disabled", source: { type: "npm", spec: "pkg@1.0.0", registry: "https://registry.npmjs.org/?token=REGISTRY_SECRET" } }] as any))
@@ -104,7 +104,7 @@ if (${JSON.stringify(mode)}.startsWith("adapter")) {
       prepare: async (request: { kind: string }) => {
         kind = request.kind
         console.log("PREPARE:" + JSON.stringify(request))
-        return { operationId, token, expiresAt: Date.now() + 60000, kind, id, name: "CLI release fixture", version: "2.0.0", permissions: [], permissionsAdded: [], permissionsRemoved: [], contributes: {}, source, hasServer: false, enable: false, ...(mode.includes("upgrade") || mode.includes("tty") ? { expectedRegistryVersion: 2, registryUpgrade: { from: 2, to: 3 } } : {}) }
+        return { operationId, token, expiresAt: Date.now() + 60000, kind, id, name: "CLI release fixture", version: "2.0.0", permissions: [], permissionsAdded: [], permissionsRemoved: [], contributes: {}, source, hasServer: false, enable: false, ...(mode.includes("risk") && kind === "update" ? { oldVersion: "3.0.0", versionChange: "downgrade", downgrade: true, permissions: ["process:spawn"], permissionsAdded: ["process:spawn"] } : {}), ...(mode.includes("upgrade") || mode.includes("tty") ? { expectedRegistryVersion: 2, registryUpgrade: { from: 2, to: 3 } } : {}) }
       },
       commit: async (_operationId: string, _token: string, input: unknown) => {
         console.log("COMMIT:" + JSON.stringify(input))
@@ -194,6 +194,7 @@ describe("extension installation CLI (isolated offline processes)", () => {
     expect(result.code, result.output).toBe(0)
     expect(result.output).toContain("1.0.0 -> 2.0.0")
     expect(result.output).toContain("Permissions added: write-files")
+    expect(result.output).toContain("New permissions requested: write-files; confirming grants them.")
     expect(result.output).toContain("Permissions removed: read-files")
     expect((await store(context)).extensions["test.cli"].enabled).toBe(false)
     result = await cli(context, ["uninstall", "test.cli", "--purge-data", "--yes"])
@@ -322,6 +323,31 @@ describe("extension installation CLI (isolated offline processes)", () => {
     expect(result.output).not.toContain("PROMPT_SECRET")
   }, 90_000)
 
+  test("update confirmation forwards added-permission and downgrade acceptance only when previewed", async () => {
+    const context = await setup()
+    const args = ["update", "test.cli", "--version", "1.0.0"]
+    let result = await cli(context, args, {}, "adapter-risk")
+    expect(result.code, result.output).toBe(0)
+    expect(result.output).toContain("Permissions added: process:spawn")
+    expect(result.output).toContain("New permissions requested: process:spawn")
+    expect(result.output).toContain("Downgrade: 3.0.0 -> 2.0.0 installs an older version")
+    expect(result.output).toContain("CANCEL")
+    expect(result.output).not.toContain("COMMIT:")
+    result = await cli(context, [...args, "--yes"], {}, "adapter-risk")
+    expect(result.code, result.output).toBe(0)
+    expect(result.output).toContain(
+      'COMMIT:{"enable":false,"acceptRegistryUpgrade":false,"acceptPermissions":true,"acceptDowngrade":true}',
+    )
+    result = await cli(context, args, {}, "adapter-risk-tty-accept")
+    expect(result.code, result.output).toBe(0)
+    // TTY adapter modes also preview a registry upgrade, which keeps its own prompt.
+    expect(result.output.match(/CONFIRM:/g)?.length).toBe(2)
+    expect(result.output).toContain('"acceptRegistryUpgrade":true,"acceptPermissions":true,"acceptDowngrade":true')
+    result = await cli(context, [...args, "--yes"], {}, "adapter")
+    expect(result.code, result.output).toBe(0)
+    expect(result.output).toContain('COMMIT:{"enable":false,"acceptRegistryUpgrade":false}')
+  }, 90_000)
+
   test("release-current propagates upgrade permission only when explicitly authorized", async () => {
     const context = await setup()
     const args = ["update", "test.cli", "--release-current", "--yes"]
@@ -361,6 +387,7 @@ describe("extension installation CLI (isolated offline processes)", () => {
     const result = await cli(context, [], {}, "format")
     expect(result.code, result.output).toBe(0)
     expect(result.output).toContain("Version change: downgrade")
+    expect(result.output).toContain("Downgrade: 2.0.0 -> 1.0.0 installs an older version")
     expect(result.output).toContain("npm:pkg@1.0.0")
     expect(result.output).toContain('"type":"npm"')
     expect(result.output).toContain("committed=true synced=false cleanupPending=true")

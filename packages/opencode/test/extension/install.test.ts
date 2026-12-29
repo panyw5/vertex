@@ -770,9 +770,114 @@ describe("extension installation transactions", () => {
         sameVersion: versionChange === "same-version",
         downgrade: versionChange === "downgrade",
       })
-      expect((await context.installer.commit(prepared.operationId, prepared.token)).committed).toBe(true)
+      const confirmation = versionChange === "downgrade" ? { acceptDowngrade: true } : {}
+      expect((await context.installer.commit(prepared.operationId, prepared.token, confirmation)).committed).toBe(true)
       expect((await Registry.snapshot(id, context.registry)).row!.version).toBe(version)
     }
+  })
+
+  describe("update confirmations for added permissions and downgrades", () => {
+    async function prepareUpdate(context: Awaited<ReturnType<typeof setup>>, version: string, permissions: string[]) {
+      const previous = (await Registry.snapshot(id, context.registry)).row!
+      const location = previous.source.type === "archive" ? previous.source.location : ""
+      const bytes = (await fixture(version, { "different.js": `${version}:${permissions.join(",")}` }, permissions))
+        .bytes
+      await writeFile(location, bytes)
+      return context.installer.prepare({
+        kind: "update",
+        id,
+        source: { type: "local", path: location, sha256: sha(bytes) },
+      })
+    }
+
+    async function installWith(context: Awaited<ReturnType<typeof setup>>, version: string, permissions: string[]) {
+      const prepared = await context.installer.prepare({
+        kind: "install",
+        source: await context.archive(version, {}, permissions),
+      })
+      // A new installation is never gated by update-only confirmations.
+      expect(prepared.permissionsAdded).toEqual(permissions)
+      expect((await context.installer.commit(prepared.operationId, prepared.token)).committed).toBe(true)
+    }
+
+    test("added permissions are rejected without acceptPermissions and leave the registry untouched", async () => {
+      const context = await setup()
+      await installWith(context, "1.0.0", ["read-files"])
+      const before = await readFile(context.registry, "utf8")
+      const row = (await Registry.snapshot(id, context.registry)).row!
+      const prepared = await prepareUpdate(context, "2.0.0", ["read-files", "process:spawn"])
+      expect(prepared.permissionsAdded).toEqual(["process:spawn"])
+      for (const input of [{}, { acceptPermissions: false }, { acceptDowngrade: true }]) {
+        await expect(context.installer.commit(prepared.operationId, prepared.token, input)).rejects.toMatchObject({
+          code: "conflict",
+          message: "Added permissions require explicit confirmation",
+        })
+      }
+      await expect(
+        context.installer.commit(prepared.operationId, prepared.token, { acceptPermissions: "yes" } as never),
+      ).rejects.toMatchObject({ code: "invalid" })
+      expect(await readFile(context.registry, "utf8")).toBe(before)
+      expect(await stat(row.dir)).toBeDefined()
+      expect((await Registry.snapshot(id, context.registry)).row).toMatchObject({
+        version: "1.0.0",
+        installId: row.installId,
+      })
+      // The same prepared operation stays valid and commits once confirmed.
+      const result = await context.installer.commit(prepared.operationId, prepared.token, { acceptPermissions: true })
+      expect(result.committed).toBe(true)
+      expect((await Registry.snapshot(id, context.registry)).row!.version).toBe("2.0.0")
+    })
+
+    test("a downgrade is rejected without acceptDowngrade and commits once confirmed", async () => {
+      const context = await setup()
+      await installWith(context, "2.0.0", [])
+      const before = await readFile(context.registry, "utf8")
+      const prepared = await prepareUpdate(context, "1.0.0", [])
+      expect(prepared.downgrade).toBe(true)
+      expect(prepared.permissionsAdded).toEqual([])
+      for (const input of [{}, { acceptDowngrade: false }, { acceptPermissions: true }]) {
+        await expect(context.installer.commit(prepared.operationId, prepared.token, input)).rejects.toMatchObject({
+          code: "conflict",
+          message: "Version downgrade requires explicit confirmation",
+        })
+      }
+      await expect(
+        context.installer.commit(prepared.operationId, prepared.token, { acceptDowngrade: 1 } as never),
+      ).rejects.toMatchObject({ code: "invalid" })
+      expect(await readFile(context.registry, "utf8")).toBe(before)
+      expect((await Registry.snapshot(id, context.registry)).row!.version).toBe("2.0.0")
+      const result = await context.installer.commit(prepared.operationId, prepared.token, { acceptDowngrade: true })
+      expect(result.committed).toBe(true)
+      expect((await Registry.snapshot(id, context.registry)).row!.version).toBe("1.0.0")
+    })
+
+    test("a downgrade that also adds permissions needs both confirmations", async () => {
+      const context = await setup()
+      await installWith(context, "2.0.0", [])
+      const prepared = await prepareUpdate(context, "1.0.0", ["tools"])
+      await expect(
+        context.installer.commit(prepared.operationId, prepared.token, { acceptPermissions: true }),
+      ).rejects.toThrow("Version downgrade requires explicit confirmation")
+      await expect(
+        context.installer.commit(prepared.operationId, prepared.token, { acceptDowngrade: true }),
+      ).rejects.toThrow("Added permissions require explicit confirmation")
+      expect((await Registry.snapshot(id, context.registry)).row!.version).toBe("2.0.0")
+      const result = await context.installer.commit(prepared.operationId, prepared.token, {
+        acceptPermissions: true,
+        acceptDowngrade: true,
+      })
+      expect(result.committed).toBe(true)
+    })
+
+    test("an upgrade without new permissions needs no extra confirmation", async () => {
+      const context = await setup()
+      await installWith(context, "1.0.0", ["read-files", "tools"])
+      const prepared = await prepareUpdate(context, "2.0.0", ["read-files"])
+      expect(prepared.permissionsAdded).toEqual([])
+      expect(prepared.permissionsRemoved).toEqual(["tools"])
+      expect((await context.installer.commit(prepared.operationId, prepared.token)).committed).toBe(true)
+      expect((await Registry.snapshot(id, context.registry)).row!.version).toBe("2.0.0")
+    })
   })
 
   test("npm native root is rejected before granting a preview", async () => {

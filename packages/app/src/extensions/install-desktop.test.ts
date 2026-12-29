@@ -163,8 +163,16 @@ test("desktop release retains its source and hands the original descriptor to pr
     request: input,
     release: { url: releaseURL, descriptor: descriptorText, signature: "sig-document", path: "/tmp/test-download.tgz" },
   })
-  await app.operations.commitInstallation(prepared, { acceptRegistryUpgrade: true })
-  expect(app.calls.at(-1)?.payload.input.acceptRegistryUpgrade).toBe(true)
+  await app.operations.commitInstallation(prepared, {
+    acceptRegistryUpgrade: true,
+    acceptPermissions: true,
+    acceptDowngrade: true,
+  })
+  expect(app.calls.at(-1)?.payload.input).toMatchObject({
+    acceptRegistryUpgrade: true,
+    acceptPermissions: true,
+    acceptDowngrade: true,
+  })
 })
 
 test("release-current uses the saved descriptor and preserves its update target", async () => {

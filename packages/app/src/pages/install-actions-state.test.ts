@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test"
 import {
   installationArtifactMismatch,
+  installationCommitConsent,
   installationContributionSummary,
   installationDownloadHost,
+  installationHasAddedPermissions,
+  installationIsDowngrade,
   installationOrigin,
   installationRetainedConflict,
   installationGitHubBlobUrl,
@@ -275,5 +278,58 @@ describe("retained data decision", () => {
     expect(
       installationRetainedConflict({ retainedData: { source, settings: 0, secrets: 0, files: true } })?.files,
     ).toBe(true)
+  })
+})
+
+describe("commit consent flags", () => {
+  test("includes acceptPermissions and acceptDowngrade only for matching update previews", () => {
+    expect(
+      installationCommitConsent({
+        kind: "update",
+        permissionsAdded: ["network"],
+        downgrade: true,
+        versionChange: "downgrade",
+        registryUpgrade: { from: 2, to: 3 },
+      }),
+    ).toEqual({
+      acceptRegistryUpgrade: true,
+      acceptPermissions: true,
+      acceptDowngrade: true,
+    })
+
+    expect(
+      installationCommitConsent({
+        kind: "update",
+        permissionsAdded: [],
+        downgrade: false,
+        versionChange: "downgrade",
+      }),
+    ).toEqual({ acceptDowngrade: true })
+
+    expect(
+      installationCommitConsent({
+        kind: "update",
+        permissionsAdded: [],
+        downgrade: false,
+        versionChange: "upgrade",
+      }),
+    ).toEqual({})
+
+    // Install previews never send update-only permission or downgrade consents.
+    expect(
+      installationCommitConsent({
+        kind: "install",
+        permissionsAdded: ["fs:read"],
+        downgrade: true,
+        versionChange: "downgrade",
+      }),
+    ).toEqual({})
+
+    expect(installationIsDowngrade({ kind: "update", downgrade: true })).toBe(true)
+    expect(installationIsDowngrade({ kind: "update", versionChange: "downgrade" })).toBe(true)
+    expect(installationIsDowngrade({ kind: "install", downgrade: true })).toBe(false)
+    expect(installationHasAddedPermissions({ kind: "update", permissionsAdded: ["fs:read"] })).toBe(true)
+    expect(installationHasAddedPermissions({ kind: "update", permissionsAdded: [] })).toBe(false)
+    expect(installationHasAddedPermissions({ kind: "install", permissionsAdded: ["fs:read"] })).toBe(false)
   })
 })

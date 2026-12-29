@@ -1465,6 +1465,12 @@
                   },
                   "acceptRegistryUpgrade": {
                     "type": "boolean"
+                  },
+                  "acceptPermissions": {
+                    "type": "boolean"
+                  },
+                  "acceptDowngrade": {
+                    "type": "boolean"
                   }
                 },
                 "required": ["operationId"],

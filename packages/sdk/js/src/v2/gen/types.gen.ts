@@ -7279,6 +7279,8 @@ export type ExtensionInstallationUpdateData = {
   body?: {
     operationId: string
     acceptRegistryUpgrade?: boolean
+    acceptPermissions?: boolean
+    acceptDowngrade?: boolean
   }
   headers: {
     "x-opencode-extension-token": string

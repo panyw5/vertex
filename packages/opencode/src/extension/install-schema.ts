@@ -56,6 +56,9 @@ export const ExtensionInstallInput = Schema.Struct({
 export const ExtensionUpdateInput = Schema.Struct({
   operationId: OperationID,
   acceptRegistryUpgrade: Schema.optional(Schema.Boolean),
+  // Server-enforced confirmations for previewed permissionsAdded / downgrade.
+  acceptPermissions: Schema.optional(Schema.Boolean),
+  acceptDowngrade: Schema.optional(Schema.Boolean),
 })
 export const ExtensionCommitInput = Schema.Struct({ operationId: OperationID })
 

@@ -70,6 +70,8 @@ export type InstallationStatus =
 export interface InstallationCommitInput {
   enable?: boolean
   acceptRegistryUpgrade?: boolean
+  acceptPermissions?: boolean
+  acceptDowngrade?: boolean
   /** The user chose to delete settings/data left by an install from another source. */
   discardRetainedData?: boolean
 }
@@ -300,6 +302,35 @@ export function installationContributionSummary(contributes: PreparedInstallatio
 export function installationRetainedConflict(prepared: Pick<PreparedInstallation, "retainedData">) {
   const retained = prepared.retainedData
   return retained && (retained.settings > 0 || retained.files) ? retained : undefined
+}
+
+/** Whether an update preview downgrades the installed version. */
+export function installationIsDowngrade(
+  prepared: Pick<PreparedInstallation, "kind" | "downgrade" | "versionChange">,
+): boolean {
+  return prepared.kind === "update" && (!!prepared.downgrade || prepared.versionChange === "downgrade")
+}
+
+/** Whether an update preview requests permissions not held by the installed version. */
+export function installationHasAddedPermissions(
+  prepared: Pick<PreparedInstallation, "kind" | "permissionsAdded">,
+): boolean {
+  return prepared.kind === "update" && prepared.permissionsAdded.length > 0
+}
+
+/** Explicit confirmation flags implied by confirming a prepared preview. */
+export function installationCommitConsent(
+  prepared: Pick<
+    PreparedInstallation,
+    "kind" | "registryUpgrade" | "permissionsAdded" | "downgrade" | "versionChange" | "retainedData"
+  >,
+): Omit<InstallationCommitInput, "enable"> {
+  return {
+    ...(prepared.registryUpgrade ? { acceptRegistryUpgrade: true } : {}),
+    ...(installationHasAddedPermissions(prepared) ? { acceptPermissions: true } : {}),
+    ...(installationIsDowngrade(prepared) ? { acceptDowngrade: true } : {}),
+    ...(installationRetainedConflict(prepared) ? { discardRetainedData: true } : {}),
+  }
 }
 
 // Do not forward service objects wholesale: capabilities must never reach callbacks, logs or the DOM.

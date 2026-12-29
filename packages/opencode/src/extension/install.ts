@@ -747,13 +747,14 @@ export function createInstaller(options: InstallerOptions = {}) {
               settings: retainedData.settings,
               files: retainedData.files,
             })
-          // Managed sources (never `path` here) may still declare `inline` —
-          // the declaration is advisory, never silently dropped (design §7).
+          // Managed sources (never `path` here) may still declare `inline`;
+          // the runtime ignores it and runs the process backend (design D8),
+          // but the declaration is surfaced, never silently dropped (§7).
           const warnings = [...manifest.warnings]
           const isolation = inlineIsolationWarning(pub.type, manifest)
           if (isolation) {
             warnings.push(isolation)
-            log.warn("extension declares inline isolation outside a path install", {
+            log.warn("extension declares inline isolation outside a path install; runtime will use process", {
               extension: manifest.id,
               source: pub.type,
             })
@@ -858,7 +859,13 @@ export function createInstaller(options: InstallerOptions = {}) {
   async function commit(
     operationId: string,
     token: string,
-    input: { enable?: boolean; acceptRegistryUpgrade?: boolean; discardRetainedData?: boolean } = {},
+    input: {
+      enable?: boolean
+      acceptRegistryUpgrade?: boolean
+      discardRetainedData?: boolean
+      acceptPermissions?: boolean
+      acceptDowngrade?: boolean
+    } = {},
   ): Promise<InstallResult> {
     return locked(operationId, async () => {
       const op = await capability(operationId, token)
@@ -874,11 +881,35 @@ export function createInstaller(options: InstallerOptions = {}) {
         invalid("Invalid registry upgrade confirmation")
       if (input.discardRetainedData !== undefined && typeof input.discardRetainedData !== "boolean")
         invalid("Invalid retained data confirmation")
+      if (input.acceptPermissions !== undefined && typeof input.acceptPermissions !== "boolean")
+        invalid("Invalid permissions confirmation")
+      if (input.acceptDowngrade !== undefined && typeof input.acceptDowngrade !== "boolean")
+        invalid("Invalid downgrade confirmation")
       const preview = op.preview
       log.info("commit started", { kind: op.kind, extensionID: preview.id, version: preview.version })
       if (preview.registryUpgrade && input.acceptRegistryUpgrade !== true) {
         log.warn("commit rejected; registry upgrade not confirmed", { kind: op.kind, extensionID: preview.id })
         throw new InstallError("conflict", "Registry format upgrade requires explicit confirmation")
+      }
+      // Updates that widen the granted permission set or move to an older
+      // version are enforced here, not only in the client: the previewed
+      // change must be confirmed explicitly before the registry is touched.
+      if (op.kind === "update" && preview.permissionsAdded.length > 0 && input.acceptPermissions !== true) {
+        log.warn("commit rejected; added permissions not confirmed", {
+          kind: op.kind,
+          extensionID: preview.id,
+          permissionsAdded: preview.permissionsAdded,
+        })
+        throw new InstallError("conflict", "Added permissions require explicit confirmation")
+      }
+      if (op.kind === "update" && preview.downgrade && input.acceptDowngrade !== true) {
+        log.warn("commit rejected; version downgrade not confirmed", {
+          kind: op.kind,
+          extensionID: preview.id,
+          oldVersion: preview.oldVersion,
+          version: preview.version,
+        })
+        throw new InstallError("conflict", "Version downgrade requires explicit confirmation")
       }
       const receipt: OperationReceipt = {
         id: op.id,

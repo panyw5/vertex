@@ -44,6 +44,8 @@ export function createLocalInstallationOperations(
             ...(input?.acceptRegistryUpgrade === undefined
               ? {}
               : { acceptRegistryUpgrade: input.acceptRegistryUpgrade }),
+            ...(input?.acceptPermissions === undefined ? {} : { acceptPermissions: input.acceptPermissions }),
+            ...(input?.acceptDowngrade === undefined ? {} : { acceptDowngrade: input.acceptDowngrade }),
             ...(input?.discardRetainedData ? { discardRetainedData: true } : {}),
           },
         }),

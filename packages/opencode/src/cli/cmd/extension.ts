@@ -153,6 +153,12 @@ export function formatInstallPreview(preview: InstallPreview, enable = false, pu
     `Permissions removed: ${preview.permissionsRemoved.map(text).join(", ") || "none"}`,
   ]
   if (preview.versionChange) lines.push(`Version change: ${preview.versionChange}`)
+  if (preview.downgrade)
+    lines.push(
+      `Downgrade: ${text(preview.oldVersion ?? "")} -> ${text(preview.version)} installs an older version; confirming accepts it.`,
+    )
+  if (preview.kind === "update" && preview.permissionsAdded.length)
+    lines.push(`New permissions requested: ${preview.permissionsAdded.map(text).join(", ")}; confirming grants them.`)
   if (preview.warnings?.length) lines.push(`Warnings: ${preview.warnings.map(text).join(", ")}`)
   if (preview.registryUpgrade)
     lines.push(
@@ -266,11 +272,23 @@ function applyInstallation(request: InstallRequest, yes: boolean, enable = false
       UI.println(formatInstallResult(result))
       return
     }
+    // The operation confirmation (interactive prompt or --yes) covers the
+    // previewed permission additions and version downgrade, which the server
+    // enforces as explicit flags. Registry upgrades keep their own gate above.
     const result = yield* installAttempt(() =>
       installer.commit(
         preview.operationId,
         preview.token,
-        request.kind === "uninstall" ? {} : { enable, acceptRegistryUpgrade },
+        request.kind === "uninstall"
+          ? {}
+          : request.kind === "install"
+            ? { enable, acceptRegistryUpgrade }
+            : {
+                enable,
+                acceptRegistryUpgrade,
+                ...(preview.permissionsAdded.length ? { acceptPermissions: true } : {}),
+                ...(preview.downgrade ? { acceptDowngrade: true } : {}),
+              },
       ),
     )
     UI.println(formatInstallResult(result))

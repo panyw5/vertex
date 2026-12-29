@@ -225,6 +225,35 @@ describe("extension installation API", () => {
     )
   })
 
+  test("forwards explicit permission and downgrade consent to update only", async () => {
+    const { api, client } = setup()
+    for (const acceptPermissions of [true, false]) {
+      for (const acceptDowngrade of [true, false]) {
+        await api.commit(prepared("update"), { acceptPermissions, acceptDowngrade })
+        expect(client.update).toHaveBeenLastCalledWith(
+          {
+            operationId: "operation-123",
+            "x-opencode-extension-token": token,
+            id: "example.viewer",
+            acceptPermissions,
+            acceptDowngrade,
+          },
+          { redirect: "error" },
+        )
+      }
+    }
+    await api.commit(prepared("install"), { acceptPermissions: true, acceptDowngrade: true })
+    expect(client.install).toHaveBeenLastCalledWith(
+      { operationId: "operation-123", "x-opencode-extension-token": token, enable: false },
+      { redirect: "error" },
+    )
+    await api.commit(prepared("uninstall"), { acceptPermissions: true, acceptDowngrade: true })
+    expect(client.uninstall).toHaveBeenLastCalledWith(
+      { operationId: "operation-123", "x-opencode-extension-token": token, id: "example.viewer" },
+      { redirect: "error" },
+    )
+  })
+
   test("prepares uninstall with its target and preserves explicit purgeData values", async () => {
     const data = prepared("uninstall")
     const { api, client } = setup(() => ({ data }))

@@ -220,6 +220,57 @@ describe("extension installation HTTP", () => {
     }
   })
 
+  test("update forwards explicit added-permission and downgrade acceptance; install does not", async () => {
+    for (const kind of ["install", "update"] as const) {
+      for (const value of [undefined, false, true]) {
+        const commits: Parameters<InstallationService["commit"]>[] = []
+        adapter({
+          async status() {
+            return { ...preview, kind, state: "prepared", committed: false }
+          },
+          async commit(...args) {
+            commits.push(args)
+            return { ...result, kind }
+          },
+        })
+        const response = await request(
+          kind === "install" ? "/global/extension/install" : `/global/extension/${id}/update`,
+          { operationId, ...(value === undefined ? {} : { acceptPermissions: value, acceptDowngrade: value }) },
+        )
+        expect(response.status).toBe(200)
+        expect(commits).toHaveLength(1)
+        const input = commits[0]?.[2] as Record<string, unknown> | undefined
+        expect(input?.acceptPermissions).toBe(kind === "update" ? value : undefined)
+        expect(input?.acceptDowngrade).toBe(kind === "update" ? value : undefined)
+      }
+    }
+  })
+
+  test("update rejects non-boolean confirmations and maps a missing confirmation to 409", async () => {
+    adapter({
+      async status() {
+        calls++
+        return { ...preview, kind: "update", state: "prepared", committed: false }
+      },
+    })
+    for (const body of [{ acceptPermissions: "yes" }, { acceptDowngrade: 1 }]) {
+      const response = await request(`/global/extension/${id}/update`, { operationId, ...body })
+      expect(response.status).toBe(400)
+    }
+    expect(calls).toBe(0)
+    adapter({
+      async status() {
+        return { ...preview, kind: "update", state: "prepared", committed: false }
+      },
+      async commit() {
+        throw new InstallError("conflict", "Added permissions require explicit confirmation")
+      },
+    })
+    const response = await request(`/global/extension/${id}/update`, { operationId })
+    expect(response.status).toBe(409)
+    expect(await response.text()).toContain("Added permissions require explicit confirmation")
+  })
+
   test("uninstall rejects raw registry upgrade and enable fields rather than silently stripping them", async () => {
     adapter({
       async status() {
@@ -227,7 +278,13 @@ describe("extension installation HTTP", () => {
         return { ...preview, kind: "uninstall", state: "prepared", committed: false }
       },
     })
-    for (const options of [{ acceptRegistryUpgrade: true }, { acceptRegistryUpgrade: false }, { enable: false }]) {
+    for (const options of [
+      { acceptRegistryUpgrade: true },
+      { acceptRegistryUpgrade: false },
+      { enable: false },
+      { acceptPermissions: true },
+      { acceptDowngrade: false },
+    ]) {
       const response = await request(`/global/extension/${id}`, { operationId, ...options }, token, "DELETE")
       expect(response.status).toBe(400)
     }
