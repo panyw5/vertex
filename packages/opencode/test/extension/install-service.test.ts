@@ -1,4 +1,4 @@
-import { afterEach, expect, spyOn, test } from "bun:test"
+import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test"
 import { createHash, randomUUID } from "node:crypto"
 import { chmod, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises"
 import os from "node:os"
@@ -28,6 +28,17 @@ import type { PluginInput } from "@opencode-ai/plugin"
 
 let id = ExtensionID.make("test.install-service")
 const original = process.env.OPENCODE_EXTENSION_REGISTRY_FILE
+// Design D8: a managed install's `inline` declaration is ignored, so this
+// suite opts into the inline backend through the global rollback switch
+// (design §10) to keep exercising in-process hooks after installation.
+const originalIsolation = process.env.OPENCODE_EXTENSION_ISOLATION
+beforeAll(() => {
+  process.env.OPENCODE_EXTENSION_ISOLATION = "inline"
+})
+afterAll(() => {
+  if (originalIsolation === undefined) delete process.env.OPENCODE_EXTENSION_ISOLATION
+  else process.env.OPENCODE_EXTENSION_ISOLATION = originalIsolation
+})
 const releases: Array<() => Promise<void>> = []
 const roots: string[] = []
 afterEach(async () => {
@@ -64,8 +75,9 @@ async function setup(sharedID?: ExtensionID) {
           manifestVersion: 1,
           id: fixtureID,
           displayName: "Install service fixture",
-          // T5.8: undeclared now defaults to process; this suite exercises the
-          // managed-install rollback path on the inline backend (design §10).
+          // T5.8/D8: managed installs ignore this declaration and run process;
+          // the suite-wide OPENCODE_EXTENSION_ISOLATION=inline rollback above
+          // keeps them inline (design §10).
           server: { isolation: "inline" },
         },
       }),

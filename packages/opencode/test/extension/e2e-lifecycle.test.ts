@@ -180,6 +180,10 @@ async function setup(isolation?: "inline" | "process") {
   const registry = path.join(root, "registry.json")
   const original = process.env.OPENCODE_EXTENSION_REGISTRY_FILE
   process.env.OPENCODE_EXTENSION_REGISTRY_FILE = registry
+  // Managed (archive) installs ignore a manifest `inline` declaration (design
+  // D8); the global rollback switch is the only way to exercise that backend.
+  const originalIsolation = process.env.OPENCODE_EXTENSION_ISOLATION
+  if (isolation === "inline") process.env.OPENCODE_EXTENSION_ISOLATION = "inline"
   const service = installation()
   const seen: Seen[] = []
   const listener = (event: { payload: { type: string; properties?: Seen } }) => {
@@ -205,6 +209,8 @@ async function setup(isolation?: "inline" | "process") {
       } finally {
         if (original === undefined) delete process.env.OPENCODE_EXTENSION_REGISTRY_FILE
         else process.env.OPENCODE_EXTENSION_REGISTRY_FILE = original
+        if (originalIsolation === undefined) delete process.env.OPENCODE_EXTENSION_ISOLATION
+        else process.env.OPENCODE_EXTENSION_ISOLATION = originalIsolation
         await rm(root, { recursive: true, force: true })
         // Global.Path.tmp is shared across test processes; remove our copies.
         await rm(path.join(Global.Path.tmp, "extension-modules", id), { recursive: true, force: true })

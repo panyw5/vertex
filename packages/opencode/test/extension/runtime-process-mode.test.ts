@@ -120,6 +120,8 @@ async function link(dir: string, extId = id, source?: Record<string, unknown>) {
     enabled: true,
     installedAt: Date.now(),
   }
+  // Release sources only decode in the v3 registry shape.
+  if (source?.type === "release") store.version = 3
   await writeFile(registry, JSON.stringify(store, null, 2))
 }
 
@@ -262,24 +264,49 @@ describe("extension runtime process mode", () => {
     expect(pid).not.toBe(process.pid)
   }, 20_000)
 
-  test("a managed install declaring inline stays inline, warns and reports the stable code (T5.8)", async () => {
-    const extId = "test.pmode-inline"
-    const pkg = await writePackageFor(extId, "inline")
-    await link(pkg, extId, {
-      type: "archive",
-      location: "https://example.com/fixture.tgz",
+  const managedSources: Record<string, Record<string, unknown>> = {
+    npm: { type: "npm", spec: "fixture-ext@1.0.0", registry: "https://registry.npmjs.org/", integrity: "sha512-x" },
+    archive: { type: "archive", location: "https://example.com/fixture.tgz", sha256: "a".repeat(64) },
+    release: {
+      type: "release",
+      descriptor: "https://example.com/release.json",
+      extensionID: "test.pmode-inline-release",
+      version: "1.0.0",
+      artifact: "https://example.com/fixture.tgz",
       sha256: "a".repeat(64),
-    })
-    const { pid } = await rpcFor(extId, "echo")
-    // Design §7/§10: the declaration is the documented rollback path — the
-    // backend keeps honoring it (same pid = in-process) while warning.
-    expect(pid).toBe(process.pid)
-    const info = await ExtensionRegistry.get(ExtensionID.make(extId))
-    expect(info.warnings).toEqual(["server.isolation:inline"])
-    await poll(async () => {
-      const text = await readFile(Log.file(), "utf8").catch(() => "")
-      return text.includes("declares inline isolation") && text.includes(extId) ? true : undefined
-    }, "inline-isolation warning was not written to the dev log")
+      descriptorSha256: "b".repeat(64),
+    },
+  }
+
+  for (const [kind, source] of Object.entries(managedSources)) {
+    test(`a managed ${kind} install declaring inline is forced onto the process backend (D8)`, async () => {
+      const extId = `test.pmode-inline-${kind}`
+      const pkg = await writePackageFor(extId, "inline")
+      await link(pkg, extId, source)
+      const { pid } = await rpcFor(extId, "echo")
+      // Design D8: inline is path-only. A distinct pid proves the declaration
+      // was ignored and the extension runs in a real worker process.
+      expect(pid).not.toBe(process.pid)
+      const info = await ExtensionRegistry.get(ExtensionID.make(extId))
+      expect(info.warnings).toEqual(["server.isolation:inline"])
+      await poll(async () => {
+        const text = await readFile(Log.file(), "utf8").catch(() => "")
+        return text.includes("declaration ignored, using process") && text.includes(extId) ? true : undefined
+      }, "ignored inline-isolation warning was not written to the dev log")
+    }, 20_000)
+  }
+
+  test("OPENCODE_EXTENSION_ISOLATION=inline still forces managed installs inline (global rollback)", async () => {
+    const extId = "test.pmode-inline-rollback"
+    const pkg = await writePackageFor(extId, "inline")
+    await link(pkg, extId, managedSources.archive)
+    process.env.OPENCODE_EXTENSION_ISOLATION = "inline"
+    try {
+      const { pid } = await rpcFor(extId, "echo")
+      expect(pid).toBe(process.pid)
+    } finally {
+      delete process.env.OPENCODE_EXTENSION_ISOLATION
+    }
   }, 20_000)
 
   test("a path install declaring inline runs inline without the managed-source warning", async () => {

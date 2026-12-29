@@ -27,10 +27,11 @@ export class CompatibilityError extends Error {
 
 /**
  * Stable warning code (design §7, remediation T5.8): `isolation: "inline"` is
- * honored for local `path` development installs only. A managed (non-path)
- * source that still declares inline keeps running on the inline backend — it
- * is the documented rollback path (design §10) — but the declaration is
- * surfaced through `Info.warnings`/install previews so it can converge.
+ * honored for local `path` development installs only (design D8). A managed
+ * (non-path) source that still declares inline has the declaration ignored and
+ * runs on the process backend; the code is surfaced through `Info.warnings`/
+ * install previews so the manifest can converge. Only the global
+ * `OPENCODE_EXTENSION_ISOLATION=inline` rollback (design §10) runs it inline.
  */
 export const ISOLATION_INLINE_WARNING = "server.isolation:inline"
 

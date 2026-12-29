@@ -255,15 +255,17 @@ function makeService(options: Options): Interface {
       : PROC_CREDIT_BYTES)
 
   /**
-   * Effective server isolation backend. Undeclared manifests run `process`
-   * (T5.8/D8: `inline` survives only as an explicit declaration on local `path`
-   * development installs). The environment kill-switch still forces the
-   * historical inline backend for every extension as the global rollback
-   * (design §10).
+   * Effective server isolation backend (design D8, T5.8). `inline` is honored
+   * only as an explicit declaration on local `path` development installs;
+   * managed sources (npm/archive/release) and undeclared manifests always run
+   * `process`, so the worker-side permission gates (`process:spawn`, `tools`)
+   * cannot be bypassed by a manifest field. The environment kill-switch
+   * `OPENCODE_EXTENSION_ISOLATION=inline` still forces the historical inline
+   * backend for every extension as the global rollback (design §10).
    */
-  function isolationOf(manifest: Loaded): "inline" | "process" {
+  function isolationOf(manifest: Loaded, sourceType: Source["type"]): "inline" | "process" {
     if (process.env.OPENCODE_EXTENSION_ISOLATION === "inline") return "inline"
-    return manifest.isolation ?? "process"
+    return sourceType === "path" && manifest.isolation === "inline" ? "inline" : "process"
   }
 
   class ExtensionPhaseTimeoutError extends Error {
@@ -846,17 +848,26 @@ function makeService(options: Options): Interface {
     entry.manifest = manifest
     entry.fingerprint = manifest.serverFingerprint
     entry.source = source
-    // A managed (non-path) install declaring `inline` still runs inline — it is
-    // the documented rollback path — but the declaration is development-only,
-    // so warn once per entry load and surface `server.isolation:inline` via
-    // Info.warnings/install previews (design §7, T5.8).
+    // `inline` is a development-only declaration (design D8): a managed
+    // (non-path) install declaring it is forced onto the process backend. Warn
+    // once per entry load that the declaration was ignored; the stable
+    // `server.isolation:inline` code is surfaced via Info.warnings/install
+    // previews (design §7, T5.8). The env kill-switch is the only way to run a
+    // managed install inline.
+    const isolation = isolationOf(manifest, sourceType)
     if (manifest.isolation === "inline" && sourceType !== "path") {
-      log.warn("extension declares inline isolation outside a path install", {
-        extension: manifest.id,
-        source: sourceType,
-      })
+      log.warn(
+        isolation === "process"
+          ? "extension declares inline isolation outside a path install; declaration ignored, using process"
+          : "extension declares inline isolation outside a path install; running inline via OPENCODE_EXTENSION_ISOLATION rollback",
+        {
+          extension: manifest.id,
+          source: sourceType,
+          effective: isolation,
+        },
+      )
     }
-    if (isolationOf(manifest) === "process") {
+    if (isolation === "process") {
       entry.isolated = true
       // Marker module: describe() reports the declared server surface while the
       // real module only exists inside the worker — it is imported lazily by

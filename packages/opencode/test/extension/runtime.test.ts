@@ -705,6 +705,17 @@ describe("extension mutation gate", () => {
 
 describe("extension runtime process pins", () => {
   const installId = "f2cf8c3b-4cb8-4a91-8449-2b655bda0df1"
+  // Managed (archive) rows ignore an inline declaration (design D8); these
+  // pin tests observe the inline importer, so they opt into the global
+  // OPENCODE_EXTENSION_ISOLATION=inline rollback (design §10).
+  const originalIsolation = process.env.OPENCODE_EXTENSION_ISOLATION
+  beforeEach(() => {
+    process.env.OPENCODE_EXTENSION_ISOLATION = "inline"
+  })
+  afterEach(() => {
+    if (originalIsolation === undefined) delete process.env.OPENCODE_EXTENSION_ISOLATION
+    else process.env.OPENCODE_EXTENSION_ISOLATION = originalIsolation
+  })
 
   afterEach(async () => {
     await rt.testing.reset()
