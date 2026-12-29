@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test"
-import { createRoot, getOwner } from "solid-js"
+import { catchError, createRoot, getOwner } from "solid-js"
 import { addExtensionStyle, ExtensionActivationManager, type ActivationDeps } from "./activation"
 import type { WebExtensionContext } from "./context"
 import type { ExtensionInfo } from "./types"
@@ -203,4 +203,27 @@ test("aborting a pending stylesheet removes its link without waiting for a load 
   } finally {
     append.mockRestore()
   }
+})
+
+test("a host registry rejection fails only this activation, never the owner's error boundary", async () => {
+  const boundary: unknown[] = []
+  const { manager, events, dispose } = createRoot((disposeRoot) => {
+    // catchError stands in for the app-level ErrorBoundary that owns the host.
+    let result!: ReturnType<typeof fixture>
+    catchError(
+      () => {
+        result = fixture(() => {}, {
+          registerCommand: () => {
+            throw new Error("Extension registered undeclared command: run")
+          },
+        })
+      },
+      (error) => boundary.push(error),
+    )
+    return { ...result, dispose: () => (result.dispose(), disposeRoot()) }
+  })
+  await expect(manager.activate(manifest())).rejects.toThrow("undeclared command: run")
+  expect(boundary).toEqual([])
+  expect(events).toContain("style removed")
+  dispose()
 })

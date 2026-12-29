@@ -8,6 +8,8 @@ import type { Disposable } from "./types"
 import { codeFenceDeclarations } from "./code-fence-declarations"
 import type { CompletionContribution } from "./completion-registry"
 
+const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
+
 export type { CompletionContribution } from "./completion-registry"
 
 export type FileViewerContribution = {
@@ -214,7 +216,23 @@ export function makeExtensionContext(deps: ContextDeps): WebExtensionContext {
   const registerDeclared = (guard: () => boolean, undeclared: string, failed: string, register: () => () => void) => {
     assertValid()
     if (!guard()) throw new Error(undeclared)
-    const dispose = runWithOwner(deps.owner, register)
+    // runWithOwner routes a thrown error to the owner's error handler (the
+    // app-level boundary) instead of rethrowing it. Capture it here so a host
+    // registry rejection fails only this extension's activation.
+    let error: unknown
+    let threw = false
+    const dispose = runWithOwner(deps.owner, () => {
+      try {
+        return register()
+      } catch (cause) {
+        threw = true
+        error = cause
+      }
+    })
+    if (threw) {
+      console.warn(`[ext:${deps.manifest.id}] registration rejected by host: ${errorText(error)}`)
+      throw error
+    }
     if (!dispose) throw new Error(failed)
     return add(dispose)
   }
