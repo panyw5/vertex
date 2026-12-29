@@ -72,9 +72,10 @@ export type ComposerAction = {
   run(input: ComposerInvocation): void | Promise<void>
 }
 
-export type WebExtensionContext = {
+export type WebExtensionContext = Partial<ReturnType<import("./host-services").HostServices>> & {
   readonly id: string
   readonly version: string
+  readonly signal: AbortSignal
   readonly fileViewers: { register(contribution: FileViewerContribution): Disposable }
   readonly toolRenderers: { register(contribution: ToolRendererContribution): Disposable }
   readonly panels: { register(contribution: PanelContribution): Disposable }
@@ -111,6 +112,7 @@ export type ContextDeps = {
   manifest: ExtensionInfo
   owner: Owner
   valid(): boolean
+  signal?: AbortSignal
   subscriptions: Disposable[]
   registerViewer(contribution: FileViewerContribution): () => void
   registerToolRenderer(contribution: ToolRendererContribution): () => void
@@ -129,7 +131,7 @@ export type ContextDeps = {
   }): Promise<unknown>
   listenEvents(name: string, listener: (data: unknown, meta: { directory?: string }) => void): () => void
   readSetting(key: string): unknown
-  updateSettings(patch: Record<string, unknown>): Promise<void>
+  updateSettings(patch: Record<string, unknown>, signal: AbortSignal): Promise<void>
 }
 
 export function extensionViewerID(extensionID: string, viewerID: string) {
@@ -164,7 +166,32 @@ export function declaredCompletion(manifest: ExtensionInfo, id: string) {
   return manifest.contributes.completions?.find((completion) => completion.id === id)
 }
 
+// Settle promptly on abort, even if the underlying operation ignores its signal.
+export async function runWithExtensionSignal<T>(signal: AbortSignal, run: () => Promise<T>): Promise<T> {
+  signal.throwIfAborted()
+  let abort: (() => void) | undefined
+  try {
+    const result = await new Promise<T>((resolve, reject) => {
+      abort = () => reject(signal.reason)
+      signal.addEventListener("abort", abort, { once: true })
+      run().then(resolve, reject)
+    })
+    signal.throwIfAborted()
+    return result
+  } finally {
+    if (abort) signal.removeEventListener("abort", abort)
+  }
+}
+
 export function makeExtensionContext(deps: ContextDeps): WebExtensionContext {
+  // Keep standalone context fixtures/callers working without a runtime owner.
+  const signal = deps.signal ?? new AbortController().signal
+  const valid = () => !signal.aborted && deps.valid()
+  const assertValid = () => {
+    signal.throwIfAborted()
+    if (!valid()) throw new Error(`Extension activation is stale: ${deps.manifest.id}`)
+  }
+
   const add = (dispose: () => void) => {
     let disposed = false
     const item = {
@@ -174,7 +201,9 @@ export function makeExtensionContext(deps: ContextDeps): WebExtensionContext {
         dispose()
       },
     }
-    deps.subscriptions.push(item)
+    // A host callback can synchronously deactivate while allocating a handle.
+    if (valid()) deps.subscriptions.push(item)
+    else item.dispose()
     return item
   }
 
@@ -183,7 +212,7 @@ export function makeExtensionContext(deps: ContextDeps): WebExtensionContext {
   }
 
   const registerDeclared = (guard: () => boolean, undeclared: string, failed: string, register: () => () => void) => {
-    if (!deps.valid()) throw new Error(`Extension activation is stale: ${deps.manifest.id}`)
+    assertValid()
     if (!guard()) throw new Error(undeclared)
     const dispose = runWithOwner(deps.owner, register)
     if (!dispose) throw new Error(failed)
@@ -196,6 +225,7 @@ export function makeExtensionContext(deps: ContextDeps): WebExtensionContext {
   return {
     id: deps.manifest.id,
     version: deps.manifest.version,
+    signal,
     fileViewers: {
       register(contribution) {
         return registerDeclared(
@@ -294,26 +324,33 @@ export function makeExtensionContext(deps: ContextDeps): WebExtensionContext {
       error: (message) => log("error", message),
     },
     rpc: {
-      call<T>(
+      async call<T>(
         method: string,
         input?: unknown,
         options?: { directory?: string; signal?: AbortSignal; timeoutMs?: number },
       ): Promise<T> {
-        return deps.callRpc({
-          method,
-          input,
-          directory: options?.directory,
-          signal: options?.signal,
-          timeoutMs: options?.timeoutMs,
-        }) as Promise<T>
+        assertValid()
+        const caller = options?.signal
+        const request = caller && deps.signal ? AbortSignal.any([signal, caller]) : caller ?? signal
+        const result = await runWithExtensionSignal(request, () =>
+          deps.callRpc({ method, input, directory: options?.directory, signal: request, timeoutMs: options?.timeoutMs }),
+        )
+        assertValid()
+        request.throwIfAborted()
+        return result as T
       },
     },
     events: {
       on(name, listener) {
-        // Registering an event listener allocates host state, so it must not
-        // outlive the activation that created it.
-        if (!deps.valid()) throw new Error(`Extension activation is stale: ${deps.manifest.id}`)
-        return add(deps.listenEvents(name, listener))
+        assertValid()
+        let listening = true
+        const unlisten = deps.listenEvents(name, (data, meta) => {
+          if (listening && valid()) listener(data, meta)
+        })
+        return add(() => {
+          listening = false
+          unlisten()
+        })
       },
     },
     settings: {
@@ -321,10 +358,12 @@ export function makeExtensionContext(deps: ContextDeps): WebExtensionContext {
       // reactive sources on every call, so consumers stay live in the client
       // build without requiring a memo owner at creation time.
       get<T>(key: string): Accessor<T | undefined> {
-        return () => deps.readSetting(key) as T | undefined
+        return () => (valid() ? (deps.readSetting(key) as T | undefined) : undefined)
       },
-      update(patch) {
-        return deps.updateSettings(patch)
+      async update(patch) {
+        assertValid()
+        await runWithExtensionSignal(signal, () => deps.updateSettings(patch, signal))
+        assertValid()
       },
     },
   }

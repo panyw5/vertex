@@ -208,7 +208,24 @@ export type ExtensionSettings = {
   update(patch: Record<string, unknown>): Promise<void>
 }
 
+export type ExtensionStore = {
+  get(key: string): Promise<string | null>
+  set(key: string, value: string): Promise<void>
+  remove(key: string): Promise<void>
+}
+
+export type HostSnapshot = Readonly<{ locale: string; theme: string }>
+
 export type ExtensionContext = {
+  readonly signal: AbortSignal
+  readonly host?: {
+    snapshot(): HostSnapshot
+    onChange(listener: (snapshot: HostSnapshot) => void): () => void
+  }
+  readonly storage?: {
+    readonly global: ExtensionStore
+    workspace(directory: string): ExtensionStore
+  }
   readonly id: string
   readonly version: string
   readonly fileViewers: {

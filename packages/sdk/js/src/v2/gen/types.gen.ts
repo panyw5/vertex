@@ -6895,6 +6895,58 @@ export type AppLogResponses = {
 
 export type AppLogResponse = AppLogResponses[keyof AppLogResponses]
 
+export type ExtensionStorageInput = {
+  op: "get" | "set" | "remove"
+  key: string
+  value?: string
+  directory?: string
+}
+
+export type ExtensionStorageData = {
+  body?: ExtensionStorageInput
+  path: {
+    extensionID: string
+  }
+  query?: never
+  url: "/global/extension/{extensionID}/storage"
+}
+
+export type ExtensionStorageErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * ForbiddenError
+   */
+  403: ForbiddenError
+  /**
+   * Not found
+   */
+  404: NotFoundError
+  /**
+   * ConflictError
+   */
+  409: ConflictError
+  /**
+   * PayloadTooLargeError
+   */
+  413: PayloadTooLargeError
+}
+
+export type ExtensionStorageError = ExtensionStorageErrors[keyof ExtensionStorageErrors]
+
+export type ExtensionStorageResponses = {
+  /**
+   * Extension storage result
+   */
+  200: {
+    value: string | null
+  }
+}
+
+export type ExtensionStorageResponse = ExtensionStorageResponses[keyof ExtensionStorageResponses]
+
 export type ExtensionListData = {
   body?: never
   path?: never

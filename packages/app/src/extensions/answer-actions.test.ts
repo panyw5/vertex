@@ -34,6 +34,7 @@ function fixture(activate: (ctx: WebExtensionContext) => unknown) {
       registerViewer: () => noop,
       registerToolRenderer: () => noop,
       registerCommand: () => noop,
+      registerCompletion: () => noop,
       registerPanel: (_manifest, panel, valid) => {
         panels.set(panel.id, valid)
         return () => {

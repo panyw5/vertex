@@ -126,6 +126,44 @@ describe("extension manifest", () => {
     await rejects(load(across), /duplicate code fence language: chart/)
   })
 
+  test("loads answer actions, composer actions, code fences and completions from one manifest", async () => {
+    await using tmp = await tmpdir()
+    // The same contribution id is reused across the four kinds on purpose:
+    // actions and code fences use per-kind namespaces, completions share the
+    // viewer/command/panel namespace, so none of these collide.
+    const contributes = {
+      answerActions: [
+        { id: "formula", title: "提取公式", icon: "sigma" },
+        { id: "copy", title: "复制公式" },
+      ],
+      composerActions: [{ id: "formula", title: "插入公式" }],
+      codeFences: [
+        { id: "formula", title: "公式预览", languages: ["latex", "tex"] },
+        { id: "chart", title: "图表预览", languages: ["chart"] },
+      ],
+      completions: [{ id: "formula", title: "LaTeX" }],
+    }
+    const root = await extensionPackage(tmp.path, {
+      id: "test.formulas",
+      activation: ["onCompletion:formula"],
+      fileViewers: null,
+      ...contributes,
+    })
+
+    const manifest = await load(root)
+    expect(manifest.activation).toEqual(["onCompletion:formula"])
+    expect(manifest.contributes).toEqual(contributes)
+
+    const clash = await extensionPackage(tmp.path, {
+      id: "test.formulas-clash",
+      activation: [],
+      fileViewers: null,
+      commands: [{ id: "formula", title: "Formula" }],
+      ...contributes,
+    })
+    await rejects(load(clash), /duplicate completion id: formula/)
+  })
+
   test("rejects ids, duplicate viewers, missing matchers and unknown activations", async () => {
     await using tmp = await tmpdir()
     const invalid = await extensionPackage(tmp.path, { id: "Invalid" })

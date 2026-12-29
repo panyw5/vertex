@@ -246,10 +246,16 @@ describe("install preview summary", () => {
       installationContributionSummary({
         completions: [{ id: "latex", title: "LaTeX" }],
         commands: [],
+        answerActions: [{ id: "extract", title: "Extract formulas" }],
+        composerActions: [{ id: "template", title: "Insert template" }],
+        codeFences: [{ id: "chart", title: "Chart preview", languages: ["chart"] }],
         settings: { path: { type: "string", title: "wolframscript path" } },
       }),
     ).toEqual([
       { kind: "completions", names: ["LaTeX"] },
+      { kind: "answerActions", names: ["Extract formulas"] },
+      { kind: "composerActions", names: ["Insert template"] },
+      { kind: "codeFences", names: ["Chart preview"] },
       { kind: "settings", names: ["wolframscript path"] },
     ])
     expect(installationContributionSummary({})).toEqual([])

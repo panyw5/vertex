@@ -126,6 +126,12 @@ const matrix = {
     toolRenderers: "frontend-realm",
     panels: "frontend-realm",
     answerActions: "frontend-realm",
+    composerActions: "frontend-realm",
+    codeFences: "frontend-realm",
+    completions: "frontend-realm",
+    signal: "frontend-realm",
+    host: "frontend-realm",
+    storage: "handle",
     commands: "frontend-realm",
     assets: "handle",
     log: "handle",
@@ -145,6 +151,9 @@ test("lifecycle transfer decisions preserve mutable outputs, callbacks and realm
   expect(matrix.pluginInput.$).toBe("managed-process")
   expect(matrix.webContext.fileViewers).toBe("frontend-realm")
   expect(matrix.webContext.answerActions).toBe("frontend-realm")
+  expect(matrix.webContext.composerActions).toBe("frontend-realm")
+  expect(matrix.webContext.codeFences).toBe("frontend-realm")
+  expect(matrix.webContext.completions).toBe("frontend-realm")
 })
 
 // ── Behavioral matrix (T5.3): same semantics under inline and process ─────

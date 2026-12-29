@@ -37,7 +37,7 @@ function visit() {
       undo = undefined
       last = 0
     },
-    record(prev: Prompt, prevCursor: number, next: Prompt, cursor: number, time: number) {
+    record(prev: Prompt, prevCursor: number, next: Prompt, cursor: number, time: number, isolated?: boolean) {
       const before = createInputUndoEntry(prev, prevCursor)
       // Seed from the model at the first edit, after route changes/hydration.
       undo = recordInputUndo({
@@ -46,8 +46,9 @@ function visit() {
         next: createInputUndoEntry(next, cursor),
         time,
         last,
+        isolated,
       })
-      last = time
+      last = isolated ? -Infinity : time
     },
     step(direction: "undo" | "redo") {
       const next = undo && stepInputUndo(undo, direction)

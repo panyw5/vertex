@@ -143,6 +143,22 @@ context.completions.register({
 - 占位提供者在首次查询时懒激活扩展，所以 `activation` 可写 `onCompletion:<id>`。
 - 示例：[`packages/extensions/latex-completion`](../extensions/latex-completion)。
 
+### 生命周期、宿主状态和持久存储
+
+每次激活获得独立的 `ctx.signal`。停用时宿主先取消该信号，再等待清理函数。请把信号传给自己的异步任务，并在清理时释放自行创建的资源。取消不能撤销服务端已提交的写入。兼容旧宿主的扩展应检测可选能力。
+
+```ts
+const initial = ctx.host?.snapshot()
+const unsubscribe = ctx.host?.onChange(({ locale, theme }) => {
+  // locale 是应用语言，theme 是主题 ID。只读快照不提供会话内容。
+})
+const zoom = await ctx.storage?.global.get("zoom")
+await ctx.storage?.workspace(directory).set("layout", JSON.stringify(layout))
+unsubscribe?.()
+```
+
+`onChange` 订阅后续变化，返回取消订阅函数；停用时统一释放。每个扩展的 `global` 和 `workspace(directory)` 保存独立的非敏感字符串，后者绑定显式工作区目录。`get` 在键不存在时返回 `null`，`remove` 删除键。网络失败、超过配额或扩展失效会使操作失败，请处理异常。保留或清除数据沿用扩展卸载策略。进程隔离和存储命名空间均不构成安全沙箱。
+
 ## Server API（`@opencode-ai/extension-kit/server`）
 
 server 入口默认导出 `defineServerExtension({...})`，两个生命周期钩子均可选：

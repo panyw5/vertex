@@ -34,6 +34,7 @@ function fixture(activate: (ctx: WebExtensionContext) => unknown) {
       registerToolRenderer: () => noop,
       registerPanel: () => noop,
       registerCommand: () => noop,
+      registerCompletion: () => noop,
       registerComposerAction: (item, action, valid) => actions.register(item.id, action, valid),
       onActivationFailed: actions.activationFailed,
       callRpc: async () => undefined,

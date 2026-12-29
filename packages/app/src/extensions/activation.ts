@@ -1,6 +1,7 @@
 import { createRoot, getOwner, runWithOwner, type Owner } from "solid-js"
 import {
   makeExtensionContext,
+  runWithExtensionSignal,
   type AnswerAction,
   type CodeFenceContribution,
   type CommandContribution,
@@ -102,9 +103,10 @@ export function missingContributions(
 }
 
 export type ActivationDeps = {
+  services?: import("./host-services").HostServices
   hostOwner: Owner
   importModule(url: string): Promise<WebExtensionModule>
-  addStyle(url: string, extensionID: string): Promise<() => void>
+  addStyle(url: string, extensionID: string, options?: { signal?: AbortSignal }): Promise<() => void>
   registerViewer(manifest: ExtensionInfo, contribution: FileViewerContribution): () => void
   registerToolRenderer(manifest: ExtensionInfo, contribution: ToolRendererContribution): () => void
   registerPanel(manifest: ExtensionInfo, contribution: PanelContribution, valid: () => boolean): () => void
@@ -130,12 +132,13 @@ export type ActivationDeps = {
     listener: (data: unknown, meta: { directory?: string }) => void,
   ): () => void
   readSetting(manifest: ExtensionInfo, key: string): unknown
-  updateSettings(manifest: ExtensionInfo, patch: Record<string, unknown>): Promise<void>
+  updateSettings(manifest: ExtensionInfo, patch: Record<string, unknown>, signal: AbortSignal): Promise<void>
   timeoutMs?: number
+  cleanupTimeoutMs?: number
 }
 
 type Runtime = {
-  generation: number
+  controller: AbortController
   manifest: ExtensionInfo
   promise?: Promise<void>
   cleanup?: () => void | Promise<void>
@@ -144,17 +147,16 @@ type Runtime = {
   styles: Array<() => void>
 }
 
+type Stopping = {
+  done: Promise<void>
+  queued?: { promise: Promise<void>; finish: (start: boolean) => void }
+}
+
 export class ExtensionActivationManager {
   private runtimes = new Map<string, Runtime>()
-  private epochs = new Map<string, number>()
+  private stopping = new Map<string, Stopping>()
 
   constructor(private deps: ActivationDeps) {}
-
-  private next(id: string) {
-    const value = (this.epochs.get(id) ?? 0) + 1
-    this.epochs.set(id, value)
-    return value
-  }
 
   get(id: string) {
     return this.runtimes.get(id)
@@ -166,44 +168,56 @@ export class ExtensionActivationManager {
   }
 
   async activate(manifest: ExtensionInfo) {
-    const existing = this.runtimes.get(manifest.id)
+    const id = manifest.id
+    const stopping = this.stopping.get(id)
+    if (stopping) {
+      if (!stopping.queued) {
+        const { promise, resolve } = Promise.withResolvers<void>()
+        stopping.queued = { promise, finish: (start) => resolve(start ? this.activate(manifest) : undefined) }
+      }
+      return stopping.queued.promise
+    }
+    const existing = this.runtimes.get(id)
     if (existing?.promise) return existing.promise
     if (existing) return
-    const generation = this.next(manifest.id)
-    const runtime: Runtime = { generation, manifest, subscriptions: [], styles: [] }
-    this.runtimes.set(manifest.id, runtime)
-    const task = withTimeout(
-      this.activateOne(runtime),
-      this.deps.timeoutMs ?? 10_000,
-      `Extension activation timed out: ${manifest.id}`,
-    )
-    runtime.promise = task
-    try {
-      await task
-    } catch (error) {
-      if (this.runtimes.get(manifest.id) === runtime) {
-        this.runtimes.delete(manifest.id)
-        this.next(manifest.id)
-        this.deps.onActivationFailed?.(manifest.id)
-        await this.disposeRuntime(runtime)
+    const runtime: Runtime = { controller: new AbortController(), manifest, subscriptions: [], styles: [] }
+    this.runtimes.set(id, runtime)
+    runtime.promise = Promise.resolve().then(async () => {
+      const signal = runtime.controller.signal
+      try {
+        await withTimeout(
+          runWithExtensionSignal(signal, () => this.activateOne(runtime)),
+          this.deps.timeoutMs ?? 10_000,
+          `Extension activation timed out: ${id}`,
+        )
+      } catch (error) {
+        if (this.runtimes.get(id) !== runtime) return
+        const stopped = this.stop(runtime)
+        try {
+          this.deps.onActivationFailed?.(id)
+        } finally {
+          await stopped
+        }
+        throw error
+      } finally {
+        if (this.runtimes.get(id) === runtime) runtime.promise = undefined
       }
-      throw error
-    } finally {
-      if (this.runtimes.get(manifest.id) === runtime) runtime.promise = undefined
-    }
+    })
+    return runtime.promise
   }
 
   private async activateOne(runtime: Runtime) {
     const web = runtime.manifest.web
     if (!web?.entry) throw new Error(`Extension has no web entry: ${runtime.manifest.id}`)
-    const valid = () => this.runtimes.get(runtime.manifest.id)?.generation === runtime.generation
+    const signal = runtime.controller.signal
+    const valid = () => this.runtimes.get(runtime.manifest.id) === runtime
     const base = new URL(web.base)
     if (base.origin === "null") throw new Error(`Extension has an invalid web origin: ${runtime.manifest.id}`)
 
     for (const style of web.styles) {
       const url = new URL(style, base)
       if (url.origin !== base.origin) throw new Error(`Extension style origin mismatch: ${runtime.manifest.id}`)
-      const remove = await this.deps.addStyle(url.href, runtime.manifest.id)
+      const remove = await this.deps.addStyle(url.href, runtime.manifest.id, { signal })
       if (!valid()) {
         remove()
         return
@@ -281,6 +295,7 @@ export class ExtensionActivationManager {
             manifest: runtime.manifest,
             owner: extensionOwner,
             valid,
+            signal,
             subscriptions: runtime.subscriptions,
             registerViewer: (contribution) =>
               track("fileViewers", contribution.id, () => this.deps.registerViewer(runtime.manifest, contribution)),
@@ -309,27 +324,28 @@ export class ExtensionActivationManager {
             callRpc: (input) => this.deps.callRpc(runtime.manifest, input),
             listenEvents: (name, listener) => this.deps.listenEvents(runtime.manifest, name, listener),
             readSetting: (key) => this.deps.readSetting(runtime.manifest, key),
-            updateSettings: (patch) => this.deps.updateSettings(runtime.manifest, patch),
+            updateSettings: (patch, signal) => this.deps.updateSettings(runtime.manifest, patch, signal),
           })
+          Object.assign(context, this.deps.services?.(runtime.manifest.id, signal))
           Promise.resolve()
             .then(() => {
               if (!valid()) return
               return (extension.activate as (context: WebExtensionContext) => unknown)(context)
             })
-            .then(async (cleanup) => {
+            .then((cleanup) => {
               if (typeof cleanup === "function") {
-                if (valid()) runtime.cleanup = cleanup as () => void | Promise<void>
-                else await Promise.resolve((cleanup as () => void | Promise<void>)()).catch(() => undefined)
+                const dispose = cleanup as () => void | Promise<void>
+                if (valid()) runtime.cleanup = dispose
+                // A stalled activation may return cleanup after its slot has
+                // been released. Run it without touching any host resources.
+                else void this.runCleanup(runtime.manifest.id, dispose)
               }
               resolve()
             }, reject)
         })
       })
     })
-    if (!valid()) {
-      await this.disposeRuntime(runtime)
-      return
-    }
+    if (!valid()) return
     const missing = missingContributions(runtime.manifest, registered)
     if (missing.length > 0) {
       const summary = missing.map((item) => `${item.kind}:${item.id}`).join(",")
@@ -339,26 +355,55 @@ export class ExtensionActivationManager {
   }
 
   async deactivate(id: string) {
-    this.next(id)
+    const stopping = this.stopping.get(id)
+    if (stopping) {
+      stopping.queued?.finish(false)
+      stopping.queued = undefined
+      return stopping.done
+    }
     const runtime = this.runtimes.get(id)
     if (!runtime) return
+    return this.stop(runtime)
+  }
+
+  private stop(runtime: Runtime) {
+    const id = runtime.manifest.id
     this.runtimes.delete(id)
-    await this.disposeRuntime(runtime)
+    const stopping: Stopping = {
+      done: Promise.resolve().then(async () => {
+        try {
+          await this.disposeRuntime(runtime)
+        } finally {
+          this.stopping.delete(id)
+          stopping.queued?.finish(true)
+        }
+      }),
+    }
+    this.stopping.set(id, stopping)
+    // Abort listeners may call back into the manager; publish the stop first.
+    runtime.controller.abort(new DOMException(`Extension activation is stale: ${id}`, "AbortError"))
+    return stopping.done
   }
 
   async disposeAll() {
-    await Promise.all([...this.runtimes.keys()].map((id) => this.deactivate(id)))
+    const ids = new Set([...this.runtimes.keys(), ...this.stopping.keys()])
+    await Promise.all([...ids].map((id) => this.deactivate(id)))
+  }
+
+  private async runCleanup(id: string, cleanup: () => void | Promise<void>) {
+    try {
+      await withTimeout(Promise.resolve(cleanup()), this.deps.cleanupTimeoutMs ?? 1_000, "Cleanup timed out")
+    } catch (error) {
+      console.warn(
+        `[extension-host] cleanup failed id=${id} error=${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
   }
 
   private async disposeRuntime(runtime: Runtime) {
-    try {
-      await Promise.resolve(runtime.cleanup?.())
-    } catch (error) {
-      console.warn(
-        `[extension-host] cleanup failed id=${runtime.manifest.id} error=${error instanceof Error ? error.message : String(error)}`,
-      )
-    }
+    const cleanup = runtime.cleanup
     runtime.cleanup = undefined
+    if (cleanup) await this.runCleanup(runtime.manifest.id, cleanup)
     for (const item of runtime.subscriptions.toReversed()) {
       try {
         item.dispose()
@@ -437,8 +482,14 @@ export async function activateWithStyleRecovery(input: {
   return false
 }
 
-export function addExtensionStyle(url: string, extensionID: string, options: { timeoutMs?: number } = {}) {
+export function addExtensionStyle(
+  url: string,
+  extensionID: string,
+  options: { timeoutMs?: number; signal?: AbortSignal } = {},
+) {
   return new Promise<() => void>((resolve, reject) => {
+    const signal = options.signal
+    signal?.throwIfAborted()
     const link = document.createElement("link")
     const asset = new URL(url, document.baseURI).pathname.split("/").at(-1) ?? "stylesheet"
     link.rel = "stylesheet"
@@ -456,6 +507,7 @@ export function addExtensionStyle(url: string, extensionID: string, options: { t
       clearTimeout(timer)
       link.removeEventListener("load", loaded)
       link.removeEventListener("error", failed)
+      signal?.removeEventListener("abort", abort)
     }
     const fail = (reason: string) => {
       if (settled) return
@@ -473,9 +525,17 @@ export function addExtensionStyle(url: string, extensionID: string, options: { t
       resolve(remove)
     }
     const failed = () => fail("failed to load")
+    const abort = () => {
+      if (settled) return
+      settled = true
+      cleanup()
+      remove()
+      reject(signal?.reason)
+    }
     const timer = setTimeout(() => fail("timed out"), options.timeoutMs ?? 4_000)
     link.addEventListener("load", loaded, { once: true })
     link.addEventListener("error", failed, { once: true })
+    signal?.addEventListener("abort", abort, { once: true })
     console.debug(`[extension-host] stylesheet loading id=${extensionID} asset=${asset}`)
     document.head.append(link)
   })

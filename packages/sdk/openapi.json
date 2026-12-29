@@ -1340,6 +1340,9 @@
                   },
                   "acceptRegistryUpgrade": {
                     "type": "boolean"
+                  },
+                  "discardRetainedData": {
+                    "type": "boolean"
                   }
                 },
                 "required": ["operationId"],
@@ -22103,6 +22106,124 @@
           }
         ]
       }
+    },
+    "/global/extension/{extensionID}/storage": {
+      "post": {
+        "tags": ["extension"],
+        "operationId": "extension.storage",
+        "parameters": [
+          {
+            "name": "extensionID",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*(\\.[a-z0-9][a-z0-9-]*)+$"
+            },
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Extension storage result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": ["value"],
+                  "additionalProperties": false,
+                  "description": "Extension storage result"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidRequestError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidRequestError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "PayloadTooLargeError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayloadTooLargeError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Plaintext string storage for an enabled extension. Omit directory for global storage; otherwise supply an existing absolute server directory. Set returns the written value; remove and missing keys return null.",
+        "summary": "Access extension storage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExtensionStorageInput"
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpencodeClient } from \"@opencode-ai/sdk\n\nconst client = createOpencodeClient()\nawait client.extension.storage({\n  ...\n})"
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -22813,6 +22934,20 @@
         "required": ["id", "title", "languages"],
         "additionalProperties": false
       },
+      "ExtensionCompletionContribution": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]*$"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": ["id", "title"],
+        "additionalProperties": false
+      },
       "ExtensionSettingDefinition": {
         "type": "object",
         "properties": {
@@ -22934,6 +23069,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ExtensionCodeFenceContribution"
+            }
+          },
+          "completions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExtensionCompletionContribution"
             }
           },
           "settings": {
@@ -23389,6 +23530,12 @@
           "name": {
             "type": "string"
           },
+          "displayName": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
           "oldVersion": {
             "type": "string"
           },
@@ -23528,6 +23675,78 @@
               }
             },
             "required": ["from", "to"],
+            "additionalProperties": false
+          },
+          "retainedData": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ExtensionPathSource"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ExtensionNpmSource"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ExtensionArchiveSource"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ExtensionReleaseSource"
+                  }
+                ]
+              },
+              "settings": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string",
+                    "enum": ["NaN"]
+                  },
+                  {
+                    "type": "string",
+                    "enum": ["Infinity"]
+                  },
+                  {
+                    "type": "string",
+                    "enum": ["-Infinity"]
+                  },
+                  {
+                    "type": "string",
+                    "enum": ["Infinity", "-Infinity", "NaN"]
+                  }
+                ]
+              },
+              "secrets": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string",
+                    "enum": ["NaN"]
+                  },
+                  {
+                    "type": "string",
+                    "enum": ["Infinity"]
+                  },
+                  {
+                    "type": "string",
+                    "enum": ["-Infinity"]
+                  },
+                  {
+                    "type": "string",
+                    "enum": ["Infinity", "-Infinity", "NaN"]
+                  }
+                ]
+              },
+              "files": {
+                "type": "boolean"
+              }
+            },
+            "required": ["source", "settings", "secrets", "files"],
             "additionalProperties": false
           },
           "hasServer": {
@@ -23716,6 +23935,12 @@
               "name": {
                 "type": "string"
               },
+              "displayName": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
               "oldVersion": {
                 "type": "string"
               },
@@ -23855,6 +24080,78 @@
                   }
                 },
                 "required": ["from", "to"],
+                "additionalProperties": false
+              },
+              "retainedData": {
+                "type": "object",
+                "properties": {
+                  "source": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/ExtensionPathSource"
+                      },
+                      {
+                        "$ref": "#/components/schemas/ExtensionNpmSource"
+                      },
+                      {
+                        "$ref": "#/components/schemas/ExtensionArchiveSource"
+                      },
+                      {
+                        "$ref": "#/components/schemas/ExtensionReleaseSource"
+                      }
+                    ]
+                  },
+                  "settings": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "string",
+                        "enum": ["NaN"]
+                      },
+                      {
+                        "type": "string",
+                        "enum": ["Infinity"]
+                      },
+                      {
+                        "type": "string",
+                        "enum": ["-Infinity"]
+                      },
+                      {
+                        "type": "string",
+                        "enum": ["Infinity", "-Infinity", "NaN"]
+                      }
+                    ]
+                  },
+                  "secrets": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "string",
+                        "enum": ["NaN"]
+                      },
+                      {
+                        "type": "string",
+                        "enum": ["Infinity"]
+                      },
+                      {
+                        "type": "string",
+                        "enum": ["-Infinity"]
+                      },
+                      {
+                        "type": "string",
+                        "enum": ["Infinity", "-Infinity", "NaN"]
+                      }
+                    ]
+                  },
+                  "files": {
+                    "type": "boolean"
+                  }
+                },
+                "required": ["source", "settings", "secrets", "files"],
                 "additionalProperties": false
               },
               "hasServer": {
@@ -41214,6 +41511,26 @@
             }
           }
         }
+      },
+      "ExtensionStorageInput": {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": ["get", "set", "remove"]
+          },
+          "key": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "directory": {
+            "type": "string"
+          }
+        },
+        "required": ["op", "key"],
+        "additionalProperties": false
       }
     }
   },

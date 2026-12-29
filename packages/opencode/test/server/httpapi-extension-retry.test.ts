@@ -5,6 +5,7 @@ import {
   createOpencodeClient,
   type ExtensionAnswerActionContribution,
   type ExtensionCodeFenceContribution,
+  type ExtensionCompletionContribution,
   type ExtensionComposerActionContribution,
 } from "@opencode-ai/sdk/v2"
 import { Context } from "effect"
@@ -149,6 +150,36 @@ test("extension list and detail transmit optional actions and code fences throug
   const oldDetail = await client.extension.get({ id: "test.legacy" }, { throwOnError: true })
   expect(oldDetail.data?.contributes).toBeDefined()
   expect(oldDetail.data?.contributes).not.toHaveProperty("codeFences")
+})
+
+test("one extension transmits actions, code fences and completions together through the SDK", async () => {
+  await using tmp = await tmpdir()
+  const answerActions: ExtensionAnswerActionContribution[] = [{ id: "formula", title: "提取公式" }]
+  const composerActions: ExtensionComposerActionContribution[] = [{ id: "formula", title: "插入公式" }]
+  const codeFences: ExtensionCodeFenceContribution[] = [{ id: "formula", title: "公式预览", languages: ["latex"] }]
+  const completions: ExtensionCompletionContribution[] = [{ id: "formula", title: "LaTeX" }]
+  const root = await extensionPackage(tmp.path, {
+    id: "test.all-points",
+    activation: ["onCompletion:formula"],
+    fileViewers: null,
+    answerActions,
+    composerActions,
+    codeFences,
+    completions,
+  })
+  await ExtensionRegistry.link(root)
+
+  const client = createOpencodeClient({
+    baseUrl: "http://localhost",
+    fetch: (input, init) =>
+      HttpApiApp.webHandler().handler(input instanceof Request ? input : new Request(input, init), context),
+  })
+  const expected = { answerActions, composerActions, codeFences, completions }
+  const list = await client.extension.list(undefined, { throwOnError: true })
+  expect(list.data?.find((item) => item.id === "test.all-points")?.contributes).toEqual(expected)
+  const detail = await client.extension.get({ id: "test.all-points" }, { throwOnError: true })
+  expect(detail.data?.contributes).toEqual(expected)
+  expect(detail.data?.activation).toEqual(["onCompletion:formula"])
 })
 
 test("retry rejects unknown, disabled, mutating and blocked extensions", async () => {

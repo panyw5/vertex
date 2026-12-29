@@ -119,6 +119,9 @@ import type {
   ExtensionInstallationUnlockResponses,
   ExtensionInstallationUpdateErrors,
   ExtensionInstallationUpdateResponses,
+  ExtensionStorageInput,
+  ExtensionStorageResponses,
+  ExtensionStorageErrors,
   ExtensionListErrors,
   ExtensionListResponses,
   ExtensionPrepareInput,
@@ -825,6 +828,41 @@ export class Settings extends HeyApiClient {
 }
 
 export class Extension extends HeyApiClient {
+  /**
+   * Access extension storage
+   *
+   * Plaintext string storage for an enabled extension. Omit directory for global storage; otherwise supply an existing absolute server directory. Set returns the written value; remove and missing keys return null.
+   */
+  public storage<ThrowOnError extends boolean = false>(
+    parameters: {
+      extensionID: string
+      extensionStorageInput?: ExtensionStorageInput
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "extensionID" },
+            { key: "extensionStorageInput", map: "body" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<ExtensionStorageResponses, ExtensionStorageErrors, ThrowOnError>({
+      url: "/global/extension/{extensionID}/storage",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
   /**
    * List extensions
    *

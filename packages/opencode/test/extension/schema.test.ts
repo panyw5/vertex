@@ -3,6 +3,7 @@ import { Schema } from "effect"
 import {
   AnswerActionContribution,
   CodeFenceContribution,
+  CompletionContribution,
   ComposerActionContribution,
   FileViewerContribution,
   Manifest,
@@ -68,6 +69,29 @@ describe("extension action schemas", () => {
         contributes: { answerActions: [action] },
       }),
     ).toThrow()
+  })
+})
+
+describe("extension contribution coexistence", () => {
+  test("one manifest keeps answer actions, composer actions, code fences and completions together", () => {
+    const contributes = {
+      answerActions: [{ id: "formula", title: "提取公式", icon: "sigma" }],
+      composerActions: [{ id: "formula", title: "插入公式" }],
+      codeFences: [{ id: "formula", title: "公式预览", languages: ["latex", "tex"] }],
+      completions: [{ id: "formula", title: "LaTeX" }],
+    }
+    const manifest = Schema.decodeUnknownSync(Manifest)({
+      manifestVersion: 1,
+      id: "test.formulas",
+      displayName: "Formulas",
+      activation: ["onCompletion:formula"],
+      contributes,
+    })
+    expect(manifest.activation).toEqual(["onCompletion:formula"])
+    expect(manifest.contributes).toEqual(contributes)
+    expect(Schema.decodeUnknownSync(CompletionContribution)(contributes.completions[0])).toEqual(
+      contributes.completions[0],
+    )
   })
 })
 

@@ -130,4 +130,20 @@ describe("composer history isolation", () => {
     expect(undo()).toBe(false)
     expect(input.prompt()).toEqual(text("unsent B"))
   })
+
+  test("isolated composer insertion stays a single undo step separate from typing", () => {
+    const input = composer({ draftID: "A" })
+    const now = 10_000
+    input.draft("a")
+    input.visit().record(text("a"), 1, text("ab"), 2, now)
+    input.visit().record(text("ab"), 2, text("ab$$x$$"), 7, now + 50, true)
+    input.visit().record(text("ab$$x$$"), 7, text("ab$$x$$!"), 8, now + 100)
+
+    expect(input.visit().step("undo")?.prompt).toEqual(text("ab$$x$$"))
+    expect(input.visit().step("undo")?.prompt).toEqual(text("ab"))
+    expect(input.visit().step("undo")?.prompt).toEqual(text("a"))
+    expect(input.visit().step("redo")?.prompt).toEqual(text("ab"))
+    expect(input.visit().step("redo")?.prompt).toEqual(text("ab$$x$$"))
+    expect(input.visit().step("redo")?.prompt).toEqual(text("ab$$x$$!"))
+  })
 })

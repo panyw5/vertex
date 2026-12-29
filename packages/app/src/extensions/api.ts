@@ -160,8 +160,17 @@ export type ExtensionBridgeDeps = {
 }
 
 export type ExtensionBridge = {
+  storage(
+    extensionID: string,
+    body: { op: "get" | "set" | "remove"; key: string; value?: string; directory?: string },
+    signal: AbortSignal,
+  ): Promise<string | null>
   rpc(input: { extensionID: string; method: string; input?: unknown; options?: ExtensionRpcOptions }): Promise<unknown>
-  updateSettings(input: { extensionID: string; patch: Record<string, unknown> }): Promise<Record<string, unknown>>
+  updateSettings(input: {
+    extensionID: string
+    patch: Record<string, unknown>
+    signal?: AbortSignal
+  }): Promise<Record<string, unknown>>
 }
 
 // Client-side fallback for extension RPCs: the server enforces its own budget
@@ -247,6 +256,23 @@ export function createExtensionBridge(deps: ExtensionBridgeDeps): ExtensionBridg
   }
 
   return {
+    async storage(extensionID, body, signal) {
+      const url = new URL(`/global/extension/${encodeURIComponent(extensionID)}/storage`, deps.serverURL())
+      const result = await request(url, {
+        method: "POST",
+        body,
+        signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+      })
+      if (
+        !result ||
+        typeof result !== "object" ||
+        !("value" in result) ||
+        (result.value !== null && typeof result.value !== "string")
+      ) {
+        throw new Error("Invalid extension storage response")
+      }
+      return result.value
+    },
     async rpc({ extensionID, method, input, options }) {
       const url = new URL(
         `/extension/${encodeURIComponent(extensionID)}/rpc/${encodeURIComponent(method)}`,
@@ -272,7 +298,7 @@ export function createExtensionBridge(deps: ExtensionBridgeDeps): ExtensionBridg
         abort.dispose()
       }
     },
-    async updateSettings({ extensionID, patch }) {
+    async updateSettings({ extensionID, patch, signal }) {
       // Secrets travel masked; the mask means "keep the stored value", so it is
       // stripped here as well — the web side never reads (or echoes) plaintext.
       const sanitized: Record<string, unknown> = {}
@@ -284,7 +310,7 @@ export function createExtensionBridge(deps: ExtensionBridgeDeps): ExtensionBridg
         `/global/extension/${encodeURIComponent(extensionID)}/settings`,
         `${deps.serverURL().replace(/\/+$/, "")}/`,
       )
-      const payload = await request(url, { method: "PATCH", body: sanitized })
+      const payload = await request(url, { method: "PATCH", body: sanitized, signal })
       if (
         typeof payload !== "object" ||
         payload === null ||

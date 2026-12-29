@@ -270,6 +270,9 @@ export type InstallationContributionKind =
   | "commands"
   | "panels"
   | "toolRenderers"
+  | "answerActions"
+  | "composerActions"
+  | "codeFences"
   | "settings"
 
 /** Declared features by kind with their manifest titles; empty kinds are omitted. */
@@ -285,6 +288,9 @@ export function installationContributionSummary(contributes: PreparedInstallatio
     { kind: "commands", names: (contributes.commands ?? []).map((item) => item.title) },
     { kind: "panels", names: (contributes.panels ?? []).map((item) => item.title) },
     { kind: "toolRenderers", names: (contributes.toolRenderers ?? []).map((item) => item.tool) },
+    { kind: "answerActions", names: (contributes.answerActions ?? []).map((item) => item.title) },
+    { kind: "composerActions", names: (contributes.composerActions ?? []).map((item) => item.title) },
+    { kind: "codeFences", names: (contributes.codeFences ?? []).map((item) => item.title) },
     { kind: "settings", names: settings },
   ]
   return rows.map((row) => ({ ...row, names: row.names.filter(Boolean) })).filter((row) => row.names.length > 0)

@@ -7,6 +7,7 @@ import {
   getOwner,
   onCleanup,
   onMount,
+  untrack,
   Show,
   useContext,
   type Component,
@@ -22,6 +23,8 @@ import { GenericTool } from "@opencode-ai/ui/basic-tool"
 import { isBuiltinToolRenderer, registerTool, type ToolProps } from "@opencode-ai/ui/message-part"
 import { useCommand, type CommandOption } from "@/context/command"
 import { useLanguage } from "@/context/language"
+import { useTheme } from "@opencode-ai/ui/theme"
+import { createHostServices } from "./host-services"
 import { useGlobalSDK } from "@/context/global-sdk"
 import { usePlatform } from "@/context/platform"
 import { useServer } from "@/context/server"
@@ -209,6 +212,13 @@ export function ExtensionHostProvider(props: ParentProps) {
   })
   const command = useCommand()
   const language = useLanguage()
+  const theme = useTheme()
+  const readHost = () => ({ locale: language.locale(), theme: theme.themeId() })
+  const services = createHostServices(readHost, bridge, () => globalSDK.client)
+  createEffect(() => {
+    const next = readHost()
+    untrack(() => services.publish(next))
+  })
   const [safe, setSafe, , safeReady] = persisted(
     Persist.global("extension.safeMode.v1"),
     createStore({ disabled: false }),
@@ -344,6 +354,7 @@ export function ExtensionHostProvider(props: ParentProps) {
     label: (key) => language.t(`config.extensions.codeFence.${key}`),
   })
   const manager = new ExtensionActivationManager({
+    services: services.bind,
     hostOwner: owner,
     importModule: importExtensionModule,
     addStyle: addExtensionStyle,
@@ -492,10 +503,11 @@ export function ExtensionHostProvider(props: ParentProps) {
     readSetting(extension, key) {
       return manifest(extension.id)?.settings?.[key]
     },
-    async updateSettings(extension, patch) {
+    async updateSettings(extension, patch, signal) {
       const serverURL = globalSDK.url
       const connection = globalSDK.client
-      const settings = await bridge.updateSettings({ extensionID: extension.id, patch })
+      const settings = await bridge.updateSettings({ extensionID: extension.id, patch, signal })
+      signal?.throwIfAborted()
       // The PATCH response is the authoritative masked snapshot for this
       // extension; apply it locally without a full manifest refetch. A late
       // response from a server the host no longer tracks is dropped instead
@@ -965,10 +977,23 @@ export function ExtensionHostProvider(props: ParentProps) {
     // Invalidate any in-flight refresh/reconcile so a pass parked on a slow
     // deactivation cannot re-register placeholders after the host is gone.
     refreshEpoch++
-    for (const id of placeholders.keys()) clearPlaceholders(id)
-    void manager.disposeAll().catch((error) => {
-      console.warn(`[extension-host] dispose failed error=${error instanceof Error ? error.message : String(error)}`)
-    })
+    const ids = [...new Set([...placeholders.keys(), ...registered.keys()])]
+    for (const id of ids) {
+      removeActions(id)
+      codeFences.remove(id)
+      if (!manager.get(id)) clearPlaceholders(id)
+    }
+    void manager
+      .disposeAll()
+      .catch((error) => {
+        console.warn(`[extension-host] dispose failed error=${error instanceof Error ? error.message : String(error)}`)
+      })
+      .finally(() => {
+        // Active runtimes restore their placeholders when disposed; clear them
+        // afterward so module-level registries (completions, viewers, tools)
+        // never retain dead placeholders from a torn-down host.
+        for (const id of ids) clearPlaceholders(id)
+      })
   })
 
   const setEnabledByID = async (id: string, enabled: boolean): Promise<{ info: ExtensionInfo; synced: boolean }> => {
