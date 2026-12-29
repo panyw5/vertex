@@ -468,6 +468,16 @@ export async function snapshot(id: ExtensionID, target = file()) {
   })
 }
 
+/** Keep the enabled row stable throughout a short data operation. Callers pin data before taking this lock. */
+export async function withEnabledRow<T>(id: ExtensionID, run: (row: RegistryRow) => Promise<T>, target = file()) {
+  return Flock.withLock(lock(target), async () => {
+    const row = (await readStore(target)).extensions[id]
+    if (!row) throw new NotFoundError(id)
+    if (!row.enabled) throw new ConflictError("Extension is disabled")
+    return run(row)
+  })
+}
+
 export async function snapshotAll(target = file()) {
   return Flock.withLock(lock(target), async () => {
     const store = await readStore(target)

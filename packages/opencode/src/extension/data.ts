@@ -25,6 +25,10 @@ function locations(id: string) {
   }
 }
 
+export function dataDirectory(id: string) {
+  return locations(id).data
+}
+
 function record(identity: DataIdentity, legacyLocation = false) {
   const paths = locations(identity.id)
   const source = identity.dataSource ?? identity.source

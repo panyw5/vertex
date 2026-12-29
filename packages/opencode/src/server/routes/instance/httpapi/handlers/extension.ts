@@ -6,7 +6,9 @@ import type { Loaded } from "@/extension/manifest"
 import { ExtensionRegistry, NotFoundError, SettingsError } from "@/extension/registry"
 import type { ExtensionID } from "@/extension/schema"
 import { ExtensionRuntime, ExtensionMutationError } from "@/extension/runtime"
-import { ConflictError } from "../errors"
+import { ExtensionStorage } from "@/extension/storage"
+import { LeaseError } from "@/extension/leases"
+import { ConflictError, ForbiddenError, InvalidRequestError, PayloadTooLargeError } from "../errors"
 import { RootHttpApi } from "../api"
 
 function notFound(error: Error) {
@@ -108,6 +110,42 @@ export const extensionHandlers = HttpApiBuilder.group(RootHttpApi, "extension", 
       return info
     })
 
+    const storage = Effect.fn("ExtensionHttpApi.storage")(function* (ctx: {
+      params: { extensionID: ExtensionID }
+      payload: typeof ExtensionStorage.Input.Type
+    }) {
+      if (disabled()) return yield* new ForbiddenError({ message: "Extensions are disabled" })
+      const id = ctx.params.extensionID
+      return yield* Effect.tryPromise({
+        try: () => ExtensionStorage.execute(id, ctx.payload),
+        catch: (error) => error,
+      }).pipe(
+        Effect.catch(
+          (
+            error,
+          ): Effect.Effect<
+            never,
+            HttpApiError.NotFound | ConflictError | InvalidRequestError | PayloadTooLargeError
+          > => {
+            if (error instanceof NotFoundError) return Effect.fail(new HttpApiError.NotFound({}))
+            if (error instanceof ExtensionStorage.InvalidInput) {
+              return Effect.fail(new InvalidRequestError({ message: error.message }))
+            }
+            if (error instanceof ExtensionStorage.QuotaExceeded) {
+              return Effect.fail(new PayloadTooLargeError({ message: error.message, maxBytes: error.maxBytes }))
+            }
+            if (error instanceof ExtensionRegistry.ConflictError) {
+              return Effect.fail(new ConflictError({ message: error.message, resource: id }))
+            }
+            if (error instanceof LeaseError && error.code === "busy") {
+              return Effect.fail(new ConflictError({ message: "Extension data is busy", resource: id }))
+            }
+            return Effect.die(error)
+          },
+        ),
+      )
+    })
+
     return handlers
       .handle("list", () => extension.list().pipe(Effect.orDie))
       .handle("get", get)
@@ -115,5 +153,6 @@ export const extensionHandlers = HttpApiBuilder.group(RootHttpApi, "extension", 
       .handle("disable", setEnabled(false))
       .handle("retry", retry)
       .handle("updateSettings", updateSettings)
+      .handle("storage", storage)
   }),
 )

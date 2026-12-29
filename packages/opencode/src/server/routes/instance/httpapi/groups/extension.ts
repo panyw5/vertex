@@ -1,8 +1,9 @@
 import { Schema } from "effect"
 import { HttpApi, HttpApiEndpoint, HttpApiError, HttpApiGroup, OpenApi } from "effect/unstable/httpapi"
 import { ExtensionID, Info } from "@/extension/schema"
+import { ExtensionStorage } from "@/extension/storage"
 import { Authorization } from "../middleware/authorization"
-import { ConflictError } from "../errors"
+import { ConflictError, ForbiddenError, InvalidRequestError, PayloadTooLargeError } from "../errors"
 import { described } from "./metadata"
 
 export const ExtensionPaths = {
@@ -12,6 +13,7 @@ export const ExtensionPaths = {
   disable: "/global/extension/:id/disable",
   retry: "/global/extension/:id/retry",
   settings: "/global/extension/:id/settings",
+  storage: "/global/extension/:extensionID/storage",
 } as const
 
 /**
@@ -75,6 +77,19 @@ export const ExtensionApi = HttpApi.make("extension").add(
           summary: "Update extension settings",
           description:
             "Apply a partial settings patch to a linked extension. Unknown keys, wrong value types and enum violations are rejected; secret values are returned masked.",
+        }),
+      ),
+      HttpApiEndpoint.post("storage", ExtensionPaths.storage, {
+        params: { extensionID: ExtensionID },
+        payload: ExtensionStorage.Input,
+        success: described(Schema.Struct({ value: Schema.NullOr(Schema.String) }), "Extension storage result"),
+        error: [HttpApiError.NotFound, InvalidRequestError, ForbiddenError, ConflictError, PayloadTooLargeError],
+      }).annotateMerge(
+        OpenApi.annotations({
+          identifier: "extension.storage",
+          summary: "Access extension storage",
+          description:
+            "Plaintext string storage for an enabled extension. Omit directory for global storage; otherwise supply an existing absolute server directory. Set returns the written value; remove and missing keys return null.",
         }),
       ),
     )

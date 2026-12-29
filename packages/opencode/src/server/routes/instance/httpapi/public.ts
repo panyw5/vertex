@@ -160,6 +160,11 @@ function matchLegacyOpenApi(input: Record<string, unknown>) {
         normalizeLegacyErrorResponses(operation)
       }
       normalizeLegacyOperation(operation, path, method)
+      if (path === "/global/extension/{extensionID}/storage" && method === "post") {
+        // A missing key returns { value: null }, not an omitted property.
+        const fields = operation.responses?.["200"]?.content?.["application/json"]?.schema?.properties
+        if (fields?.value) fields.value = nullable(fields.value)
+      }
       if ((path === "/event" || path === "/global/event" || path === "/file/watch") && method === "get") {
         // HttpApi has no first-class SSE response schema, and these handlers are
         // raw/streaming routes. Document the actual wire protocol explicitly.
