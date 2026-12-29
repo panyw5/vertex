@@ -16,6 +16,9 @@ export async function extensionPackage(
     toolRenderers?: Array<Record<string, unknown>>
     commands?: Array<Record<string, unknown>>
     panels?: Array<Record<string, unknown>>
+    answerActions?: Array<Record<string, unknown>>
+    composerActions?: Array<Record<string, unknown>>
+    codeFences?: Array<Record<string, unknown>>
     completions?: Array<Record<string, unknown>>
     settings?: Record<string, unknown>
     webExport?: unknown | null
@@ -55,6 +58,9 @@ export async function extensionPackage(
   if (input.toolRenderers) contributes.toolRenderers = input.toolRenderers
   if (input.commands) contributes.commands = input.commands
   if (input.panels) contributes.panels = input.panels
+  if (input.answerActions) contributes.answerActions = input.answerActions
+  if (input.composerActions) contributes.composerActions = input.composerActions
+  if (input.codeFences) contributes.codeFences = input.codeFences
   if (input.completions) contributes.completions = input.completions
   if (input.settings) contributes.settings = input.settings
   await Bun.write(

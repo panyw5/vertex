@@ -439,7 +439,15 @@ describe("extension host helpers", () => {
   })
 
   test("missingContributions diffs declared contributions against registrations", () => {
-    const missing = missingContributions(manifest(), {
+    const item = manifest()
+    item.contributes.codeFences = [
+      { id: "missing", title: "Missing", languages: ["chart"] },
+      { id: "registered", title: "Registered", languages: ["plot"] },
+    ]
+    const missing = missingContributions(item, {
+      answerActions: new Set(),
+      composerActions: new Set(),
+      codeFences: new Set(["registered"]),
       fileViewers: new Set(["hello"]),
       toolRenderers: new Set<string>(),
       panels: new Set<string>(),
@@ -449,6 +457,7 @@ describe("extension host helpers", () => {
     expect(missing).toEqual([
       { kind: "toolRenderers", id: "wolfram_eval" },
       { kind: "panels", id: "main" },
+      { kind: "codeFences", id: "missing" },
     ])
   })
 

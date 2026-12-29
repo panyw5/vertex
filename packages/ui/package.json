@@ -24,6 +24,7 @@
     "./gpt-pro-handoff": "./src/components/gpt-pro-handoff.ts",
     "./gpt-pro-result": "./src/components/gpt-pro-result.tsx",
     "./context": "./src/context/index.ts",
+    "./context/markdown-fence": "./src/context/markdown-fence.tsx",
     "./context/*": "./src/context/*.tsx",
     "./styles": "./src/styles/index.css",
     "./styles/tailwind": "./src/styles/tailwind/index.css",

@@ -167,6 +167,7 @@ export function DeferredMessagePart(props: DeferredMessagePartProps) {
         defaultOpen={props.defaultOpen}
         showAssistantCopyPartID={props.showAssistantCopyPartID}
         assistantCopyText={props.assistantCopyText}
+        answerActions={props.answerActions}
         turnDurationMs={props.turnDurationMs}
         markdownEager={props.markdownEager}
         markdownViewport={props.markdownViewport}

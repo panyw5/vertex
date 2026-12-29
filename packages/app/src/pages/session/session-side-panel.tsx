@@ -32,6 +32,7 @@ import { extraAgentByIntegration } from "@/pages/layout/extra-agents"
 import { FileTabContent } from "@/pages/session/file-tabs"
 import { createFileTabKeepAlive } from "@/pages/session/file-tab-keepalive"
 import { ExtensionPanelContent, ExtensionPanelVisual } from "@/extensions/panel-content"
+import { extensionPanelScope } from "@/extensions/panel-registry"
 import { isExtensionPanelTab } from "@/extensions/panel-tab"
 import { PanelCollapseButton } from "@/pages/session/panel-collapse-button"
 import { SessionGitPanel } from "@/pages/session/session-git-panel"
@@ -298,11 +299,11 @@ export function SessionSidePanel(props: {
     skip: (tab) => isExtensionPanelTab(tab),
   })
   const activeExtPanelTab = createMemo(() => {
-    if (!fileActive()) return
     const tab = activeFileTab()
     if (!tab || !isExtensionPanelTab(tab)) return
     return tab
   })
+  const panelScope = createMemo(() => extensionPanelScope(server.key, sessionKey()))
 
   const setFileTreeTabValue = (value: string) => {
     if (value !== "changes" && value !== "all") return
@@ -439,7 +440,10 @@ export function SessionSidePanel(props: {
               >
                 <DragDropSensors />
                 <ConstrainDragYAxis />
-                <Tabs value={activeTab()} onChange={openTab}>
+                <Tabs
+                  value={activeTab()}
+                  onChange={(tab) => (isExtensionPanelTab(tab) ? void tabs().open(tab) : openTab(tab))}
+                >
                   {/* Only the file-preview mode puts tabs in the strip; in review mode it
                        would render as a blank 48px row above the review header. */}
                   <div class="sticky top-0 shrink-0 flex" classList={{ hidden: !filePreviewOpen() }}>
@@ -532,7 +536,7 @@ export function SessionSidePanel(props: {
                       </Tabs.Content>
                     </Show>
 
-                    <Show when={!fileActive() && activeFileTab()}>
+                    <Show when={!fileActive() && activeFileTab() && !activeExtPanelTab()}>
                       <Tabs.Content value={activeTab()} class="flex flex-col h-full overflow-hidden">
                         <div class="flex-1 flex items-center justify-center text-13-regular text-text-weak">
                           {language.t("common.loading")}
@@ -541,8 +545,12 @@ export function SessionSidePanel(props: {
                       </Tabs.Content>
                     </Show>
 
-                    <Show when={activeExtPanelTab()} keyed>
-                      {(tab) => <ExtensionPanelContent tab={tab} />}
+                    <Show when={panelScope()} keyed>
+                      {(scope) => (
+                        <Show when={activeExtPanelTab()} keyed>
+                          {(tab) => <ExtensionPanelContent tab={tab} scope={scope} />}
+                        </Show>
+                      )}
                     </Show>
                   </Show>
                   {/* Keep warmed file viewers outside the preview visibility

@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import path from "node:path"
 import { mkdtemp, rm } from "node:fs/promises"
-import { createOpencodeClient } from "@opencode-ai/sdk/v2"
+import {
+  createOpencodeClient,
+  type ExtensionAnswerActionContribution,
+  type ExtensionCodeFenceContribution,
+  type ExtensionComposerActionContribution,
+} from "@opencode-ai/sdk/v2"
 import { Context } from "effect"
 import { ExtensionRegistry } from "../../src/extension/registry"
 import { ExtensionRuntime } from "../../src/extension/runtime"
@@ -93,6 +98,57 @@ test("generated SDK invokes the retry endpoint and preserves runtime metadata", 
   expect(result.error).toBeUndefined()
   expect(result.data?.id).toBe(item.id)
   expect(result.data?.server).toMatchObject({ runtime: "idle", needsRestart: false })
+})
+
+test("extension list and detail transmit optional actions and code fences through the SDK", async () => {
+  await using tmp = await tmpdir()
+  const answerActions: ExtensionAnswerActionContribution[] = [
+    { id: "extract-formulas", title: "提取公式", icon: "unknown-icon" },
+    { id: "copy-formulas", title: "复制公式" },
+  ]
+  const composerActions: ExtensionComposerActionContribution[] = [
+    { id: "insert-formula", title: "插入公式", icon: "unknown-icon" },
+    { id: "format-draft", title: "格式化草稿" },
+  ]
+  const codeFences: ExtensionCodeFenceContribution[] = [
+    { id: "chart", title: "图表预览", languages: ["chart", "chart.json"] },
+    { id: "graph", title: "关系图", languages: ["graph"] },
+  ]
+  const current = await extensionPackage(tmp.path, {
+    id: "test.formulas",
+    activation: [],
+    answerActions,
+    composerActions,
+    codeFences,
+  })
+  const legacy = await extensionPackage(tmp.path, { id: "test.legacy" })
+  await ExtensionRegistry.link(current)
+  await ExtensionRegistry.link(legacy)
+
+  const client = createOpencodeClient({
+    baseUrl: "http://localhost",
+    fetch: (input, init) =>
+      HttpApiApp.webHandler().handler(input instanceof Request ? input : new Request(input, init), context),
+  })
+  const list = await client.extension.list(undefined, { throwOnError: true })
+  const contributes = list.data?.find((item) => item.id === "test.formulas")?.contributes
+  expect(contributes?.answerActions).toEqual(answerActions)
+  expect(contributes?.composerActions).toEqual(composerActions)
+  expect(contributes?.codeFences).toEqual(codeFences)
+  const old = list.data?.find((item) => item.id === "test.legacy")
+  expect(old).toBeDefined()
+  expect(old?.contributes).not.toHaveProperty("answerActions")
+  expect(old?.contributes).not.toHaveProperty("composerActions")
+  expect(old?.contributes).not.toHaveProperty("codeFences")
+
+  const detail = await client.extension.get({ id: "test.formulas" }, { throwOnError: true })
+  expect(detail.data?.contributes.answerActions).toEqual(answerActions)
+  expect(detail.data?.contributes.composerActions).toEqual(composerActions)
+  expect(detail.data?.contributes.codeFences).toEqual(codeFences)
+
+  const oldDetail = await client.extension.get({ id: "test.legacy" }, { throwOnError: true })
+  expect(oldDetail.data?.contributes).toBeDefined()
+  expect(oldDetail.data?.contributes).not.toHaveProperty("codeFences")
 })
 
 test("retry rejects unknown, disabled, mutating and blocked extensions", async () => {

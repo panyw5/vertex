@@ -1,4 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test"
+import { rejects } from "node:assert/strict"
 import path from "node:path"
 import { mkdir } from "node:fs/promises"
 import * as Log from "@opencode-ai/core/util/log"
@@ -21,6 +22,9 @@ describe("extension manifest", () => {
     expect(manifest.entry).toBe("index.js")
     expect(manifest.styles).toEqual(["index.css"])
     expect(manifest.icon).toBe("icon.svg")
+    expect(manifest.contributes.answerActions).toBeUndefined()
+    expect(manifest.contributes.composerActions).toBeUndefined()
+    expect(manifest.contributes).not.toHaveProperty("codeFences")
     expect(manifest.versionSegment).toMatch(/^1\.2\.3-[a-f0-9]{12}$/)
   })
 
@@ -38,6 +42,88 @@ describe("extension manifest", () => {
       fileViewers: [{ id: "hello", title: "Hello", extensions: ["hello"], content: "binary" }],
     })
     await expect(load(invalid)).rejects.toThrow()
+  })
+
+  test("loads answer actions in declaration order without new activation events", async () => {
+    await using tmp = await tmpdir()
+    const answerActions = [
+      { id: "extract-formulas", title: "提取公式", icon: "unknown-icon" },
+      { id: "copy-formulas", title: "复制公式" },
+    ]
+    const root = await extensionPackage(tmp.path, { activation: [], answerActions })
+
+    const manifest = await load(root)
+    expect(manifest.activation).toEqual([])
+    expect(manifest.contributes.answerActions).toEqual(answerActions)
+  })
+
+  test("rejects duplicate answer action IDs", async () => {
+    await using tmp = await tmpdir()
+    const root = await extensionPackage(tmp.path, {
+      answerActions: [
+        { id: "extract-formulas", title: "提取公式" },
+        { id: "extract-formulas", title: "重新提取公式" },
+      ],
+    })
+
+    await expect(load(root)).rejects.toThrow("duplicate answer action id: extract-formulas")
+  })
+
+  test("loads composer actions in order with IDs scoped to their contribution kind", async () => {
+    await using tmp = await tmpdir()
+    const composerActions = [
+      { id: "insert-formula", title: "插入公式", icon: "unknown-icon" },
+      { id: "format-draft", title: "格式化草稿" },
+    ]
+    const root = await extensionPackage(tmp.path, {
+      activation: [],
+      answerActions: [{ id: "insert-formula", title: "插入公式" }],
+      composerActions,
+    })
+
+    const manifest = await load(root)
+    expect(manifest.activation).toEqual([])
+    expect(manifest.contributes.composerActions).toEqual(composerActions)
+  })
+
+  test("rejects duplicate composer action IDs", async () => {
+    await using tmp = await tmpdir()
+    const root = await extensionPackage(tmp.path, {
+      composerActions: [
+        { id: "insert-formula", title: "插入公式" },
+        { id: "insert-formula", title: "再次插入公式" },
+      ],
+    })
+
+    await rejects(load(root), /duplicate composer action id: insert-formula/)
+  })
+
+  test("rejects duplicate code fence IDs", async () => {
+    await using tmp = await tmpdir()
+    const root = await extensionPackage(tmp.path, {
+      codeFences: [
+        { id: "chart", title: "Chart", languages: ["chart"] },
+        { id: "chart", title: "Graph", languages: ["graph"] },
+      ],
+    })
+
+    await rejects(load(root), /duplicate code fence id: chart/)
+  })
+
+  test("rejects duplicate code fence languages within and across entries", async () => {
+    await using tmp = await tmpdir()
+    const chart = { id: "chart", title: "Chart", languages: ["chart"] }
+    const within = await extensionPackage(tmp.path, {
+      id: "test.within",
+      codeFences: [{ ...chart, languages: ["chart", "chart"] }],
+    })
+    const across = await extensionPackage(tmp.path, {
+      id: "test.across",
+      codeFences: [chart, { id: "graph", title: "Graph", languages: ["graph", "chart"] }],
+    })
+
+    await rejects(load(within), /duplicate code fence language: chart/)
+    await rejects(load(across), /duplicate code fence language: chart/)
   })
 
   test("rejects ids, duplicate viewers, missing matchers and unknown activations", async () => {

@@ -2,6 +2,8 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { fileURLToPath } from "node:url"
 import { createServer, type ViteDevServer } from "vite"
 import solid from "vite-plugin-solid"
+import type { AssistantMessage, Part, TextPart, UserMessage } from "@opencode-ai/sdk/v2"
+import type { MarkdownFenceRenderer, MarkdownFenceReport } from "../context/markdown-fence"
 
 const wait = (ms = 20) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -19,6 +21,8 @@ describe("Markdown component streaming, recovery, math, and 522KB regression", (
   let markdownMod: typeof import("./markdown")
   let markedMod: typeof import("../context/marked")
   let i18nMod: typeof import("../context/i18n")
+  let fenceMod: typeof import("../context/markdown-fence")
+  let fenceDom: typeof import("./markdown-fence")
 
   beforeAll(async () => {
     server = await createServer({
@@ -50,6 +54,12 @@ describe("Markdown component streaming, recovery, math, and 522KB regression", (
     i18nMod = (await server.ssrLoadModule(
       fileURLToPath(new URL("../context/i18n.tsx", import.meta.url)),
     )) as typeof import("../context/i18n")
+    fenceMod = (await server.ssrLoadModule(
+      fileURLToPath(new URL("../context/markdown-fence.tsx", import.meta.url)),
+    )) as typeof import("../context/markdown-fence")
+    fenceDom = (await server.ssrLoadModule(
+      fileURLToPath(new URL("./markdown-fence.ts", import.meta.url)),
+    )) as typeof import("./markdown-fence")
   })
 
   afterAll(async () => {
@@ -59,22 +69,30 @@ describe("Markdown component streaming, recovery, math, and 522KB regression", (
   function mountMarkdown(options: {
     initialText: string
     streaming?: boolean
+    fences?: boolean
     instant?: boolean
     active?: boolean
     cacheKey?: string
     math?: "full" | "defer"
+    stage?: import("./markdown").MarkdownStage
+    resolveFence?: (language: string) => MarkdownFenceRenderer | undefined
+    scheduleIdle?: (cb: () => void) => void
+    render?: () => import("solid-js").JSX.Element
   }) {
     const host = document.createElement("div")
     document.body.appendChild(host)
     const [text, setText] = solidJs.createSignal(options.initialText)
     const [streaming, setStreaming] = solidJs.createSignal(options.streaming ?? true)
+    const [fences, setFences] = solidJs.createSignal(options.fences ?? !!options.resolveFence)
     const [instant, setInstant] = solidJs.createSignal(options.instant ?? true)
     const [active, setActive] = solidJs.createSignal(options.active ?? true)
+    const [stage, setStage] = solidJs.createSignal(options.stage)
 
     // Run requestIdleCallback promptly in tests so enhancements are deterministic.
     const prevIdle = (window as Window & { requestIdleCallback?: unknown }).requestIdleCallback
     const prevCancelIdle = (window as Window & { cancelIdleCallback?: unknown }).cancelIdleCallback
-    ;(window as unknown as Record<string, unknown>).requestIdleCallback = (cb: () => void) => setTimeout(cb, 0)
+    ;(window as unknown as Record<string, unknown>).requestIdleCallback =
+      options.scheduleIdle ?? ((cb: () => void) => setTimeout(cb, 0))
     ;(window as unknown as Record<string, unknown>).cancelIdleCallback = (id: ReturnType<typeof setTimeout>) =>
       clearTimeout(id)
 
@@ -85,21 +103,33 @@ describe("Markdown component streaming, recovery, math, and 522KB regression", (
           get children() {
             return solidJs.createComponent(markedMod.MarkedProvider, {
               get children() {
-                return solidJs.createComponent(markdownMod.MarkdownActive.Provider, {
-                  value: active,
+                return solidJs.createComponent(fenceMod.MarkdownFenceContext.Provider, {
+                  value: options.resolveFence ? { resolve: options.resolveFence } : undefined,
                   get children() {
-                    return solidJs.createComponent(markdownMod.Markdown, {
-                      get text() {
-                        return text()
+                    return solidJs.createComponent(markdownMod.MarkdownActive.Provider, {
+                      value: active,
+                      get children() {
+                        if (options.render) return options.render()
+                        return solidJs.createComponent(markdownMod.Markdown, {
+                          get text() {
+                            return text()
+                          },
+                          get streaming() {
+                            return streaming()
+                          },
+                          get fences() {
+                            return fences()
+                          },
+                          get instant() {
+                            return instant()
+                          },
+                          get stage() {
+                            return stage()
+                          },
+                          cacheKey: options.cacheKey ?? "part-test",
+                          math: options.math ?? "full",
+                        })
                       },
-                      get streaming() {
-                        return streaming()
-                      },
-                      get instant() {
-                        return instant()
-                      },
-                      cacheKey: options.cacheKey ?? "part-test",
-                      math: options.math ?? "full",
                     })
                   },
                 })
@@ -117,8 +147,602 @@ describe("Markdown component streaming, recovery, math, and 522KB regression", (
       ;(window as unknown as Record<string, unknown>).requestIdleCallback = prevIdle
       ;(window as unknown as Record<string, unknown>).cancelIdleCallback = prevCancelIdle
     }
-    return { host, container, text, setText, streaming, setStreaming, instant, setInstant, active, setActive, cleanup }
+    return {
+      host,
+      container,
+      text,
+      setText,
+      streaming,
+      setStreaming,
+      setFences,
+      instant,
+      setInstant,
+      active,
+      setActive,
+      setStage,
+      cleanup,
+    }
   }
+
+  const preview = '[data-slot="markdown-fence-preview"]'
+  const toggle = '[data-slot="markdown-fence-toggle"]'
+  const fence = (code: string, language = "Chart.V1#") => `\`\`\`${language}\n${code}\n\`\`\``
+
+  const fenceLabels = { preview: "Preview", source: "Source", failed: "Failed", retry: "Retry" }
+  const copyLabels = { copy: "Copy", copied: "Copied", expand: "Expand", collapse: "Collapse" }
+
+  test.each(["assistant before a tool", "genericagent", "user"])("only completed assistant text opts into previews: %s", async (kind) => {
+    const { PART_MAPPING } = (await server.ssrLoadModule(fileURLToPath(new URL("./message-part.tsx", import.meta.url)))) as typeof import("./message-part")
+    const { DataProvider } = (await server.ssrLoadModule(fileURLToPath(new URL("../context/data.tsx", import.meta.url)))) as typeof import("../context/data")
+    const part: TextPart = {
+      type: "text", id: "text", sessionID: "session", messageID: "message",
+      text: kind === "genericagent" ? `${fence("one")}\n\n🛠️ shell()\n\nAfter tool` : fence("one"),
+    }
+    const assistant: AssistantMessage = {
+      id: part.messageID, sessionID: part.sessionID, role: "assistant", time: { created: 1 },
+      parentID: "user", modelID: "model", providerID: "provider", mode: "build",
+      agent: kind === "genericagent" ? "genericagent" : "build", path: { cwd: "/", root: "/" },
+      cost: 0, tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+    }
+    const user: UserMessage = {
+      id: part.messageID, sessionID: part.sessionID, role: "user", time: { created: 1 },
+      agent: "build", model: { providerID: "provider", modelID: "model" },
+    }
+    const parts: Part[] = [part]
+    if (kind === "assistant before a tool") parts.push({
+      type: "tool", id: "tool", sessionID: part.sessionID, messageID: part.messageID, callID: "call", tool: "bash",
+      state: { status: "completed", title: "bash", input: {}, metadata: {}, output: "tool", time: { start: 1, end: 2 } },
+    })
+    const [message, setMessage] = solidJs.createSignal(kind === "user" ? user : assistant)
+    const store = {
+      session: [], session_status: {}, session_diff: {}, message: { [part.sessionID]: [message()] },
+      part: { [part.messageID]: parts },
+    }
+    let resolves = 0
+    const renderer: MarkdownFenceRenderer = () => () => {}
+    const mounted = mountMarkdown({
+      initialText: part.text,
+      resolveFence: () => {
+        resolves++
+        return renderer
+      },
+      render: () => solidJs.createComponent(DataProvider, {
+        data: store,
+        directory: "/",
+        get children() {
+          return solidJs.createComponent(PART_MAPPING.text!, {
+            part,
+            get message() { return message() },
+            showAssistantCopyPartID: null,
+            hideDetails: true,
+            markdownEager: true,
+          })
+        },
+      }),
+    })
+    try {
+      await flush(() => !!mounted.host.querySelector('[data-slot="markdown-copy-button"]'))
+      expect(!!mounted.host.querySelector("pre code")).toBe(true)
+      if (kind === "genericagent") expect(mounted.host.querySelectorAll('[data-component="markdown"]').length).toBe(2)
+      expect(resolves).toBe(0)
+      if (kind === "user") return
+      setMessage({ ...assistant, time: { created: 1, completed: 2 } })
+      await flush(() => !!mounted.host.querySelector(preview))
+      expect(!!mounted.host.querySelector(preview)).toBe(true)
+    } finally {
+      mounted.cleanup()
+    }
+  })
+
+  function fenceDOM(renderer: MarkdownFenceRenderer) {
+    const root = document.createElement("div")
+    root.innerHTML = '<div data-component="markdown-code"><pre><code class="language-chart">one</code></pre></div>'
+    const wrapper = root.firstElementChild as HTMLElement
+    const source = wrapper.querySelector("code")!
+    const controller = fenceDom.createMarkdownFences(() => {})
+    const candidates = controller.candidates(root, () => renderer)
+    return { root, wrapper, source, controller, sync: () => controller.sync(root, candidates, fenceLabels) }
+  }
+
+  test.each([
+    "<div><div>new</div></div>",
+    '<div><span class="katex-display" data-opencode-math-tex="x"><span class="katex">x</span></span></div>',
+  ])("morphs a mounted fence to canonical DOM without consuming the preview: %s", (replacement) => {
+    const dom = fenceDOM((host) => {
+      host.innerHTML = '<div id="preview-child">Preview</div>'
+      return () => {}
+    })
+    try {
+      markdownMod.decorateMarkdown(dom.root, copyLabels)
+      Object.defineProperty(dom.wrapper.querySelector("pre")!, "scrollHeight", { value: 1000 })
+      markdownMod.updateCodeCollapse(dom.root, false, copyLabels)
+      expect(dom.wrapper.querySelectorAll("button").length).toBe(2)
+      dom.sync()
+      const host = dom.root.querySelector(preview)!
+      const incoming = document.createElement("div")
+      incoming.innerHTML = replacement
+      markdownMod.prepareMarkdownDom(incoming)
+      const expected = incoming.innerHTML
+      markdownMod.reconcileMarkdownDom(dom.root, incoming)
+      dom.controller.prune(dom.root)
+      expect(dom.root.innerHTML).toBe(expected)
+      expect(host.textContent).toBe("Preview")
+    } finally {
+      dom.controller.clear("test cleanup")
+    }
+  })
+
+  test("preview descendants with matching IDs are not moved into the Markdown body", () => {
+    const dom = fenceDOM((host) => {
+      host.innerHTML = '<div id="shared-preview-id">Preview</div>'
+      return () => {}
+    })
+    try {
+      dom.sync()
+      const host = dom.root.querySelector(preview)!
+      const child = host.firstElementChild!
+      const incoming = document.createElement("div")
+      incoming.innerHTML = `<div data-component="markdown-code">${dom.wrapper.querySelector("pre")!.outerHTML}</div><div id="shared-preview-id">Body</div>`
+      markdownMod.reconcileMarkdownDom(dom.root, incoming)
+      expect(host.firstElementChild === child).toBe(true)
+      expect(child.textContent).toBe("Preview")
+      expect(dom.root.lastElementChild?.textContent).toBe("Body")
+    } finally {
+      dom.controller.clear("test cleanup")
+    }
+  })
+
+  for (const replacement of ["<div><div>new</div></div>", "$$x^2$$"]) {
+    test(`replaces a mounted preview with ${replacement} without reusing its host`, async () => {
+      let disposed = 0
+      const renderer: MarkdownFenceRenderer = (host) => {
+        host.innerHTML = '<div id="preview-child">Preview</div>'
+        return () => disposed++
+      }
+      const mounted = mountMarkdown({
+        initialText: fence("one"),
+        streaming: false,
+        resolveFence: () => renderer,
+      })
+      try {
+        const root = mounted.container()
+        await flush(() => !!root.querySelector(preview))
+        const host = root.querySelector(preview)!
+        expect(host).not.toBeNull()
+        const child = host.firstElementChild!
+        mounted.setText(replacement)
+        await flush(() => disposed === 1)
+        expect(disposed).toBe(1)
+        const content = root.querySelector(replacement.startsWith("<") ? "div > div" : '[data-slot="markdown-math-viewport"]')
+        expect(content).not.toBeNull()
+        expect(content).not.toBe(host)
+        expect(child.textContent).toBe("Preview")
+        if (replacement.startsWith("<")) expect(content?.textContent).toBe("new")
+        else expect(content?.querySelector(".katex")).not.toBeNull()
+      } finally {
+        mounted.cleanup()
+      }
+    })
+  }
+
+  test("non-streaming Markdown still requires explicit fence eligibility, and revoking it disposes the preview", async () => {
+    const calls: string[] = []
+    const renderer: MarkdownFenceRenderer = () => {
+      calls.push("mount")
+      return () => calls.push("dispose")
+    }
+    const mounted = mountMarkdown({
+      initialText: fence("one"),
+      streaming: false,
+      fences: false,
+      resolveFence: () => {
+        calls.push("resolve")
+        return renderer
+      },
+    })
+    const root = mounted.container()
+    try {
+      await flush(() => !!root.querySelector('[data-slot="markdown-copy-button"]'))
+      expect(root.querySelector("pre code")).not.toBeNull()
+      expect(calls).toEqual([])
+      mounted.setFences(true)
+      await flush(() => !!root.querySelector(preview))
+      expect(calls).toContain("mount")
+      mounted.setFences(false)
+      await flush(() => !root.querySelector(preview))
+      expect(calls.at(-1)).toBe("dispose")
+      expect(!!root.querySelector(toggle)).toBe(false)
+    } finally {
+      mounted.cleanup()
+    }
+  })
+
+  test("async fence reports own the toggle and are ignored after disposal", async () => {
+    let report: MarkdownFenceReport | undefined
+    const dom = fenceDOM((host, _, next) => {
+      report = next
+      host.textContent = "Renderer status"
+      return () => next.recovered()
+    })
+    try {
+      dom.sync()
+      const host = dom.root.querySelector<HTMLElement>(preview)!
+      const button = dom.root.querySelector<HTMLButtonElement>(toggle)!
+      expect(report).toBeDefined()
+      await Promise.resolve().then(() => report!.failed())
+      expect(host.dataset.view).toBe("source")
+      expect(host.hasAttribute("data-error")).toBe(true)
+      expect(button.disabled).toBe(true)
+      expect(button.getAttribute("aria-pressed")).toBe("false")
+      button.dispatchEvent(new MouseEvent("click"))
+      expect(host.dataset.view).toBe("source")
+      expect(host.textContent).toBe("Renderer status")
+      report!.recovered()
+      expect(host.dataset.view).toBe("preview")
+      expect(host.hasAttribute("data-error")).toBe(false)
+      expect(button.disabled).toBe(false)
+      expect(button.getAttribute("aria-pressed")).toBe("true")
+      report!.failed()
+      dom.controller.clear("test")
+      expect(host.dataset.view).toBe("source")
+      report!.recovered()
+      expect(host.dataset.view).toBe("source")
+    } finally {
+      dom.controller.clear("test cleanup")
+    }
+  })
+
+  test("keeps collapse state while the preview hides source and remeasures when source is shown", async () => {
+    let report: MarkdownFenceReport
+    const mounted = mountMarkdown({
+      initialText: fence("one"),
+      streaming: false,
+      resolveFence: () => renderer,
+    })
+    function renderer(_host: HTMLElement, _input: Parameters<MarkdownFenceRenderer>[1], next: MarkdownFenceReport) {
+      report = next
+      return () => {}
+    }
+    try {
+      const root = mounted.container()
+      await flush(() => !!root.querySelector(preview))
+      const host = root.querySelector<HTMLElement>(preview)!
+      const pre = root.querySelector("pre")!
+      const wrapper = pre.parentElement!
+      let height = 1000
+      Object.defineProperty(pre, "scrollHeight", { get: () => host.dataset.view === "preview" ? 0 : height })
+      const button = root.querySelector<HTMLButtonElement>(toggle)!
+      button.click()
+      markdownMod.updateCodeCollapse(root, false, copyLabels)
+      expect(wrapper.dataset.codeCollapse).toBe("true")
+      button.click()
+      mounted.setText(`${fence("one")}\n\nUpdated prose`)
+      await flush(() => root.querySelector("p")?.textContent === "Updated prose")
+      expect(root.querySelector(preview)).toBe(host)
+      expect(wrapper.dataset.codeCollapse).toBe("true")
+      height = 100
+      button.click()
+      expect(wrapper.dataset.codeCollapse).toBeUndefined()
+      button.click()
+      height = 1000
+      report!.failed()
+      expect(wrapper.dataset.codeCollapse).toBe("true")
+    } finally {
+      mounted.cleanup()
+    }
+  })
+
+  test("preserves ordinary HTML with reserved fence slots when previews are disabled", async () => {
+    const mounted = mountMarkdown({
+      initialText:
+        '<div>Keep<span data-slot="markdown-fence-toggle">Old</span></div>\n\n' +
+        '<div data-slot="markdown-fence-preview" data-view="source">正文</div>',
+      streaming: false,
+      fences: false,
+    })
+    try {
+      const root = mounted.container()
+      await flush(() => !!root.querySelector('[data-view="source"]'))
+      expect(root.querySelector('[data-view="source"]')?.textContent).toBe("正文")
+      expect(root.querySelector("span")?.textContent).toBe("Old")
+      expect(root.querySelector(`${preview},${toggle}`)).toBeNull()
+      mounted.setText("<div>Keep</div>")
+      await flush(() => !root.querySelector("span"))
+      expect(root.textContent?.trim()).toBe("Keep")
+    } finally {
+      mounted.cleanup()
+    }
+  })
+
+  test.each(["text", "language", "element"])("skips stale idle fence candidates after changing %s", (change) => {
+    const calls: string[] = []
+    const dom = fenceDOM(() => {
+      calls.push("mount")
+      return () => {}
+    })
+    try {
+      if (change === "text") dom.source.textContent = "two"
+      if (change === "language") dom.source.className = "language-other"
+      if (change === "element") dom.source.remove()
+      dom.sync()
+      expect(calls).toEqual([])
+      expect(dom.root.querySelector(preview)).toBeNull()
+    } finally {
+      dom.controller.clear("test cleanup")
+    }
+  })
+
+  test("does not restore externally changed fence source from the DOM stash", async () => {
+    markdownMod.clearMarkdownDomStash()
+    const calls: string[] = []
+    const renderer: MarkdownFenceRenderer = (_host, { code }) => {
+      calls.push(code.trim())
+      return () => {}
+    }
+    const options = {
+      initialText: `${fence("original")}\n\n${"prose ".repeat(6000)}`,
+      streaming: false,
+      instant: false,
+      cacheKey: "fence-external-mutation",
+      resolveFence: () => renderer,
+    }
+    let idle: (() => void) | undefined
+    try {
+      const first = mountMarkdown({ ...options, scheduleIdle: (cb) => (idle = cb) })
+      try {
+        await flush(() => !!idle && first.container().dataset.markdownRenderedStage === "full")
+        const code = first.container().querySelector("pre > code")!
+        expect(code.textContent?.trim()).toBe("original")
+        code.textContent = "external"
+        idle!()
+        expect(calls).toEqual([])
+        expect(first.container().querySelector(preview)).toBeNull()
+      } finally {
+        first.cleanup()
+      }
+      expect(markdownMod.markdownDomStashStats().size).toBe(0)
+      const second = mountMarkdown(options)
+      try {
+        await flush(() => !!second.container().querySelector(preview))
+        expect(second.container().querySelector("pre > code")?.textContent?.trim()).toBe("original")
+        expect(calls).toEqual(["original"])
+      } finally {
+        second.cleanup()
+      }
+    } finally {
+      markdownMod.clearMarkdownDomStash()
+    }
+  })
+
+  test.each(["text", "language", "toggle"])("prunes a mounted fence after an external %s mutation", async (change) => {
+    let disposed = 0
+    const dom = fenceDOM(() => () => disposed++)
+    try {
+      dom.sync()
+      expect(dom.root.querySelector(preview)).not.toBeNull()
+      if (change === "text") dom.source.firstChild!.nodeValue = "two"
+      if (change === "language") dom.source.className = "language-other"
+      if (change === "toggle") dom.root.append(dom.wrapper.querySelector(toggle)!)
+      await flush(() => disposed > 0)
+      expect(disposed).toBe(1)
+      expect(dom.root.querySelector(preview)).toBeNull()
+      expect(dom.root.querySelector(toggle)).toBeNull()
+    } finally {
+      dom.controller.clear("test cleanup")
+    }
+  })
+
+  test("code fence previews wait for a completed full render and survive repeated enhancements", async () => {
+    const events: string[] = []
+    const resolveCalls: string[] = []
+    const renderer: MarkdownFenceRenderer = (host, { code }) => {
+      events.push(`mount:${code.trim()}`)
+      host.textContent = "preview"
+      return () => events.push(`dispose:${code.trim()}`)
+    }
+    const mounted = mountMarkdown({
+      initialText: fence("one"),
+      stage: "lite",
+      math: "defer",
+      cacheKey: "fence-phases",
+      resolveFence: (language) => {
+        resolveCalls.push(language)
+        return language === "chart.v1#" ? renderer : undefined
+      },
+    })
+    const host = () => mounted.container().querySelector<HTMLElement>(preview)
+    try {
+      await flush(() => !!mounted.container().querySelector("pre code"))
+      expect(mounted.container().querySelector("pre code")).not.toBeNull()
+      expect(resolveCalls).toEqual([])
+      expect(host()).toBeNull()
+
+      mounted.setStreaming(false)
+      await flush(() => mounted.container().dataset.markdownRenderedStage === "lite")
+      expect(mounted.container().dataset.markdownRenderedStage).toBe("lite")
+      expect(events).toEqual([])
+      mounted.setStage("full")
+      await flush(() => !!host())
+      const first = host()!
+      expect(first.dataset.language).toBe("chart.v1#")
+      expect(first.dataset.view).toBe("preview")
+      expect(events).toEqual(["mount:one"])
+      const button = mounted.container().querySelector<HTMLButtonElement>(toggle)!
+      expect(button.getAttribute("aria-pressed")).toBe("true")
+      // Visible text is the accessible name; it must not describe both states.
+      expect(button.getAttribute("aria-label")).toBeNull()
+      expect(button.textContent?.trim()).toBeTruthy()
+      expect(button.textContent).not.toContain("/")
+      button.click()
+      expect(first.dataset.view).toBe("source")
+      expect(button.getAttribute("aria-pressed")).toBe("false")
+
+      mounted.setText(`${fence("one")}\n\nSome unrelated prose`)
+      await flush(() => mounted.container().querySelector("p")?.textContent === "Some unrelated prose")
+      await wait()
+      expect(host()).toBe(first)
+      expect(first.dataset.view).toBe("source")
+      expect(events).toEqual(["mount:one"])
+
+      mounted.setText(fence("two"))
+      await flush(() => !!host() && host() !== first)
+      expect(events).toEqual(["mount:one", "dispose:one", "mount:two"])
+
+      mounted.setStreaming(true)
+      await flush(() => !host())
+      expect(events).toEqual(["mount:one", "dispose:one", "mount:two", "dispose:two"])
+      expect(host()).toBeNull()
+    } finally {
+      mounted.cleanup()
+    }
+  })
+
+  test("code fence registration changes reactively, and clearing content disposes the current renderer", async () => {
+    const events: string[] = []
+    const renderer =
+      (name: string): MarkdownFenceRenderer =>
+      () => {
+        events.push(`mount:${name}`)
+        return () => events.push(`dispose:${name}`)
+      }
+    const [registered, setRegistered] = solidJs.createSignal<MarkdownFenceRenderer>()
+    const mounted = mountMarkdown({
+      initialText: fence("one"),
+      streaming: false,
+      active: false,
+      resolveFence: registered,
+    })
+    try {
+      setRegistered(() => renderer("first"))
+      await wait()
+      expect(events).toEqual([])
+      mounted.setActive(true)
+      await flush(() => events.length === 1)
+      setRegistered(() => renderer("second"))
+      await flush(() => events.length === 3)
+      setRegistered(undefined)
+      await flush(() => events.length === 4)
+      expect(mounted.container().querySelector(preview)).toBeNull()
+      expect(mounted.container().querySelector(toggle)).toBeNull()
+      setRegistered(() => renderer("third"))
+      await flush(() => events.length === 5)
+      mounted.setText("")
+      await flush(() => events.length === 6)
+      expect(events).toEqual([
+        "mount:first",
+        "dispose:first",
+        "mount:second",
+        "dispose:second",
+        "mount:third",
+        "dispose:third",
+      ])
+    } finally {
+      mounted.cleanup()
+    }
+  })
+
+  test("code fence unmount cleans renderer and Solid owner before caching the source DOM", async () => {
+    const cacheKey = "fence-stash"
+    const events: string[] = []
+    let stashSizeAtDispose: number | undefined
+    markdownMod.clearMarkdownDomStash()
+    const mounted = mountMarkdown({
+      initialText: `${fence("one")}\n\n${"Padding to qualify for the DOM stash. ".repeat(3000)}`,
+      cacheKey,
+      streaming: false,
+      resolveFence: () => () => {
+        solidJs.onCleanup(() => events.push("solid cleanup"))
+        return () => {
+          stashSizeAtDispose = markdownMod.markdownDomStashStats().size
+          events.push("renderer cleanup")
+        }
+      },
+    })
+    let source: Element | null = null
+    try {
+      await flush(() => !!mounted.container().querySelector(preview))
+      expect(mounted.container().querySelector(preview)).not.toBeNull()
+      source = mounted.container().querySelector("pre code")
+    } finally {
+      mounted.cleanup()
+    }
+    try {
+      expect(events).toEqual(["renderer cleanup", "solid cleanup"])
+      expect(stashSizeAtDispose).toBe(0)
+      expect(markdownMod.markdownDomStashStats().size).toBe(1)
+      expect(source?.closest('[data-component="markdown-code"]')?.querySelector(`${preview},${toggle}`)).toBeNull()
+    } finally {
+      markdownMod.clearMarkdownDomStash()
+    }
+  })
+
+  test("code fence failures clean up partial mounts and retry; copy always reads the source", async () => {
+    const events: string[] = []
+    const copied: string[] = []
+    const writeText = Object.getOwnPropertyDescriptor(navigator, "clipboard")
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        async writeText(text: string) {
+          copied.push(text)
+        },
+      },
+    })
+    let attempt = 0
+    const renderer: MarkdownFenceRenderer = (host, { code }) => {
+      events.push("mount")
+      const unrelatedCode = document.createElement("code")
+      unrelatedCode.textContent = "not the fence source"
+      host.append(unrelatedCode)
+      solidJs.onCleanup(() => events.push("owner cleanup"))
+      if (++attempt === 1) throw new Error(code)
+      return () => events.push("dispose")
+    }
+    const mounted = mountMarkdown({ initialText: fence("<one>&"), streaming: false, resolveFence: () => renderer })
+    try {
+      await flush(() => !!mounted.container().querySelector(preview))
+      const host = mounted.container().querySelector<HTMLElement>(preview)!
+      expect(host.dataset.view).toBe("source")
+      expect(host.querySelector("code")).toBeNull()
+      expect(host.querySelector('[role="status"]')?.textContent).toBe("ui.markdownFence.failed")
+      expect(events).toEqual(["mount", "owner cleanup"])
+      host.querySelector<HTMLButtonElement>('button[data-slot="markdown-fence-retry"]')!.click()
+      await flush(() => host.dataset.view === "preview")
+      expect(host.dataset.view).toBe("preview")
+      expect(events).toEqual(["mount", "owner cleanup", "mount"])
+      mounted.container().querySelector<HTMLButtonElement>('[data-slot="markdown-copy-button"]')!.click()
+      await flush(() => copied.length > 0)
+      expect(copied).toEqual([mounted.container().querySelector("pre > code")!.textContent!])
+      expect(copied[0]?.trim()).toBe("<one>&")
+      mounted.setText("Only prose remains.")
+      await flush(() => events.length === 5)
+      expect(events).toEqual(["mount", "owner cleanup", "mount", "dispose", "owner cleanup"])
+    } finally {
+      mounted.cleanup()
+      if (writeText) Object.defineProperty(navigator, "clipboard", writeText)
+      else Reflect.deleteProperty(navigator, "clipboard")
+    }
+  })
+
+  test("oversized and unlabelled fenced code never resolves a renderer", async () => {
+    const languages: string[] = []
+    const mounted = mountMarkdown({
+      initialText: `${fence("x".repeat(100_001))}\n\n${fence("no language", "")}`,
+      streaming: false,
+      resolveFence: (language) => {
+        languages.push(language)
+        return () => () => {}
+      },
+    })
+    try {
+      await flush(() => !!mounted.container().querySelector('[data-slot="markdown-copy-button"]'))
+      expect(mounted.container().querySelectorAll("pre").length).toBe(2)
+      expect(languages).toEqual([])
+      expect(mounted.container().querySelector(preview)).toBeNull()
+    } finally {
+      mounted.cleanup()
+    }
+  })
 
   function spyDivInnerHtmlWrites() {
     const desc = Object.getOwnPropertyDescriptor(Element.prototype, "innerHTML")!

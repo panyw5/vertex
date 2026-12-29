@@ -1,6 +1,6 @@
-# Web 扩展接口提案：回答操作与会话面板
+# Web 扩展接口：回答操作与会话面板
 
-状态：待实现。目标为 Web API v1 的可选增量。当前可用接口以 [Web SDK](./src/web.ts) 为准。
+状态：Web API v1 可选增量，已实现。见 [Web SDK](./src/web.ts) 和[公式摘录示例](../extensions/formula-extractor/README.md)。
 
 用户在一次回答下点击「提取公式」，插件处理这轮回答的正文，宿主展开会话侧栏并显示公式面板。再次计算时更新已有面板，用户可以同时查看不同轮次的结果。
 
@@ -12,7 +12,7 @@
 
 ```json
 {
-  "activation": [],
+  "activation": ["onPanel:formulas"],
   "contributes": {
     "answerActions": [{ "id": "extract-formulas", "title": "提取公式" }],
     "panels": [{ "id": "formulas", "title": "公式摘录" }]
@@ -27,7 +27,7 @@
 
 ## 2. Web SDK 增量
 
-以下类型描述拟加入 [Web SDK](./src/web.ts) 的成员；保留 `ExtensionContext.panels.register` 和现有 `PanelProps` 成员。
+以下类型描述 [Web SDK](./src/web.ts) 的新增成员；保留 `ExtensionContext.panels.register` 和现有 `PanelProps` 成员。
 
 ```ts
 type AnswerAction = {
@@ -121,8 +121,8 @@ ctx.answerActions?.register({
 - [ ] 未声明注册、跨扩展打开、失效句柄和不支持的布局均按约定失败，原会话仍可操作。停用后入口及对应内存状态清除。
 - [ ] 覆盖旧清单与新宿主、新清单与旧宿主、旧标签恢复三组兼容场景。使用开发版 Electron 的 CDP 验证交互，并用自动化测试覆盖解析、去重与取消。
 
-## 6. 后续接口（本版仅记录约束）
+## 6. 相关接口
 
-**输入框操作与草稿插入**：由编辑器保存目标草稿、版本及选区。用户确认插入时校验版本，发生冲突则提示重新选择。保留附件，单次撤销和重做，避免自动发送和误触发补全；输入法组字、Shell 模式或编辑器不可用时拒绝写入。
+**输入框操作与草稿插入**：见[草稿操作与插入文本](./composer-actions.md)。面板通过 `props.composer?.insertText(text)` 将选中的结果插入当前会话草稿。
 
-**代码块预览**：只处理已完成片段中的闭合围栏，保留源码、复制和折叠。单独评审同语言多插件冲突、增量渲染、虚拟滚动、组件销毁和异常回退，再确定公开类型。
+**代码块预览**：见[代码块预览](./code-fences.md)。只处理已完成回答中的闭合围栏，保留源码、复制和折叠，并支持预览/源码切换与异常回退。

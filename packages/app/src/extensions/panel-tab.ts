@@ -34,17 +34,17 @@ export function parseExtensionPanelTab(tab: string): ExtensionPanelTab | undefin
   if (!extensionID || !isExtensionID(extensionID)) return
   if (!panelID || !PANEL_ID.test(panelID)) return
 
-  const state: Record<string, string> = {}
+  const state: [string, string][] = []
   let key: string | undefined
   for (const [name, value] of new URLSearchParams(query)) {
     if (name === KEY_PARAM) {
       if (value) key = value
       continue
     }
-    state[name] = value
+    state.push([name, value])
   }
 
-  return key === undefined ? { extensionID, panelID, state } : { extensionID, panelID, key, state }
+  return { extensionID, panelID, ...(key === undefined ? {} : { key }), state: Object.fromEntries(state) }
 }
 
 export function extensionPanelTab(input: {

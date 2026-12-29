@@ -332,6 +332,7 @@ export type UserActions = {
 }
 
 export interface MessagePartProps {
+  answerActions?: JSX.Element
   part: PartType
   message: MessageType
   hideDetails?: boolean
@@ -2043,6 +2044,7 @@ export function Part(props: MessagePartProps) {
         component={component()}
         part={props.part}
         message={props.message}
+        answerActions={props.answerActions}
         hideDetails={props.hideDetails}
         defaultOpen={props.defaultOpen}
         showAssistantCopyPartID={props.showAssistantCopyPartID}
@@ -2425,10 +2427,8 @@ PART_MAPPING["text"] = function TextPartDisplay(props) {
   })
 
   const displayText = () => (part.text ?? "").trim()
-  const streaming = createMemo(() => {
-    if (props.message.role !== "assistant") return false
-    return typeof (props.message as AssistantMessage).time.completed !== "number"
-  })
+  const completedAnswer = createMemo(() => props.message.role === "assistant" && typeof props.message.time.completed === "number")
+  const streaming = createMemo(() => props.message.role === "assistant" && !completedAnswer())
   const isLastTextPart = createMemo(() => {
     const last = (data.store.part?.[props.message.id] ?? [])
       .filter((item): item is TextPart => item?.type === "text" && hasVisibleText(item.text))
@@ -2514,6 +2514,7 @@ PART_MAPPING["text"] = function TextPartDisplay(props) {
                 stage={props.markdownStage}
                 onStage={props.onMarkdownStage}
                 streaming={liveMarkdown()}
+                fences={completedAnswer()}
                 instant={liveMarkdown()}
                 eager={props.markdownEager}
                 viewport={props.markdownViewport}
@@ -2532,6 +2533,7 @@ PART_MAPPING["text"] = function TextPartDisplay(props) {
                         cacheKey={`${part.id}:ga-text:${index()}`}
                         stage={props.markdownStage}
                         onStage={props.onMarkdownStage}
+                        fences={completedAnswer()}
                         eager={props.markdownEager}
                         viewport={props.markdownViewport}
                         highlight={props.markdownHighlight}
@@ -2572,6 +2574,7 @@ PART_MAPPING["text"] = function TextPartDisplay(props) {
                 aria-label={copied() ? i18n.t("ui.message.copied") : i18n.t("ui.message.copyResponse")}
               />
             </Tooltip>
+            {props.answerActions}
             <Show when={props.message.role === "assistant" && (meta() || timestamp() || duration() || interrupted())}>
               <span data-slot="text-part-meta" class="text-12-regular text-text-weak cursor-default">
                 {meta()}

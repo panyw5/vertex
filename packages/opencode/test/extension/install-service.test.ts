@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
 import { createHash, randomUUID } from "node:crypto"
 import { chmod, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises"
 import os from "node:os"
@@ -18,6 +18,7 @@ import { ExtensionRegistry } from "../../src/extension/registry"
 import { ExtensionRuntime } from "../../src/extension/runtime"
 import { ExtensionID } from "../../src/extension/schema"
 import { ExtensionWatcher } from "../../src/extension/watch"
+import { GlobalBus, type GlobalEvent } from "../../src/bus/global"
 import { extensionPackage } from "./fixture"
 import { Effect } from "effect"
 import { InstanceState } from "../../src/effect/instance-state"
@@ -271,6 +272,72 @@ test("external link and enable writes refresh production development-watch targe
     await new Promise((resolve) => setTimeout(resolve, 20))
   }
   expect(subscribed.has(directory)).toBe(true)
+})
+
+test("observer isolates a failing stop per id: later ids proceed, successes advance, failures retry", async () => {
+  const f = await setup()
+  await writeFile(f.registry, JSON.stringify({ version: 2, revision: 0, extensions: {} }))
+  // Stage all three rows in a separate registry, then publish them to the
+  // observed registry in one write so a single refresh sees them in order.
+  const staging = path.join(f.root, "staging.json")
+  const ids = ["test.observe-a", "test.observe-b", "test.observe-c"]
+  for (const extensionID of ids) {
+    await ExtensionRegistry.link(
+      await extensionPackage(path.join(f.root, "packages"), { id: extensionID }),
+      undefined,
+      staging,
+    )
+  }
+  const staged = await Bun.file(staging).json()
+  expect(Object.keys(staged.extensions)).toEqual(ids)
+  const failing = ids[1]
+  let failures = 1
+  const stops = new Map<string, number>()
+  const order: string[] = []
+  const quiesce = spyOn(ExtensionRuntime, "quiesce").mockImplementation(async (target, options) => {
+    // timeoutMs: 0 is stop()'s own rollback path, not a new stop attempt.
+    if (options?.timeoutMs === 0) return { stopped: true, needsRestart: false }
+    stops.set(target, (stops.get(target) ?? 0) + 1)
+    order.push(target)
+    if (target === failing && failures > 0) return { stopped: false, needsRestart: true }
+    return { stopped: true, needsRestart: false }
+  })
+  const published = new Map<string, number>()
+  const listener = (event: GlobalEvent) => {
+    if (event.payload?.type !== "extension.status") return
+    const target = event.payload.properties.id as string
+    published.set(target, (published.get(target) ?? 0) + 1)
+  }
+  GlobalBus.on("event", listener)
+  const until = async (ready: () => boolean) => {
+    for (let attempt = 0; attempt < 200 && !ready(); attempt++) await new Promise((r) => setTimeout(r, 20))
+    expect(ready()).toBe(true)
+  }
+  try {
+    releases.push(await observeInstallations())
+    await writeFile(f.registry, JSON.stringify({ ...staged, revision: 1 }))
+
+    // The failing id is retried by polling without another registry write.
+    await until(() => (stops.get(failing) ?? 0) >= 2)
+    expect(order.slice(0, 3)).toEqual(ids)
+    expect(stops.get(ids[0])).toBe(1)
+    expect(stops.get(ids[2])).toBe(1)
+    expect(published.get(ids[0])).toBe(1)
+    expect(published.get(ids[2])).toBe(1)
+    expect(published.has(failing)).toBe(false)
+
+    failures = 0
+    await until(() => published.get(failing) === 1)
+    const settled = stops.get(failing)
+    await new Promise((r) => setTimeout(r, 1300))
+    expect(stops.get(failing)).toBe(settled)
+    expect(stops.get(ids[0])).toBe(1)
+    expect(stops.get(ids[2])).toBe(1)
+    expect(Object.fromEntries(published)).toEqual({ [ids[0]]: 1, [failing]: 1, [ids[2]]: 1 })
+  } finally {
+    GlobalBus.off("event", listener)
+    quiesce.mockRestore()
+  }
 })
 
 test("the observer does not stop a locally coordinated generation a second time", async () => {

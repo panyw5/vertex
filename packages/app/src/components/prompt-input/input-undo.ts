@@ -20,6 +20,7 @@ type InputUndoRecordInput = {
   prev: InputUndoEntry
   time: number
   last: number
+  isolated?: boolean
 }
 
 function clone(entry: InputUndoEntry): InputUndoEntry {
@@ -125,6 +126,16 @@ export function createInputUndoState(entry: InputUndoEntry): InputUndoState {
 
 export function recordInputUndo(input: InputUndoRecordInput) {
   const current = input.state.entries[input.state.index]
+  if (input.isolated) {
+    const entries = input.state.entries.slice(0, input.state.index + 1)
+    const previous = clone(input.prev)
+    // A late attachment or an external draft edit may not be in typing history yet.
+    if (current && JSON.stringify(current.prompt) === JSON.stringify(previous.prompt)) {
+      entries[entries.length - 1] = previous
+    } else entries.push(previous)
+    const next = [...entries, clone(input.next)].slice(-INPUT_UNDO_LIMIT)
+    return { entries: next, index: next.length - 1 } satisfies InputUndoState
+  }
   if (current && equal(current.prompt, input.next.prompt) && current.cursor === input.next.cursor) {
     return input.state
   }

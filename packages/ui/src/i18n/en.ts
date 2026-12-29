@@ -409,6 +409,9 @@ export const dict: Record<string, string> = {
   "ui.permission.allowOnce": "Allow once",
 
   "ui.message.copy": "Copy",
+  "ui.markdownFence.preview": "Preview",
+  "ui.markdownFence.source": "Source",
+  "ui.markdownFence.failed": "Could not display the preview.",
   "ui.message.copyMessage": "Copy message",
   "ui.message.forkMessage": "Fork to new session",
   "ui.message.revertMessage": "Revert message",

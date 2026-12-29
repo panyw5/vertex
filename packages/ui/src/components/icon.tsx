@@ -177,6 +177,9 @@ const icons = {
 }
 
 export type IconName = keyof typeof icons
+export function isIconName(name: string | undefined): name is IconName {
+  return !!name && Object.hasOwn(icons, name)
+}
 export type IconPack = "legacy" | "phosphor" | "tabler" | "lucide"
 
 const IconPackContext = createContext<() => IconPack>(() => "phosphor" as const)

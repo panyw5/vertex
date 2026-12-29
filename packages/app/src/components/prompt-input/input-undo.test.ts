@@ -91,4 +91,27 @@ describe("prompt input undo", () => {
     const redo = stepInputUndo(undo!.state, "redo")
     expect(redo?.entry.prompt[0]?.type === "text" ? redo.entry.prompt[0].content : "").toBe("abc")
   })
+
+  test("keeps a single-character composer insertion separate from adjacent typing", () => {
+    let state = createInputUndoState(createInputUndoEntry(text("")))
+    const record = (prev: string, next: string, time: number, last: number, isolated = false) => {
+      state = recordInputUndo({
+        state,
+        prev: createInputUndoEntry(text(prev)),
+        next: createInputUndoEntry(text(next)),
+        time,
+        last,
+        isolated,
+      })
+    }
+
+    record("", "a", 1_000, 0)
+    record("a", "ab", 1_010, 1_000, true)
+    record("ab", "abc", 1_020, -Infinity)
+    const undoTyping = stepInputUndo(state, "undo")!
+    expect(undoTyping.entry.prompt).toEqual(text("ab"))
+    const undoInsertion = stepInputUndo(undoTyping.state, "undo")!
+    expect(undoInsertion.entry.prompt).toEqual(text("a"))
+    expect(stepInputUndo(undoInsertion.state, "redo")?.entry.prompt).toEqual(text("ab"))
+  })
 })

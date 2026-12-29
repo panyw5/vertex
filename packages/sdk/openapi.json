@@ -22753,6 +22753,66 @@
         "required": ["id", "title"],
         "additionalProperties": false
       },
+      "ExtensionAnswerActionContribution": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]*$"
+          },
+          "title": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "icon": {
+            "type": "string"
+          }
+        },
+        "required": ["id", "title"],
+        "additionalProperties": false
+      },
+      "ExtensionComposerActionContribution": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]*$"
+          },
+          "title": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "icon": {
+            "type": "string"
+          }
+        },
+        "required": ["id", "title"],
+        "additionalProperties": false
+      },
+      "ExtensionCodeFenceContribution": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]*$"
+          },
+          "title": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "languages": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9+#._-]{0,31}$"
+            },
+            "minItems": 1,
+            "maxItems": 16
+          }
+        },
+        "required": ["id", "title", "languages"],
+        "additionalProperties": false
+      },
       "ExtensionSettingDefinition": {
         "type": "object",
         "properties": {
@@ -22856,6 +22916,24 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ExtensionPanelContribution"
+            }
+          },
+          "answerActions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExtensionAnswerActionContribution"
+            }
+          },
+          "composerActions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExtensionComposerActionContribution"
+            }
+          },
+          "codeFences": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExtensionCodeFenceContribution"
             }
           },
           "settings": {

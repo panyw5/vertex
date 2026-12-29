@@ -1,6 +1,6 @@
 # @opencode-ai/extension-kit
 
-设计提案：[回答操作与会话面板](./answer-actions.md)（尚未实现，与下方现行 SDK 区分）。
+Web API v1 可选扩展：[回答操作与会话面板](./answer-actions.md) · [草稿操作与插入文本](./composer-actions.md) · [代码块预览](./code-fences.md) · [公式摘录示例](../extensions/formula-extractor/README.md) · [图表示例](../extensions/chart-fence/README.md)。
 
 OpenCode 扩展开发工具包（SDK）。提供四个入口：
 
@@ -98,7 +98,10 @@ my-ext/
 | `toolRenderers[]`    | `tool`                                                                                                                        | 为某个（本扩展的）工具定制渲染器；`tool` 写**未加前缀的裸名** |
 | `commands[]`         | `id`、`title`、`category?`、`keybind?`、`slash?`                                                                              | 命令                                                          |
 | `panels[]`           | `id`、`title`、`icon?`                                                                                                        | 会话侧栏面板                                                  |
-| `completions[]`      | `id`、`title`                                                                                                                 | 输入补全（会话输入框与提示词编辑器），见"输入补全"节          |
+| `answerActions[]`    | `id`、`title`、`icon?`                                                                                                        | 回答下方操作，按轮次提供正文，见[回答操作与会话面板](./answer-actions.md) |
+| `composerActions[]`  | `id`、`title`、`icon?`                                                                                                        | 输入框的草稿操作菜单，见[草稿操作与插入文本](./composer-actions.md)       |
+| `codeFences[]`       | `id`、`title`、`languages`                                                                                                    | 为指定语言的代码块提供预览，见[代码块预览](./code-fences.md)              |
+| `completions[]`      | `id`、`title`                                                                                                                 | 输入补全（会话输入框与提示词编辑器），见"输入补全"节                      |
 | `settings`（record） | `{type,title,description?,default?,enum?,secret?}`                                                                            | 设置项，见"Settings 与 secrets"节                             |
 
 校验规则：viewer/command/panel 的 `id` 在扩展内唯一；`default`/`enum` 必须与 `type` 匹配。
@@ -116,7 +119,7 @@ my-ext/
 
 web 入口默认导出 `defineWebExtension({...})`；`id` 必须与 manifest 一致，`apiVersion` 当前恒为 `1`。`activate(context)` 可返回清理函数。
 
-`ExtensionContext` 提供：`fileViewers`/`toolRenderers`/`panels`/`commands` 的 `register(...)`（均返回 `Disposable`）、`assets.url(relativePath)`（web 根目录内资源的 URL）、`log`、`rpc`、`events`、`settings`。组件是 Solid `Component`——`solid-js` 与 `@opencode-ai/ui/*` 由宿主共享模块机制提供，**不要打进产物**（kit vite 插件会把这些 import 改写成宿主 shim 并给 CSS 加 `[data-extension="<id>"]` 作用域前缀，同时在入口写入 `__opencodeBuild.solid` 版本戳供宿主做 minor 版本核对）。
+`ExtensionContext` 提供：`fileViewers`/`toolRenderers`/`panels`/`commands`/`completions` 的 `register(...)`（均返回 `Disposable`），以及可选的 `answerActions`/`composerActions`/`codeFences`、`assets.url(relativePath)`（web 根目录内资源的 URL）、`log`、`rpc`、`events`、`settings`。组件是 Solid `Component`——`solid-js` 与 `@opencode-ai/ui/*` 由宿主共享模块机制提供，**不要打进产物**（kit vite 插件会把这些 import 改写成宿主 shim 并给 CSS 加 `[data-extension="<id>"]` 作用域前缀，同时在入口写入 `__opencodeBuild.solid` 版本戳供宿主做 minor 版本核对）。
 
 ### 输入补全（`context.completions`）
 

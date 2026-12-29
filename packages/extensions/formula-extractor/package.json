@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json.schemastore.org/package.json",
+  "name": "@opencode-ai/formula-extractor-extension",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "files": ["dist", "README.md"],
+  "exports": {
+    "./web": "./dist/web/index.js",
+    "./server": "./dist/server.js"
+  },
+  "engines": {
+    "opencode": ">=1.18.78"
+  },
+  "opencode": {
+    "manifestVersion": 1,
+    "id": "opencode.formula-extractor",
+    "displayName": "公式摘录",
+    "description": "按回答原序摘录 LaTeX 公式，预览、复制或插入草稿。",
+    "web": {
+      "apiVersion": 1,
+      "styles": [
+        "./dist/web/index.css"
+      ]
+    },
+    "server": {
+      "apiVersion": 1,
+      "isolation": "process"
+    },
+    "activation": ["onPanel:formulas"],
+    "contributes": {
+      "answerActions": [
+        {
+          "id": "extract-formulas",
+          "title": "提取公式"
+        }
+      ],
+      "composerActions": [
+        {
+          "id": "insert-formula-template",
+          "title": "插入公式模板"
+        }
+      ],
+      "panels": [
+        {
+          "id": "formulas",
+          "title": "公式摘录"
+        }
+      ]
+    },
+    "permissions": []
+  },
+  "scripts": {
+    "build": "vite build && bun run build:server",
+    "build:server": "bun build src/server.ts --outfile dist/server.js --target=node --format=esm",
+    "typecheck": "tsgo --noEmit",
+    "test": "bun test test"
+  },
+  "devDependencies": {
+    "@opencode-ai/extension-kit": "workspace:*",
+    "@opencode-ai/plugin": "workspace:*",
+    "@tsconfig/node22": "catalog:",
+    "@types/bun": "catalog:",
+    "@typescript/native-preview": "catalog:",
+    "katex": "0.16.27",
+    "marked": "catalog:",
+    "solid-js": "catalog:",
+    "vite": "catalog:",
+    "vite-plugin-solid": "catalog:"
+  }
+}

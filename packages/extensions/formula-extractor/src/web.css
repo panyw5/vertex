@@ -1,0 +1,225 @@
+.fe-panel {
+  --fe-paper: light-dark(#f2f6fc, #131b27);
+  --fe-surface: light-dark(#fff, #1a2636);
+  --fe-ink: light-dark(#192b44, #edf3fc);
+  --fe-muted: light-dark(#4d6179, #aebfd6);
+  --fe-line: light-dark(#ccd8e9, #35465e);
+  --fe-blue: light-dark(#224fa4, #b6cdff);
+  --fe-mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  box-sizing: border-box;
+  block-size: 100%;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  padding: clamp(12px, 4%, 30px);
+  color: var(--fe-ink);
+  background: var(--fe-paper);
+  font:
+    13px/1.55 system-ui,
+    "PingFang SC",
+    "Microsoft YaHei",
+    sans-serif;
+}
+
+.fe-sheet {
+  max-inline-size: 50rem;
+  margin-inline: auto;
+}
+
+.fe-header {
+  padding: 8px 0 14px;
+  border-block-end: 2px solid var(--fe-blue);
+}
+
+.fe-header h1 {
+  margin: 0;
+  font:
+    700 clamp(24px, 5cqi, 34px) / 1.25 "Songti SC",
+    "Noto Serif CJK SC",
+    SimSun,
+    serif;
+  letter-spacing: 0.06em;
+}
+
+.fe-panel {
+  container-type: inline-size;
+}
+.fe-header p,
+.fe-note p {
+  margin: 5px 0 0;
+  color: var(--fe-muted);
+}
+
+.fe-summary {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  padding: 10px 0;
+  color: var(--fe-muted);
+  font-size: 12px;
+}
+
+.fe-summary b {
+  color: var(--fe-blue);
+  font-family: var(--fe-mono);
+}
+
+.fe-list {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.fe-entry {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr);
+  border-block-start: 1px solid var(--fe-line);
+}
+
+.fe-entry:last-child {
+  border-block-end: 1px solid var(--fe-line);
+}
+
+.fe-number {
+  padding-block-start: 13px;
+  color: var(--fe-blue);
+  font: 700 12px/1.55 var(--fe-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.fe-entry-content {
+  min-inline-size: 0;
+  padding: 8px 0 12px 12px;
+  border-inline-start: 1px solid var(--fe-line);
+}
+
+.fe-entry-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 10px;
+  margin-block-end: 6px;
+}
+
+.fe-entry-head h2 {
+  margin: 0;
+  color: var(--fe-muted);
+  font:
+    600 12px/1.5 system-ui,
+    sans-serif;
+}
+
+.fe-entry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-inline-size: 0;
+}
+
+.fe-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-block-size: 28px;
+  padding: 3px 8px;
+  border: 1px solid var(--fe-line);
+  border-radius: 4px;
+  color: var(--fe-blue);
+  background: var(--fe-surface);
+  cursor: pointer;
+  font:
+    600 12px/1.4 system-ui,
+    sans-serif;
+}
+
+.fe-button:not(:disabled):hover {
+  border-color: var(--fe-blue);
+}
+.fe-button:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+.fe-insert {
+  background: color-mix(in srgb, var(--fe-blue) 9%, var(--fe-surface));
+}
+:is(.fe-button, .fe-preview, .fe-source):focus-visible {
+  outline: 2px solid var(--fe-blue);
+  outline-offset: 2px;
+}
+
+.fe-preview,
+.fe-source {
+  box-sizing: border-box;
+  overflow: auto;
+  padding: 10px 12px;
+  margin: 0;
+  color: var(--fe-ink);
+  background: var(--fe-surface);
+  border: 1px solid var(--fe-line);
+}
+
+.fe-preview {
+  display: flex;
+  align-items: center;
+  min-block-size: 48px;
+  border-radius: 5px 5px 0 0;
+}
+.fe-preview .katex-display {
+  flex: none;
+  inline-size: max-content;
+  min-inline-size: 100%;
+  margin: 0;
+}
+.fe-source {
+  font: 12px/1.55 var(--fe-mono);
+  border-radius: 4px;
+  white-space: pre;
+  user-select: text;
+}
+.fe-source code {
+  font: inherit;
+}
+.fe-preview + .fe-source {
+  border-block-start: 0;
+  border-radius: 0 0 5px 5px;
+  background: transparent;
+}
+.fe-copy-note,
+.fe-insert-note,
+.fe-preview-note,
+.fe-limit {
+  margin: 6px 0;
+  color: var(--fe-muted);
+  font-size: 12px;
+}
+
+.fe-note {
+  padding: 15px;
+  margin-block: 12px;
+  border: 1px dashed var(--fe-line);
+  border-radius: 5px;
+  background: var(--fe-surface);
+}
+
+.fe-note .fe-button {
+  margin-block-start: 10px;
+}
+
+.fe-visually-hidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@container (width < 240px) {
+  .fe-entry {
+    grid-template-columns: 1.5rem minmax(0, 1fr);
+  }
+  .fe-entry-content {
+    padding-inline-start: 8px;
+  }
+}

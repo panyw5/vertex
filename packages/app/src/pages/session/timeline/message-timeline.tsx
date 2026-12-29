@@ -96,6 +96,7 @@ import {
   trimRangeToBudget,
 } from "./estimate"
 import { assistantCopySummary, createDisplayPartIndex, selectTimelineMessages } from "./model"
+import { createAnswerControls } from "./answer-controls"
 import { same } from "@/utils/same"
 import { createTimelineProjection } from "./projection"
 import { sortMessages } from "@/utils/message-order"
@@ -2325,6 +2326,14 @@ export function MessageTimeline(props: {
 
   // activeMessageID is sticky (debounced exit) so brief status blips do not flash the turn.
   const workingTurn = (userMessageID: string) => activeMessageID() === userMessageID
+  const AnswerControls = createAnswerControls({
+    sessionID: id,
+    sessionKey: ownerSessionKey,
+    active,
+    messages: (turnID) => assistantMessagesByParent().get(turnID) ?? emptyAssistantMessages,
+    parts: getMessageParts,
+    working: workingTurn,
+  })
   const turnDurationMs = (userMessageID: string) => {
     const user = messageByID().get(userMessageID)
     if (!user || user.role !== "user") return
@@ -2775,6 +2784,7 @@ export function MessageTimeline(props: {
                               onBackgroundTask={props.onBackgroundTask}
                               showAssistantCopyPartID={assistantCopy().partID}
                               assistantCopyText={assistantCopy().text}
+                              answerActions={<AnswerControls turnID={item().userMessageID} />}
                               turnDurationMs={turnDurationMs(item().userMessageID)}
                               markdownViewport={listRoot()}
                               markdownHighlight="defer"

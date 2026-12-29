@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json.schemastore.org/package.json",
+  "name": "@opencode-ai/chart-fence-extension",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "exports": {
+    "./web": "./dist/web/index.js"
+  },
+  "engines": {
+    "opencode": ">=1.18.78"
+  },
+  "opencode": {
+    "manifestVersion": 1,
+    "id": "opencode.chart-fence",
+    "displayName": "图表预览",
+    "description": "在回答中预览 chart 代码块里的折线图、散点图和柱状图。",
+    "web": {
+      "apiVersion": 1,
+      "styles": [
+        "./dist/web/index.css"
+      ]
+    },
+    "activation": [],
+    "contributes": {
+      "codeFences": [
+        {
+          "id": "chart",
+          "title": "图表预览",
+          "languages": [
+            "chart"
+          ]
+        }
+      ]
+    },
+    "permissions": []
+  },
+  "scripts": {
+    "dev": "vite build --watch",
+    "build": "vite build",
+    "typecheck": "tsgo --noEmit",
+    "test": "bun test test"
+  },
+  "devDependencies": {
+    "@opencode-ai/extension-kit": "workspace:*",
+    "@tsconfig/node22": "catalog:",
+    "@types/bun": "catalog:",
+    "@typescript/native-preview": "catalog:",
+    "solid-js": "catalog:",
+    "vite": "catalog:",
+    "vite-plugin-solid": "catalog:"
+  }
+}

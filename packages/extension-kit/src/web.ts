@@ -71,12 +71,33 @@ export type ToolRendererContribution = {
   estimateHeight?: (input: ToolHeightInput) => number
 }
 
+/** Bound to the originating editor. Inserts plain text without submitting the draft. */
+export type Composer = {
+  insertText(text: string): Promise<void>
+}
+
+export type ComposerInvocation = {
+  readonly directory: string
+  readonly sessionID: string | undefined
+  readonly signal: AbortSignal
+  /** Single write, using the selection and draft captured at action invocation. */
+  readonly composer: Composer
+}
+
+export type ComposerAction = {
+  id: string
+  run(input: ComposerInvocation): void | Promise<void>
+}
+
 export type PanelProps = {
+  /** Each call inserts into this panel's active session at the current selection. */
+  readonly composer?: Composer
   state: Accessor<Record<string, string>>
   setState(patch: Record<string, string>): void
   close(): void
   directory: Accessor<string | undefined>
   sessionID: Accessor<string | undefined>
+  readonly key?: Accessor<string | undefined>
 }
 
 export type PanelContribution = {
@@ -87,6 +108,30 @@ export type PanelContribution = {
 export type CommandContribution = {
   id: string
   run(source?: CommandSource): void | Promise<void>
+}
+
+export type CodeFenceProps = {
+  readonly language: string
+  readonly code: string
+  /** Report a caught preview error so the host can show source and offer a retry. */
+  reportError(error?: unknown): void
+}
+export type CodeFenceContribution = { id: string; component: Component<CodeFenceProps> }
+
+export type AnswerAction = {
+  id: string
+  run(input: AnswerInvocation): void | Promise<void>
+}
+
+export type AnswerInvocation = {
+  readonly directory: string
+  readonly sessionID: string
+  readonly turnID: string
+  readonly text: string
+  readonly signal: AbortSignal
+  readonly panels: {
+    open(id: string, options: { key: string; state?: Record<string, string> }): Promise<void>
+  }
 }
 
 // Inline text completion for the session composer ("prompt") and the prompt
@@ -177,6 +222,15 @@ export type ExtensionContext = {
   }
   readonly commands: {
     register(contribution: CommandContribution): Disposable
+  }
+  readonly answerActions?: {
+    register(action: AnswerAction): Disposable
+  }
+  readonly codeFences?: {
+    register(contribution: CodeFenceContribution): Disposable
+  }
+  readonly composerActions?: {
+    register(action: ComposerAction): Disposable
   }
   readonly completions: {
     register(contribution: CompletionContribution): Disposable

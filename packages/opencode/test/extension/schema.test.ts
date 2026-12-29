@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test"
 import { Schema } from "effect"
-import { FileViewerContribution, Manifest, PERMISSIONS } from "../../src/extension/schema"
+import {
+  AnswerActionContribution,
+  CodeFenceContribution,
+  ComposerActionContribution,
+  FileViewerContribution,
+  Manifest,
+  PERMISSIONS,
+} from "../../src/extension/schema"
 
 const viewer = { id: "hello", title: "Hello", extensions: ["hello"] }
 
@@ -28,6 +35,70 @@ describe("extension file viewer content schema", () => {
       contributes: { fileViewers: [{ ...viewer, mode: "replace", content: "self" }] },
     })
     expect(manifest.contributes?.fileViewers?.[0].content).toBe("self")
+  })
+})
+
+describe("extension action schemas", () => {
+  const action = { id: "extract-formulas", title: "提取公式" }
+  const decode = Schema.decodeUnknownSync(AnswerActionContribution)
+
+  test("rejects malformed answer and composer action declarations", () => {
+    const decodeComposer = Schema.decodeUnknownSync(ComposerActionContribution)
+    for (const invalid of [
+      { title: action.title },
+      { ...action, id: "" },
+      { ...action, id: "Extract/formulas" },
+      { id: action.id },
+      { ...action, title: "" },
+      { ...action, title: " \t\n" },
+      { ...action, icon: 1 },
+    ]) {
+      expect(() => decode(invalid)).toThrow()
+      expect(() => decodeComposer(invalid)).toThrow()
+    }
+  })
+
+  test("does not expand the activation vocabulary", () => {
+    expect(() =>
+      Schema.decodeUnknownSync(Manifest)({
+        manifestVersion: 1,
+        id: "test.formulas",
+        displayName: "Formulas",
+        activation: ["onAnswerAction:extract-formulas"],
+        contributes: { answerActions: [action] },
+      }),
+    ).toThrow()
+  })
+})
+
+describe("extension code fence schema", () => {
+  const fence = { id: "chart.preview", title: "图表预览", languages: ["chart"] }
+  const decode = Schema.decodeUnknownSync(CodeFenceContribution)
+
+  test("retains valid code fences in a manifest", () => {
+    const languages = ["c++", "c#", "1.a_b-c", "a".repeat(32), ...Array.from({ length: 12 }, (_, i) => `lang${i}`)]
+    const codeFences = [fence, { ...fence, id: "more", languages }]
+    const manifest = Schema.decodeUnknownSync(Manifest)({
+      manifestVersion: 1,
+      id: "test.chart",
+      displayName: "Chart",
+      contributes: { codeFences },
+    })
+    expect(manifest.contributes?.codeFences).toEqual(codeFences)
+  })
+
+  test.each(["Chart", "", "-chart", "chart/line", "a".repeat(33)])("rejects invalid language %j", (language) => {
+    expect(() => decode({ ...fence, languages: [language] })).toThrow()
+  })
+
+  test("rejects language lists outside 1 to 16 items", () => {
+    expect(() => decode({ ...fence, languages: [] })).toThrow()
+    expect(() => decode({ ...fence, languages: Array.from({ length: 17 }, (_, i) => `lang${i}`) })).toThrow()
+  })
+
+  test("rejects invalid contribution IDs and blank titles", () => {
+    expect(() => decode({ ...fence, id: "Chart/preview" })).toThrow()
+    expect(() => decode({ ...fence, title: " \t\n" })).toThrow()
   })
 })
 

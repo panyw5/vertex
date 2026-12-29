@@ -1195,7 +1195,7 @@ export function normalizeCodeLanguage(lang?: string): string {
 
 export function preserveCodeLanguage(html: string, lang?: string): string {
   const language = lang?.trim().split(/\s+/)[0]
-  if (!language || !/^[\w+-]+$/.test(language)) return html
+  if (!language || !/^[\w+#.-]+$/.test(language)) return html
   return html.replace("<code>", `<code class="language-${language}">`)
 }
 

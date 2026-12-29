@@ -5,6 +5,7 @@ import type { FileViewerProps } from "@opencode-ai/ui/file-viewer-registry"
 import type { ExtensionPanelProps } from "./panel-registry"
 import type { ExtensionInfo } from "./types"
 import type { Disposable } from "./types"
+import { codeFenceDeclarations } from "./code-fence-declarations"
 import type { CompletionContribution } from "./completion-registry"
 
 export type { CompletionContribution } from "./completion-registry"
@@ -27,9 +28,48 @@ export type PanelContribution = {
   component: Component<ExtensionPanelProps>
 }
 
+export type CodeFenceProps = {
+  readonly language: string
+  readonly code: string
+  reportError(error?: unknown): void
+}
+export type CodeFenceContribution = { id: string; component: Component<CodeFenceProps> }
+
 export type CommandContribution = {
   id: string
   run(source?: ExtensionCommandSource): void | Promise<void>
+}
+
+// Mirrors extension-kit/src/web.ts, like the other host contribution types.
+// The app project does not depend on the SDK package.
+export type AnswerAction = {
+  id: string
+  run(input: AnswerInvocation): void | Promise<void>
+}
+
+export type AnswerInvocation = {
+  readonly directory: string
+  readonly sessionID: string
+  readonly turnID: string
+  readonly text: string
+  readonly signal: AbortSignal
+  readonly panels: {
+    open(id: string, options: { key: string; state?: Record<string, string> }): Promise<void>
+  }
+}
+
+export type Composer = { insertText(text: string): Promise<void> }
+
+export type ComposerInvocation = {
+  readonly directory: string
+  readonly sessionID: string | undefined
+  readonly signal: AbortSignal
+  readonly composer: Composer
+}
+
+export type ComposerAction = {
+  id: string
+  run(input: ComposerInvocation): void | Promise<void>
 }
 
 export type WebExtensionContext = {
@@ -39,6 +79,9 @@ export type WebExtensionContext = {
   readonly toolRenderers: { register(contribution: ToolRendererContribution): Disposable }
   readonly panels: { register(contribution: PanelContribution): Disposable }
   readonly commands: { register(contribution: CommandContribution): Disposable }
+  readonly answerActions?: { register(action: AnswerAction): Disposable }
+  readonly composerActions?: { register(action: ComposerAction): Disposable }
+  readonly codeFences?: { register(contribution: CodeFenceContribution): Disposable }
   readonly completions: { register(contribution: CompletionContribution): Disposable }
   readonly assets: { url(relativePath: string): string }
   readonly log: Record<"debug" | "info" | "warn" | "error", (message: string) => void>
@@ -73,6 +116,9 @@ export type ContextDeps = {
   registerToolRenderer(contribution: ToolRendererContribution): () => void
   registerPanel(contribution: PanelContribution): () => void
   registerCommand(contribution: CommandContribution): () => void
+  registerAnswerAction?: (action: AnswerAction) => () => void
+  registerComposerAction?: (action: ComposerAction) => () => void
+  registerCodeFence?: (contribution: CodeFenceContribution) => () => void
   registerCompletion(contribution: CompletionContribution): () => void
   callRpc(input: {
     method: string
@@ -110,6 +156,10 @@ export function declaredCommand(manifest: ExtensionInfo, id: string) {
   return manifest.contributes.commands?.find((command) => command.id === id)
 }
 
+export function declaredAnswerAction(manifest: ExtensionInfo, id: string) {
+  return manifest.contributes.answerActions?.find((action) => action.id === id)
+}
+
 export function declaredCompletion(manifest: ExtensionInfo, id: string) {
   return manifest.contributes.completions?.find((completion) => completion.id === id)
 }
@@ -139,6 +189,9 @@ export function makeExtensionContext(deps: ContextDeps): WebExtensionContext {
     if (!dispose) throw new Error(failed)
     return add(dispose)
   }
+  const registerAnswerAction = deps.registerAnswerAction
+  const registerComposerAction = deps.registerComposerAction
+  const registerCodeFence = deps.registerCodeFence
 
   return {
     id: deps.manifest.id,
@@ -180,6 +233,36 @@ export function makeExtensionContext(deps: ContextDeps): WebExtensionContext {
           `Extension registered undeclared command: ${contribution.id}`,
           `Extension command registration failed: ${deps.manifest.id}`,
           () => deps.registerCommand(contribution),
+        )
+      },
+    },
+    answerActions: registerAnswerAction && {
+      register(action) {
+        return registerDeclared(
+          () => !!declaredAnswerAction(deps.manifest, action.id),
+          `Extension registered undeclared answer action: ${action.id}`,
+          `Extension answer action registration failed: ${deps.manifest.id}`,
+          () => registerAnswerAction(action),
+        )
+      },
+    },
+    composerActions: registerComposerAction && {
+      register(action) {
+        return registerDeclared(
+          () => !!deps.manifest.contributes.composerActions?.some((entry) => entry.id === action.id),
+          `Extension registered undeclared composer action: ${action.id}`,
+          `Extension composer action registration failed: ${deps.manifest.id}`,
+          () => registerComposerAction(action),
+        )
+      },
+    },
+    codeFences: registerCodeFence && {
+      register(contribution) {
+        return registerDeclared(
+          () => !!codeFenceDeclarations(deps.manifest).find((entry) => entry.id === contribution.id),
+          `Extension registered undeclared code fence: ${contribution.id}`,
+          `Extension code fence registration failed: ${deps.manifest.id}`,
+          () => registerCodeFence(contribution),
         )
       },
     },

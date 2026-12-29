@@ -141,6 +141,26 @@ function validateContributions(manifest: Manifest) {
     ids.add(panel.id)
     panels.add(panel.id)
   }
+  for (const [kind, actions] of [
+    ["answer", contributes.answerActions],
+    ["composer", contributes.composerActions],
+  ] as const) {
+    const seen = new Set<string>()
+    for (const action of actions ?? []) {
+      if (seen.has(action.id)) throw new Error(`Extension has duplicate ${kind} action id: ${action.id}`)
+      seen.add(action.id)
+    }
+  }
+  const fences = new Set<string>()
+  const languages = new Set<string>()
+  for (const fence of contributes.codeFences ?? []) {
+    if (fences.has(fence.id)) throw new Error(`Extension has duplicate code fence id: ${fence.id}`)
+    fences.add(fence.id)
+    for (const language of fence.languages) {
+      if (languages.has(language)) throw new Error(`Extension has duplicate code fence language: ${language}`)
+      languages.add(language)
+    }
+  }
   for (const completion of contributes.completions ?? []) {
     if (ids.has(completion.id)) throw new Error(`Extension has duplicate completion id: ${completion.id}`)
     ids.add(completion.id)

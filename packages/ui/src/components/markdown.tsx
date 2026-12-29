@@ -1,5 +1,14 @@
 import { fallbackAnchoredMarkdown, useMarked } from "../context/marked"
 import { useI18n } from "../context/i18n"
+import { MarkdownFenceContext, type MarkdownFenceRenderer } from "../context/markdown-fence"
+import {
+  createMarkdownFences,
+  fencePreviewSelector,
+  markdownFenceHidesSource,
+  markdownCodeSourceSelector,
+  readLang,
+} from "./markdown-fence"
+import { insideMarkdownEnhancement, markdownEnhancement, markdownEnhancementKey } from "./markdown-enhancement"
 import { sanitizeMarkdown } from "./markdown-sanitize"
 import morphdom from "morphdom"
 import { checksum } from "@opencode-ai/core/util/encode"
@@ -131,10 +140,16 @@ function setExpandButtonState(button: HTMLButtonElement, labels: CopyLabels, exp
   if (label) label.textContent = text
 }
 
+function findExpandButton(wrapper: HTMLElement) {
+  return Array.from(wrapper.querySelectorAll<HTMLButtonElement>(":scope > [data-slot='markdown-expand-button']")).find(
+    markdownEnhancementKey,
+  )
+}
+
 function ensureExpandButton(wrapper: HTMLElement, labels: CopyLabels, expanded: boolean) {
-  let button = wrapper.querySelector<HTMLButtonElement>(":scope > [data-slot='markdown-expand-button']")
+  let button = findExpandButton(wrapper)
   if (!button) {
-    button = document.createElement("button")
+    button = markdownEnhancement(document.createElement("button"))
     button.type = "button"
     button.setAttribute("data-slot", "markdown-expand-button")
     button.setAttribute("aria-label", "")
@@ -180,7 +195,8 @@ export function updateCodeCollapse(
       : 0
   const measured: { wrapper: HTMLElement; pre: HTMLElement; height: number }[] = []
   for (const wrapper of wrappers) {
-    const pre = wrapper.querySelector("pre")
+    if (markdownFenceHidesSource(wrapper) || insideMarkdownEnhancement(wrapper, fencePreviewSelector)) continue
+    const pre = wrapper.querySelector(":scope > pre") as HTMLPreElement | null
     if (!pre) continue
     if (!maxHeight) maxHeight = codeCollapseWindow(wrapper)
     measured.push({ wrapper, pre, height: pre.scrollHeight })
@@ -189,7 +205,7 @@ export function updateCodeCollapse(
     delete wrapper.dataset.codeCollapse
     delete wrapper.dataset.codeStreaming
     delete wrapper.dataset.codeExpanded
-    wrapper.querySelector(":scope > [data-slot='markdown-expand-button']")?.remove()
+    findExpandButton(wrapper)?.remove()
   }
   for (const { wrapper, pre, height } of measured) {
     if (height <= maxHeight + codeCollapseMargin) {
@@ -213,7 +229,7 @@ export function updateCodeCollapse(
     if (streaming) {
       wrapper.dataset.codeStreaming = "true"
       delete wrapper.dataset.codeExpanded
-      wrapper.querySelector(":scope > [data-slot='markdown-expand-button']")?.remove()
+      findExpandButton(wrapper)?.remove()
       pre.scrollTop = height
       continue
     }
@@ -531,7 +547,7 @@ function updateMathCopyButtonsForWrappers(wrappers: HTMLElement[], labels: CopyL
 }
 
 function createCopyButton(labels: CopyLabels, position: CopyButtonPosition) {
-  const button = document.createElement("button")
+  const button = markdownEnhancement(document.createElement("button"))
   button.type = "button"
   button.setAttribute("data-component", "icon-button")
   button.setAttribute("data-variant", "secondary")
@@ -560,7 +576,9 @@ function setCopyState(button: HTMLButtonElement, labels: CopyLabels, copied: boo
 function ensureCopyButtons(parent: Element, labels: CopyLabels, positions: CopyButtonPosition[] = copyButtonPositions) {
   const buttons = Array.from(parent.children).filter(
     (el): el is HTMLButtonElement =>
-      el instanceof HTMLButtonElement && el.getAttribute("data-slot") === "markdown-copy-button",
+      el instanceof HTMLButtonElement &&
+      el.getAttribute("data-slot") === "markdown-copy-button" &&
+      !!markdownEnhancementKey(el),
   )
   const used = new Set<HTMLButtonElement>()
 
@@ -755,7 +773,9 @@ function updateMarkdownEnhancements(
   const measuredMathHeights = options?.measuredMathHeights
   // Read every formula before inserting buttons: interleaving these operations
   // forces a separate layout for each formula in a newly mounted message.
-  const math = Array.from(root.querySelectorAll<HTMLElement>('[data-component="markdown-math"]')).map((wrapper) => {
+  const math = Array.from(root.querySelectorAll<HTMLElement>('[data-component="markdown-math"]')).filter((wrapper) =>
+    !insideMarkdownEnhancement(wrapper, fencePreviewSelector),
+  ).map((wrapper) => {
     const cached = measuredMathHeights?.get(wrapper)
     if (cached !== undefined) {
       return {
@@ -778,6 +798,7 @@ function updateMarkdownEnhancements(
     }
   })
   for (const block of root.querySelectorAll("pre")) {
+    if (insideMarkdownEnhancement(block, fencePreviewSelector)) continue
     if (block.parentElement) ensureCopyButtons(block.parentElement, labels, codeCopyButtonPositions(block))
   }
   for (const { wrapper, positions } of math) {
@@ -972,9 +993,10 @@ function createMarkdownDomController(options: {
     if (disposed || !root) return
     const target = event.target
     if (!(target instanceof Element)) return
+    if (insideMarkdownEnhancement(target, fencePreviewSelector)) return
 
     const expandButton = target.closest('[data-slot="markdown-expand-button"]')
-    if (expandButton instanceof HTMLButtonElement) {
+    if (expandButton instanceof HTMLButtonElement && markdownEnhancementKey(expandButton)) {
       const wrapper = expandButton.closest('[data-component="markdown-code"]')
       if (!(wrapper instanceof HTMLElement)) return
       toggleCodeExpand(wrapper, expandButton, options.getLabels())
@@ -982,13 +1004,13 @@ function createMarkdownDomController(options: {
     }
 
     const button = target.closest('[data-slot="markdown-copy-button"]')
-    if (!(button instanceof HTMLButtonElement)) return
+    if (!(button instanceof HTMLButtonElement) || !markdownEnhancementKey(button)) return
     const wrapper = button.closest('[data-component="markdown-code"],[data-component="markdown-math"]')
     if (!wrapper) return
     const content =
       wrapper.getAttribute("data-component") === "markdown-math"
         ? (wrapper.getAttribute("data-opencode-math-tex") ?? "")
-        : (wrapper.querySelector("code")?.textContent ?? "")
+        : (wrapper.querySelector(markdownCodeSourceSelector)?.textContent ?? "")
     if (!content) return
     const clipboard = navigator?.clipboard
     if (!clipboard) return
@@ -1138,12 +1160,12 @@ function createMarkdownDomController(options: {
       })
 
       for (const button of container.querySelectorAll('[data-slot="markdown-copy-button"]')) {
-        if (button instanceof HTMLButtonElement) {
+        if (button instanceof HTMLButtonElement && markdownEnhancementKey(button)) {
           setCopyState(button, labels, button.getAttribute("data-copied") === "true")
         }
       }
       for (const button of container.querySelectorAll('[data-slot="markdown-expand-button"]')) {
-        if (button instanceof HTMLButtonElement) {
+        if (button instanceof HTMLButtonElement && markdownEnhancementKey(button)) {
           setExpandButtonState(button, labels, button.getAttribute("data-expanded") === "true")
         }
       }
@@ -1299,12 +1321,6 @@ function wrapMarkdownBlocks(container: HTMLElement) {
   wrapMathBlocks(container)
 }
 
-function readLang(code: Element) {
-  const cls = code.getAttribute("class") ?? ""
-  const match = cls.match(/(?:^|\s)language-([^\s]+)/)
-  return match?.[1]
-}
-
 async function upgradeNode(marked: MarkedApi, node: Element) {
   const host = document.createElement("div")
   host.innerHTML = marked.renderMath ? marked.renderMath(node.outerHTML) : node.outerHTML
@@ -1439,11 +1455,8 @@ function math(el: Element) {
   )
 }
 
-function stable(el: Element) {
-  return math(el) || el.querySelector(".katex,.katex-display,.katex-html,.katex-mathml") !== null
-}
-
-const markdownEnhancementSelector = '[data-slot="markdown-copy-button"],[data-slot="markdown-expand-button"]'
+const markdownControlSelector = '[data-slot="markdown-copy-button"],[data-slot="markdown-expand-button"]'
+const markdownEnhancementSelector = `${markdownControlSelector},${fencePreviewSelector},[data-slot="markdown-fence-toggle"]`
 
 const mathViewportSelector = ':scope > [data-component="markdown-math"] > [data-slot="markdown-math-viewport"]'
 
@@ -1798,26 +1811,66 @@ export function observeMarkdownMathVisibility(
 function markdownNodeEqual(current: Node, incoming: Node) {
   if (current.isEqualNode(incoming)) return true
   if (!(current instanceof Element) || !(incoming instanceof Element)) return false
-  if (!current.querySelector(markdownEnhancementSelector)) return false
+  const branches = new Set<Node>()
+  for (const node of current.querySelectorAll(markdownEnhancementSelector)) {
+    if (!markdownEnhancementKey(node)) continue
+    for (let parent = node.parentNode; parent && !branches.has(parent); parent = parent.parentNode) {
+      branches.add(parent)
+      if (parent === current) break
+    }
+  }
+  if (!branches.size) return false
 
-  const canonical = current.cloneNode(true) as Element
-  canonical.querySelectorAll(markdownEnhancementSelector).forEach((node) => node.remove())
-  return canonical.isEqualNode(incoming)
+  const equal = (from: Node, to: Node): boolean => {
+    if (!branches.has(from)) return from.isEqualNode(to)
+    if (!from.cloneNode(false).isEqualNode(to.cloneNode(false))) return false
+    let target = to.firstChild
+    for (let child = from.firstChild; child; child = child.nextSibling) {
+      if (markdownEnhancementKey(child)) continue
+      if (!target || !equal(child, target)) return false
+      target = target.nextSibling
+    }
+    return !target
+  }
+  return equal(current, incoming)
 }
 
 export function reconcileMarkdownDom(container: HTMLElement, incoming: HTMLElement) {
   morphdom(container, incoming, {
     childrenOnly: true,
+    getNodeKey: (node) => {
+      const key = markdownEnhancementKey(node)
+      if (key) return key
+      // morphdom indexes descendants even if it never morphs their parent.
+      // Don't let a renderer's ID match or move into the incoming Markdown.
+      if (!(node instanceof Element) || !node.id || insideMarkdownEnhancement(node, markdownEnhancementSelector)) {
+        return undefined
+      }
+      return `markdown-id:${node.id}`
+    },
     onBeforeElUpdated: (fromEl, toEl) => {
+      if (markdownEnhancementKey(fromEl)) return false
       if (markdownNodeEqual(fromEl, toEl)) return false
+      const component = fromEl.getAttribute("data-component")
+      const nextComponent = toEl.getAttribute("data-component")
+      if (component !== nextComponent) {
+        for (const node of Array.from(fromEl.children)) {
+          if (markdownEnhancementKey(node) && node.matches(markdownControlSelector)) node.remove()
+        }
+      } else if (component === "markdown-code" && markdownFenceHidesSource(fromEl)) {
+        // Morphing the wrapper must not reset the last visible measurement.
+        for (const name of ["data-code-collapse", "data-code-streaming", "data-code-expanded"]) {
+          const value = fromEl.getAttribute(name)
+          if (value !== null) toEl.setAttribute(name, value)
+        }
+        const height = (fromEl as HTMLElement).style.getPropertyValue("--markdown-code-max-height")
+        if (height) (toEl as HTMLElement).style.setProperty("--markdown-code-max-height", height)
+      }
       if (fromEl.getAttribute("data-opencode-math-tex") !== toEl.getAttribute("data-opencode-math-tex")) return true
-      if (stable(fromEl) && stable(toEl) && fromEl.textContent === toEl.textContent) return false
+      if (math(fromEl) && math(toEl) && fromEl.textContent === toEl.textContent) return false
       return true
     },
-    onBeforeNodeDiscarded: (node) => {
-      if (node instanceof Element && node.matches(markdownEnhancementSelector)) return false
-      return true
-    },
+    onBeforeNodeDiscarded: (node) => !markdownEnhancementKey(node),
   })
 }
 
@@ -1856,6 +1909,8 @@ export function Markdown(
     class?: string
     classList?: Record<string, boolean>
     streaming?: boolean
+    /** Only enable for completed assistant answers. */
+    fences?: boolean
     instant?: boolean
     highlight?: "full" | "defer"
     chunked?: boolean
@@ -1877,6 +1932,7 @@ export function Markdown(
     "class",
     "classList",
     "streaming",
+    "fences",
     "instant",
     "highlight",
     "chunked",
@@ -1887,6 +1943,7 @@ export function Markdown(
     "onBeforeDomUpdate",
   ])
   const marked = useMarked()
+  const fenceResolver = useContext(MarkdownFenceContext)
   const active = useContext(MarkdownActive)
   const promoteActive = useContext(MarkdownPromoteActive)
   const rendererScope = markdownRendererScope(marked)
@@ -2149,6 +2206,33 @@ export function Markdown(
     getLabels: () => untrack(labels),
     getCommittedHtml: () => committedHtml,
   })
+  const [fenceRetry, setFenceRetry] = createSignal(0)
+  const fences =
+    !isServer && fenceResolver
+      ? createMarkdownFences(
+          () => setFenceRetry((n) => n + 1),
+          (wrapper) => {
+            untrack(() => {
+              if (!live) return
+              const container = root()
+              if (!container?.contains(wrapper) || wrapper.dataset.component !== "markdown-code") return
+              updateCodeCollapse(container, !!local.streaming, labels(), undefined, [wrapper])
+            })
+          },
+          () => {
+            if (!committedStash) return
+            console.debug("[code-fence] invalidate DOM stash: external source change")
+            committedStash = undefined
+          },
+        )
+      : undefined
+  const fenceAllowed = () =>
+    local.fences === true && active() && promoteActive() && !local.streaming && !local.plain && stage() === "full"
+  const fenceReady = (content: string) => {
+    if (!content.includes("<pre") || !fenceAllowed() || html.loading) return false
+    const rendered = html()
+    return rendered?.html === content && !rendered.fallback
+  }
 
   createEffect(() => {
     info = {
@@ -2296,6 +2380,7 @@ export function Markdown(
     })
 
     if (committedContainer !== container) {
+      fences?.clear("container changed")
       committedContainer = container
       committedHtml = ""
       committedStash = undefined
@@ -2316,6 +2401,7 @@ export function Markdown(
     if (isStreaming || local.plain) dom.resetVisibility()
 
     if (!content) {
+      fences?.clear("content cleared")
       committedChunks = undefined
       committedHtml = ""
       committedStash = undefined
@@ -2413,6 +2499,7 @@ export function Markdown(
           ? undefined
           : { key: local.cacheKey ?? key(), fileLinks }
       dom.afterDomMutation()
+      if (fences) untrack(() => fences.prune(container))
       if (mode === "append" && options?.tailHasEnhancement === false && dom.isEnhancedFor(prevHtml)) {
         dom.markEnhanced(content)
       } else {
@@ -2713,20 +2800,44 @@ export function Markdown(
   })
 
   createEffect(() => {
+    if (isServer) return
+    if (fences && !fenceAllowed()) untrack(() => fences.clear(!local.fences ? "not eligible" : "not active or full"))
     if (!active() || !promoteActive()) return
     committedVersion()
     const container = root()
     const next = labels()
     if (!container) return
-    if (isServer) return
     const content = committedContainer === container ? committedHtml : ""
     if (!content) return
-    if (!dom.needsEnhancement(container, content, next)) return
+
+    // Resolve in a tracked scope: registration can change without a Markdown commit.
+    const candidates = (() => {
+      if (!fences || !fenceResolver || !fenceAllowed()) return []
+      const renderers = new Map<string, MarkdownFenceRenderer | undefined>()
+      const resolve = (language: string) => {
+        if (!renderers.has(language)) renderers.set(language, fenceResolver.resolve(language))
+        return renderers.get(language)
+      }
+      fences.prune(container, resolve)
+      if (!fenceReady(content)) return []
+      fenceRetry()
+      return fences.candidates(container, resolve)
+    })()
+    const fenceLabels = candidates.length
+      ? {
+          preview: i18n.t("ui.markdownFence.preview"),
+          source: i18n.t("ui.markdownFence.source"),
+          failed: i18n.t("ui.markdownFence.failed"),
+          retry: i18n.t("ui.presentation.retry"),
+        }
+      : undefined
+    if (!dom.needsEnhancement(container, content, next) && !fenceLabels) return
 
     dom.scheduleEnhancement(() => {
       if (!live || !active() || !promoteActive() || !container.isConnected) return
       if (committedContainer !== container || committedHtml !== content) return
-      dom.syncEnhancements(container, content, next)
+      if (dom.needsEnhancement(container, content, next)) dom.syncEnhancements(container, content, next)
+      if (fenceLabels && fenceReady(content)) fences?.sync(container, candidates, fenceLabels)
     })
     onCleanup(() => dom.cancelPendingEnhancement())
   })
@@ -2734,6 +2845,7 @@ export function Markdown(
   onCleanup(() => {
     live = false
     fade?.clear()
+    fences?.clear("unmount before DOM stash")
     dom.dispose()
     if (info.streaming) {
       console.debug(`[markdown] cleanup key=${info.key || "none"} text=${String(info.text)}`)

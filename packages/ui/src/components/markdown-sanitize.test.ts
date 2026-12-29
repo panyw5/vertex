@@ -3,6 +3,24 @@ import DOMPurify from "dompurify"
 import { createMarkdownSanitizer } from "./markdown-sanitize"
 
 describe("Markdown sanitizer", () => {
+  test("strips reserved control slots but keeps ordinary HTML content and attributes", () => {
+    const sanitize = createMarkdownSanitizer(window)
+    const slots = [
+      "markdown-fence-preview",
+      "markdown-fence-toggle",
+      "markdown-fence-retry",
+      "markdown-copy-button",
+      "markdown-expand-button",
+      "markdown-expand-label",
+    ]
+    for (const slot of slots) {
+      expect(sanitize(`<div data-slot="${slot}" data-view="source">正文</div>`)).toBe(
+        '<div data-view="source">正文</div>',
+      )
+    }
+    expect(sanitize('<div data-slot="custom">正文</div>')).toBe('<div data-slot="custom">正文</div>')
+  })
+
   test("reuses its configuration without inheriting global purifier mutations", () => {
     const sanitize = createMarkdownSanitizer(window)
     DOMPurify.setConfig({ ALLOWED_TAGS: [] })

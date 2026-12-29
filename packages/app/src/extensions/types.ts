@@ -27,6 +27,16 @@ export type PanelDeclaration = {
   icon?: string
 }
 
+export type AnswerActionDeclaration = {
+  id: string
+  title: string
+  icon?: string
+}
+
+export type ComposerActionDeclaration = AnswerActionDeclaration
+
+export type CodeFenceDeclaration = { id: string; title: string; languages: string[] }
+
 export type CompletionDeclaration = {
   id: string
   title: string
@@ -77,6 +87,9 @@ export type ExtensionInfo = {
     toolRenderers?: ToolRendererDeclaration[]
     commands?: CommandDeclaration[]
     panels?: PanelDeclaration[]
+    answerActions?: AnswerActionDeclaration[]
+    composerActions?: ComposerActionDeclaration[]
+    codeFences?: CodeFenceDeclaration[]
     completions?: CompletionDeclaration[]
     settings?: Record<string, SettingDefinition>
   }

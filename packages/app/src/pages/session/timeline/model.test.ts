@@ -3,6 +3,7 @@ import { createRoot } from "solid-js"
 import type { AssistantMessage, Message, Part, UserMessage } from "@opencode-ai/sdk/v2"
 import {
   assistantCopySummary,
+  completedAnswer,
   createDisplayPartIndex,
   displayParts,
   loadOlderTimeline,
@@ -13,6 +14,18 @@ import {
 
 const user = (id: string) => ({ id, role: "user" }) as UserMessage
 const assistant = (id: string) => ({ id, role: "assistant" }) as AssistantMessage
+
+test("answer actions follow the final assistant step even when the copy anchor is earlier", () => {
+  const done = { ...assistant("a"), time: { created: 1, completed: 2 } }
+  expect(completedAnswer([])).toBeUndefined()
+  expect(completedAnswer([done, { ...assistant("b"), time: { created: 3 } }])).toBeUndefined()
+  expect(completedAnswer([{ ...done, finish: "tool-calls" }])).toBeUndefined()
+  expect(completedAnswer([done, { ...done, id: "b", finish: "error" }])).toBeUndefined()
+  expect(
+    completedAnswer([{ ...done, error: { name: "MessageAbortedError", data: { message: "cancel" } } }]),
+  ).toBeUndefined()
+  expect(completedAnswer([done, { ...done, id: "b", finish: "stop" }])).toBe("b")
+})
 const text = (id: string, messageID: string, value: string) => ({ id, messageID, type: "text", text: value }) as Part
 const tool = (id: string, messageID: string) => ({ id, messageID, type: "tool" }) as Part
 const toolPart = (input: { id: string; messageID: string; callID: string; status: "pending" | "completed" }) =>

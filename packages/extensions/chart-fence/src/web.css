@@ -1,0 +1,143 @@
+.chart-fence {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0 8px;
+  border: 1px solid var(--border-weak-base);
+  border-radius: 8px;
+  background: var(--surface-base);
+  color: var(--text-base);
+  font: 12px/1.45 var(--font-family-sans, system-ui);
+}
+
+.chart-fence-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 12px;
+  padding: 9px 4px 7px;
+  border-bottom: 1px solid var(--border-weak-base);
+}
+
+.chart-fence-heading strong,
+.chart-fence-legend span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chart-fence-heading strong {
+  flex: 1 1 8ch;
+  color: var(--text-strong);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.chart-fence-heading span {
+  font: 11px/1.4 var(--font-family-mono, monospace);
+}
+
+.chart-fence-plot {
+  display: block;
+  width: 100%;
+  max-height: 258px;
+  margin-top: 4px;
+}
+
+.chart-fence-grid {
+  stroke: var(--border-weak-base);
+  stroke-width: 1;
+}
+
+.chart-fence-axis {
+  stroke: var(--border-base);
+  stroke-width: 1;
+}
+
+.chart-fence-tick {
+  fill: var(--text-base);
+  font: 11px var(--font-family-mono, monospace);
+}
+
+.chart-fence-axis-label {
+  fill: var(--text-strong);
+  font: 600 11px var(--font-family-sans, system-ui);
+}
+
+.chart-fence-trace {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.chart-fence-series-0 {
+  color: var(--text-interactive-base);
+}
+.chart-fence-series-1 {
+  color: var(--text-diff-add-base);
+}
+.chart-fence-series-2 {
+  color: var(--text-info-base);
+}
+.chart-fence-series-3 {
+  color: var(--text-critical-base);
+}
+.chart-fence-series-4 {
+  color: var(--text-warning-base);
+}
+.chart-fence-series-5 {
+  color: var(--text-success-base);
+}
+.chart-fence-series-6 {
+  color: var(--text-strong);
+}
+.chart-fence-series-7 {
+  color: var(--text-weak);
+}
+
+.chart-fence .chart-fence-legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 105px), 1fr));
+  gap: 3px 12px;
+  max-height: 64px;
+  overflow: auto;
+  margin: 0;
+  padding: 6px 4px;
+  border-top: 1px solid var(--border-weak-base);
+  list-style: none;
+}
+
+.chart-fence-legend li {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.chart-fence-legend svg {
+  flex: none;
+}
+
+.chart-fence-error {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border-inline-start: 2px solid var(--text-critical-base);
+  overflow-wrap: anywhere;
+}
+
+.chart-fence-error strong {
+  color: var(--text-strong);
+  font-size: 13px;
+}
+
+.chart-fence-hint {
+  color: var(--text-base);
+}

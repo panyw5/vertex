@@ -66,6 +66,12 @@ export function createDisplayPartIndex(messages: Accessor<Message[]>, source: (i
   }
 }
 
+export function completedAnswer(messages: AssistantMessage[]) {
+  const last = messages.at(-1)
+  if (!last?.time.completed || last.error || last.finish === "tool-calls" || last.finish === "error") return
+  return last.id
+}
+
 export function assistantCopySummary(messages: AssistantMessage[], parts: (messageID: string) => Part[]) {
   let partID: string | undefined
   const text: string[] = []

@@ -1,4 +1,4 @@
-import { ErrorBoundary, Show, createMemo, type JSX } from "solid-js"
+import { ErrorBoundary, Show, createMemo, onCleanup, type JSX } from "solid-js"
 import { Dynamic } from "solid-js/web"
 import { Tabs } from "@opencode-ai/ui/tabs"
 import { Icon, type IconName } from "@opencode-ai/ui/icon"
@@ -6,17 +6,21 @@ import { Button } from "@opencode-ai/ui/button"
 import { Mark } from "@opencode-ai/ui/logo"
 import { useLanguage } from "@/context/language"
 import { useSDK } from "@/context/sdk"
+import { useServer } from "@/context/server"
 import { useSessionLayout } from "@/pages/session/session-layout"
 import { useExtensionHost } from "./host"
 import { requestExtensionDisable } from "./mount"
 import { markExtensionFailure } from "./safe-mode"
 import {
+  extensionPanelScope,
   extensionPanelTitle,
   getExtensionPanel,
   getExtensionPanelState,
-  setExtensionPanelState,
+  patchExtensionPanelState,
+  type ExtensionPanelProps,
 } from "./panel-registry"
 import { parseExtensionPanelTab } from "./panel-tab"
+import { composerTargets } from "./composer-target"
 
 function errorText(error: unknown) {
   if (error instanceof Error) return error.message
@@ -55,11 +59,12 @@ export function ExtensionPanelVisual(props: { tab: string }): JSX.Element {
   )
 }
 
-export function ExtensionPanelContent(props: { tab: string }): JSX.Element {
+export function ExtensionPanelContent(props: { tab: string; scope: string }): JSX.Element {
   const language = useLanguage()
   const sdk = useSDK()
+  const server = useServer()
   const host = useExtensionHost()
-  const { params, tabs } = useSessionLayout()
+  const { params, sessionKey, tabs } = useSessionLayout()
   const parsed = createMemo(() => parseExtensionPanelTab(props.tab))
   const entry = createMemo(() => {
     const value = parsed()
@@ -67,24 +72,11 @@ export function ExtensionPanelContent(props: { tab: string }): JSX.Element {
     return getExtensionPanel(value.extensionID, value.panelID)
   })
 
-  const state = () => getExtensionPanelState(props.tab) ?? parsed()?.state ?? {}
-  const panelProps = {
-    state,
-    setState(patch: Record<string, string>) {
-      setExtensionPanelState(props.tab, { ...state(), ...patch })
-    },
-    close() {
-      console.debug(`[extension-panel] close tab=${props.tab}`)
-      tabs().close(props.tab)
-    },
-    directory: () => sdk.directory,
-    sessionID: () => params.id,
-  }
-
   return (
     <Tabs.Content value={props.tab} class="relative h-full">
       <Show
         when={entry()}
+        keyed
         fallback={
           <div class="relative pt-2 h-full min-h-0 overflow-hidden">
             <div class="h-full px-6 pb-42 -mt-4 flex flex-col items-center justify-center text-center gap-6">
@@ -101,42 +93,77 @@ export function ExtensionPanelContent(props: { tab: string }): JSX.Element {
           </div>
         }
       >
-        {(value) => (
-          <div data-extension={value().extensionID} class="oc-extension-root relative h-full min-h-0 overflow-hidden">
-            <ErrorBoundary
-              fallback={(error, reset) => {
-                const extensionID = value().extensionID
-                console.error(`[extension-panel] render failed tab=${props.tab} err=${errorText(error)}`)
-                markExtensionFailure()
-                return (
-                  <div class="h-full px-6 flex flex-col items-center justify-center text-center gap-3">
-                    <div class="text-13-regular text-text-weak break-words max-w-96">{errorText(error)}</div>
-                    <div class="flex items-center justify-center gap-2">
-                      <Button variant="secondary" size="small" onClick={reset}>
-                        {language.t("ui.presentation.retry")}
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        size="small"
-                        onClick={() =>
-                          void requestExtensionDisable({
-                            id: extensionID,
-                            surface: `panel:${props.tab}`,
-                            setEnabled: host.setEnabled,
-                          })
-                        }
-                      >
-                        {language.t("session.extensionTab.disable")}
-                      </Button>
+        {(value) => {
+          const { tab, scope } = props
+          const initial = parsed()
+          const directory = sdk.directory
+          const sessionID = params.id
+          const empty = initial?.state ?? {}
+          let disposed = false
+          onCleanup(() => (disposed = true))
+          const isCurrent = () =>
+            !disposed &&
+            entry() === value &&
+            scope === extensionPanelScope(server.key, sessionKey()) &&
+            tabs().all().includes(tab)
+          const panelProps: ExtensionPanelProps = {
+            composer: {
+              async insertText(text) {
+                if (!isCurrent() || tabs().active() !== tab || sdk.directory !== directory || params.id !== sessionID) {
+                  throw new DOMException("Panel no longer active", "AbortError")
+                }
+                composerTargets.capture(scope)(text)
+              },
+            },
+            state: createMemo(() => getExtensionPanelState(scope, tab) ?? empty),
+            setState(patch) {
+              if (isCurrent()) patchExtensionPanelState(scope, tab, patch)
+            },
+            close() {
+              if (isCurrent()) tabs().close(tab)
+            },
+            directory: () => directory,
+            sessionID: () => sessionID,
+            key: () => initial?.key,
+          }
+
+          return (
+            <div data-extension={value.extensionID} class="oc-extension-root relative h-full min-h-0 overflow-hidden">
+              <ErrorBoundary
+                fallback={(error, reset) => {
+                  const extensionID = value.extensionID
+                  console.error(`[extension-panel] render failed extension=${extensionID} panel=${value.id}`)
+                  markExtensionFailure()
+                  return (
+                    <div class="h-full px-6 flex flex-col items-center justify-center text-center gap-3">
+                      <div class="text-13-regular text-text-weak break-words max-w-96">{errorText(error)}</div>
+                      <div class="flex items-center justify-center gap-2">
+                        <Button variant="secondary" size="small" onClick={reset}>
+                          {language.t("ui.presentation.retry")}
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          size="small"
+                          onClick={() =>
+                            void requestExtensionDisable({
+                              id: extensionID,
+                              surface: `panel:${value.id}`,
+                              setEnabled: host.setEnabled,
+                            })
+                          }
+                        >
+                          {language.t("session.extensionTab.disable")}
+                        </Button>
+                      </div>
                     </div>
-                  </div>
-                )
-              }}
-            >
-              <Dynamic component={value().component} {...panelProps} />
-            </ErrorBoundary>
-          </div>
-        )}
+                  )
+                }}
+              >
+                <Dynamic component={value.component} {...panelProps} />
+              </ErrorBoundary>
+            </div>
+          )
+        }}
       </Show>
     </Tabs.Content>
   )

@@ -215,6 +215,48 @@
     position: relative;
   }
 
+  [data-component="markdown-code"]:has(> [data-slot="markdown-fence-preview"][data-view="preview"]:not([data-error])) {
+    > pre,
+    > [data-slot="markdown-expand-button"] {
+      display: none;
+    }
+  }
+
+  [data-slot="markdown-fence-preview"][data-view="source"]:not([data-error]) {
+    display: none;
+  }
+
+  [data-slot="markdown-fence-toggle"],
+  [data-slot="markdown-fence-retry"] {
+    margin: 4px 8px 4px 0;
+    padding: 2px 8px;
+    border: 1px solid var(--border-weak-base);
+    border-radius: var(--radius-lg);
+    background: var(--background-base);
+    color: var(--text-base);
+    font-size: var(--font-size-small);
+
+    &:not(:disabled) {
+      cursor: pointer;
+    }
+
+    &:not(:disabled):hover,
+    &[aria-pressed="true"] {
+      background: var(--surface-base-hover);
+    }
+
+    &:focus-visible {
+      outline: none;
+      box-shadow: var(--shadow-xs-border-focus);
+    }
+  }
+
+  [data-slot="markdown-fence-preview"][data-error] {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
   [data-component="markdown-code"][data-code-collapse="true"] > pre {
     overflow: hidden;
   }

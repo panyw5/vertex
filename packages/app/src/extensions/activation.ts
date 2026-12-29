@@ -1,8 +1,10 @@
 import { createRoot, getOwner, runWithOwner, type Owner } from "solid-js"
-import type { FileViewerProps } from "@opencode-ai/ui/file-viewer-registry"
 import {
   makeExtensionContext,
+  type AnswerAction,
+  type CodeFenceContribution,
   type CommandContribution,
+  type ComposerAction,
   type CompletionContribution,
   type FileViewerContribution,
   type PanelContribution,
@@ -11,6 +13,7 @@ import {
 } from "./context"
 import type { Disposable, ExtensionInfo } from "./types"
 import type { ExtensionHostModules } from "./modules"
+import { codeFenceDeclarations } from "./code-fence-declarations"
 
 export type WebExtensionModule = {
   default?: {
@@ -52,7 +55,15 @@ function declaredSolidVersion(module: WebExtensionModule) {
   return typeof solid === "string" ? solid : undefined
 }
 
-export type ContributionKind = "fileViewers" | "toolRenderers" | "panels" | "commands" | "completions"
+export type ContributionKind =
+  | "fileViewers"
+  | "toolRenderers"
+  | "panels"
+  | "commands"
+  | "answerActions"
+  | "composerActions"
+  | "codeFences"
+  | "completions"
 
 export type MissingContribution = { kind: ContributionKind; id: string }
 
@@ -76,6 +87,14 @@ export function missingContributions(
   for (const command of manifest.contributes.commands ?? []) {
     if (!registered.commands.has(command.id)) missing.push({ kind: "commands", id: command.id })
   }
+  for (const kind of ["answerActions", "composerActions"] as const) {
+    for (const action of manifest.contributes[kind] ?? []) {
+      if (!registered[kind].has(action.id)) missing.push({ kind, id: action.id })
+    }
+  }
+  for (const fence of codeFenceDeclarations(manifest)) {
+    if (!registered.codeFences.has(fence.id)) missing.push({ kind: "codeFences", id: fence.id })
+  }
   for (const completion of manifest.contributes.completions ?? []) {
     if (!registered.completions.has(completion.id)) missing.push({ kind: "completions", id: completion.id })
   }
@@ -88,8 +107,12 @@ export type ActivationDeps = {
   addStyle(url: string, extensionID: string): Promise<() => void>
   registerViewer(manifest: ExtensionInfo, contribution: FileViewerContribution): () => void
   registerToolRenderer(manifest: ExtensionInfo, contribution: ToolRendererContribution): () => void
-  registerPanel(manifest: ExtensionInfo, contribution: PanelContribution): () => void
+  registerPanel(manifest: ExtensionInfo, contribution: PanelContribution, valid: () => boolean): () => void
   registerCommand(manifest: ExtensionInfo, contribution: CommandContribution): () => void
+  registerAnswerAction?: (manifest: ExtensionInfo, action: AnswerAction, valid: () => boolean) => () => void
+  registerComposerAction?: (manifest: ExtensionInfo, action: ComposerAction, valid: () => boolean) => () => void
+  registerCodeFence?: (manifest: ExtensionInfo, contribution: CodeFenceContribution, valid: () => boolean) => () => void
+  onActivationFailed?(id: string): void
   registerCompletion(manifest: ExtensionInfo, contribution: CompletionContribution): () => void
   // Post-activation audit: the manager logs a warn for every declared
   // contribution activate() did not register; the host uses this hook to
@@ -161,6 +184,7 @@ export class ExtensionActivationManager {
       if (this.runtimes.get(manifest.id) === runtime) {
         this.runtimes.delete(manifest.id)
         this.next(manifest.id)
+        this.deps.onActivationFailed?.(manifest.id)
         await this.disposeRuntime(runtime)
       }
       throw error
@@ -230,6 +254,9 @@ export class ExtensionActivationManager {
       toolRenderers: new Set<string>(),
       panels: new Set<string>(),
       commands: new Set<string>(),
+      answerActions: new Set<string>(),
+      composerActions: new Set<string>(),
+      codeFences: new Set<string>(),
       completions: new Set<string>(),
     }
     const track = <T>(kind: ContributionKind, id: string, register: () => T) => {
@@ -247,6 +274,9 @@ export class ExtensionActivationManager {
             reject(new Error(`Extension owner is unavailable: ${runtime.manifest.id}`))
             return
           }
+          const registerAnswerAction = this.deps.registerAnswerAction
+          const registerComposerAction = this.deps.registerComposerAction
+          const registerCodeFence = this.deps.registerCodeFence
           const context = makeExtensionContext({
             manifest: runtime.manifest,
             owner: extensionOwner,
@@ -259,9 +289,21 @@ export class ExtensionActivationManager {
                 this.deps.registerToolRenderer(runtime.manifest, contribution),
               ),
             registerPanel: (contribution) =>
-              track("panels", contribution.id, () => this.deps.registerPanel(runtime.manifest, contribution)),
+              track("panels", contribution.id, () => this.deps.registerPanel(runtime.manifest, contribution, valid)),
             registerCommand: (contribution) =>
               track("commands", contribution.id, () => this.deps.registerCommand(runtime.manifest, contribution)),
+            registerAnswerAction:
+              registerAnswerAction &&
+              ((action) =>
+                track("answerActions", action.id, () => registerAnswerAction(runtime.manifest, action, valid))),
+            registerComposerAction:
+              registerComposerAction &&
+              ((action) =>
+                track("composerActions", action.id, () => registerComposerAction(runtime.manifest, action, valid))),
+            registerCodeFence:
+              registerCodeFence &&
+              ((contribution) =>
+                track("codeFences", contribution.id, () => registerCodeFence(runtime.manifest, contribution, valid))),
             registerCompletion: (contribution) =>
               track("completions", contribution.id, () => this.deps.registerCompletion(runtime.manifest, contribution)),
             callRpc: (input) => this.deps.callRpc(runtime.manifest, input),

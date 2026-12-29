@@ -29,7 +29,7 @@ import { restoreRightPanel, toggleRightPanel, rightPanelGeometry, type RightPane
 import { browserApi } from "@/browser/types"
 import { createBrowserTabs, OPEN_TAB_EVENT } from "@/browser/tabs"
 import { isExtensionPanelTab } from "@/extensions/panel-tab"
-import { evictExtensionPanelTab } from "@/extensions/panel-registry"
+import { evictExtensionPanelTab, extensionPanelScope } from "@/extensions/panel-registry"
 
 const AVATAR_COLOR_KEYS = ["pink", "mint", "orange", "purple", "cyan", "lime"] as const
 const DEFAULT_PANEL_WIDTH = 344
@@ -1583,12 +1583,13 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
               setStore("sessionTabs", session, { all: next, active: undefined })
               return
             }
-            // Replacing the list is a close for entries that disappear;
-            // extension panel state is keyed by tab value and goes with them.
-            for (const tab of current.all) {
-              if (!next.includes(tab) && isExtensionPanelTab(tab)) evictExtensionPanelTab(tab)
-            }
-            setStore("sessionTabs", session, "all", next)
+            batch(() => {
+              const scope = extensionPanelScope(server.key, session)
+              for (const tab of current.all) {
+                if (!next.includes(tab) && isExtensionPanelTab(tab)) evictExtensionPanelTab(scope, tab)
+              }
+              setStore("sessionTabs", session, "all", next)
+            })
           },
           async open(tab: string) {
             const session = key()
@@ -1634,20 +1635,18 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
 
             const closingFile = isSessionFileTab(tab)
             const all = current.all.filter((x) => x !== tab)
-            if (current.active !== tab) {
-              setStore("sessionTabs", session, "all", all)
-            } else {
-              const index = current.all.findIndex((f) => f === tab)
-              const next = current.all[index - 1] ?? current.all[index + 1] ?? all[0]
-              batch(() => {
-                setStore("sessionTabs", session, "all", all)
+            batch(() => {
+              // Check membership before mutating the live store proxy.
+              if (current.all.includes(tab) && isExtensionPanelTab(tab)) {
+                evictExtensionPanelTab(extensionPanelScope(server.key, session), tab)
+              }
+              if (current.active === tab) {
+                const index = current.all.findIndex((f) => f === tab)
+                const next = current.all[index - 1] ?? current.all[index + 1] ?? all[0]
                 setStore("sessionTabs", session, "active", next)
-              })
-            }
-
-            // Extension panel state is module-level and keyed by the tab
-            // value; a closed tab must not leak it into a later reopen.
-            if (current.all.includes(tab) && isExtensionPanelTab(tab)) evictExtensionPanelTab(tab)
+              }
+              setStore("sessionTabs", session, "all", all)
+            })
 
             if (!closingFile) {
               console.debug(`[file-preview] close skip collapse session=${session} tab=${tab} reason=not-file-tab`)

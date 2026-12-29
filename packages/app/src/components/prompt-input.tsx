@@ -137,6 +137,7 @@ import { PromptImageAttachments } from "./prompt-input/image-attachments"
 import { PromptDragOverlay } from "./prompt-input/drag-overlay"
 import { promptPlaceholder, promptPlaceholderSuggestions } from "./prompt-input/placeholder"
 import { usePromptSurface } from "./prompt-input/surface"
+import { ComposerActionMenu } from "./prompt-input/composer-action-menu"
 import { PromptImagePreview } from "./prompt-input/image-preview"
 import { createPromptPair } from "./prompt-input/autocomplete-pair"
 import { createModelAutocomplete, type CompletionErrorCode } from "./prompt-input/autocomplete-model"
@@ -472,6 +473,15 @@ const GitContext = () => {
     </Show>
   )
 }
+
+import { batch } from "solid-js"
+import {
+  composerUnavailable,
+  createComposerCapture,
+  draftChanged,
+  replaceComposerRange,
+  spliceComposerText,
+} from "./prompt-input/composer-capture"
 
 export const PromptInput: Component<PromptInputProps> = (props) => {
   const sdk = useSDK()
@@ -1258,13 +1268,20 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     onCleanup(() => clearInterval(interval))
   })
 
+  createEffect(
+    on(
+      () => prompt.ready(),
+      () => resetInputUndo(),
+      { defer: true },
+    ),
+  )
+
   const [composing, setComposing] = createSignal(false)
   const isImeComposing = (event: KeyboardEvent) => event.isComposing || composing() || event.keyCode === 229
 
   const handleBlur = () => {
     closePopover()
     extensionCompletion.close()
-    setComposing(false)
   }
 
   const handleCompositionStart = () => {
@@ -2270,6 +2287,85 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     return true
   }
 
+  let composerCapture: ReturnType<typeof createComposerCapture> | undefined
+  let completionSuppressedDraft: Prompt | undefined
+  const composerVersion = createMemo(() => ({
+    session: params.id ?? params.draftID,
+    directory: sdk.directory,
+    draft: prompt.current(),
+    context: attachments.context(),
+    mode: store.mode,
+    read: read(),
+    composing: composing(),
+    ready: prompt.ready(),
+  }))
+
+  createEffect(
+    on(() => store.editor, (editor) => {
+      if (!editor) {
+        setComposing(false)
+        return
+      }
+      const available = () =>
+        store.editor === editor &&
+        store.mode === "normal" &&
+        !read() &&
+        !composing() &&
+        prompt.ready() &&
+        editor.isContentEditable &&
+        editor.getAttribute("aria-readonly") !== "true"
+      const currentText = () => value(prompt.current())
+      const validate = (start: number, end: number) => {
+        if (!isNormalizedEditor() || serialize(editor) !== currentText()) {
+          throw draftChanged("The editor is not synchronized with the draft")
+        }
+        spliceComposerText(prompt.current(), start, end, "")
+      }
+      const capture = createComposerCapture(editor, {
+        available,
+        version: composerVersion,
+        validate,
+        insert: ({ range, start, end }, raw) => {
+          const text = raw.replace(/\r\n?/g, "\n").replace(/\u200B/g, "")
+          if (currentText().slice(start, end) === text) return
+          const prev = prompt.current()
+          const next = spliceComposerText(prev, start, end, text)
+          const cursor = start + text.length
+        const caret = replaceComposerRange(editor, range, text)
+        editor.focus({ preventScroll: true })
+        if (editor.ownerDocument.activeElement === editor) {
+            const selection = editor.ownerDocument.getSelection()
+            selection?.removeAllRanges()
+            selection?.addRange(caret)
+            queueScroll()
+          }
+          composerHistory().record(prev, start, next, cursor, Date.now(), true)
+          batch(() => {
+            resetHistoryNavigation(true)
+            closePopover()
+            extensionCompletion.reset()
+            autocomplete.dismiss("composer-insert")
+            mirror.input = true
+            prompt.set(next, cursor)
+            completionSuppressedDraft = prompt.current()
+          })
+          console.debug(`[prompt-composer-capture] inserted replaced=${end - start} length=${text.length}`)
+          return caret
+        },
+      })
+      composerCapture = capture
+      onCleanup(() => {
+        capture.dispose()
+        composerCapture = undefined
+      })
+    }),
+  )
+
+  const captureComposer = (): ((text: string) => void) => {
+    if (!composerCapture) throw composerUnavailable("The draft editor is unavailable")
+    return composerCapture.capture()
+  }
+
   const addToHistory = (prompt: Prompt, mode: "normal" | "shell") => {
     const comments = mode === "shell" ? [] : historyComments()
     const visit = composerHistory()
@@ -2404,7 +2500,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     contextKey: autocompleteContextKey,
     draft: autocompleteDraft,
     eligible: () => {
-      if (!autocompleteActive()) return false
+      if (!autocompleteActive() || composing() || prompt.current() === completionSuppressedDraft) return false
       if (extensionCompletion.state.open) return false
       // Kept-alive background composers must not spend model calls.
       if (!editorRef?.isConnected || !editorRef.checkVisibility()) return false
@@ -3354,6 +3450,9 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                     }}
                   />
                   {surface.attach}
+                  <Show when={store.mode === "normal" && !read() && store.editor} keyed>
+                    {(editor) => <ComposerActionMenu editor={editor} capture={captureComposer} version={composerVersion()} />}
+                  </Show>
                   <Show when={!compactComposer() && platform.createTempMarkdownAttachment}>
                     {surface.markdown}
                   </Show>

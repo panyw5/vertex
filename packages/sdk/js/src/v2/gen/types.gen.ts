@@ -197,6 +197,24 @@ export type ExtensionPanelContribution = {
   icon?: string
 }
 
+export type ExtensionAnswerActionContribution = {
+  id: string
+  title: string
+  icon?: string
+}
+
+export type ExtensionComposerActionContribution = {
+  id: string
+  title: string
+  icon?: string
+}
+
+export type ExtensionCodeFenceContribution = {
+  id: string
+  title: string
+  languages: Array<string>
+}
+
 export type ExtensionCompletionContribution = {
   id: string
   title: string
@@ -216,6 +234,9 @@ export type ExtensionContributes = {
   toolRenderers?: Array<ExtensionToolRendererContribution>
   commands?: Array<ExtensionCommandContribution>
   panels?: Array<ExtensionPanelContribution>
+  answerActions?: Array<ExtensionAnswerActionContribution>
+  composerActions?: Array<ExtensionComposerActionContribution>
+  codeFences?: Array<ExtensionCodeFenceContribution>
   completions?: Array<ExtensionCompletionContribution>
   settings?: {
     [key: string]: unknown | ExtensionSettingDefinition
@@ -1098,7 +1119,21 @@ export type SessionFork = {
 }
 
 export type ExternalSession = {
-  advisor: "codex" | "claude" | "grok" | "dsh" | "pi" | "cline" | "droid" | "qoder" | "antigravity" | "devin" | "kiro" | "vibe" | "codebuddy" | "copilot"
+  advisor:
+    | "codex"
+    | "claude"
+    | "grok"
+    | "dsh"
+    | "pi"
+    | "cline"
+    | "droid"
+    | "qoder"
+    | "antigravity"
+    | "devin"
+    | "kiro"
+    | "vibe"
+    | "codebuddy"
+    | "copilot"
   sourceMessageID: string
   sourcePartID: string
   callID: string
@@ -1108,7 +1143,21 @@ export type ExternalSession = {
 
 export type SessionChannel = {
   kind: "acp" | "cli"
-  advisor: "codex" | "claude" | "grok" | "dsh" | "pi" | "cline" | "droid" | "qoder" | "antigravity" | "devin" | "kiro" | "vibe" | "codebuddy" | "copilot"
+  advisor:
+    | "codex"
+    | "claude"
+    | "grok"
+    | "dsh"
+    | "pi"
+    | "cline"
+    | "droid"
+    | "qoder"
+    | "antigravity"
+    | "devin"
+    | "kiro"
+    | "vibe"
+    | "codebuddy"
+    | "copilot"
   profileID?: string
   model?: string
   mode?: string
@@ -2509,7 +2558,21 @@ export type ChannelCommand = {
 }
 
 export type ChannelOptions = {
-  advisor: "codex" | "claude" | "grok" | "dsh" | "pi" | "cline" | "droid" | "qoder" | "antigravity" | "devin" | "kiro" | "vibe" | "codebuddy" | "copilot"
+  advisor:
+    | "codex"
+    | "claude"
+    | "grok"
+    | "dsh"
+    | "pi"
+    | "cline"
+    | "droid"
+    | "qoder"
+    | "antigravity"
+    | "devin"
+    | "kiro"
+    | "vibe"
+    | "codebuddy"
+    | "copilot"
   model?: string
   mode?: string
   models: Array<{
@@ -2534,7 +2597,21 @@ export type AgentQuotaWindow = {
 }
 
 export type AgentQuota = {
-  advisor: "codex" | "claude" | "grok" | "dsh" | "pi" | "cline" | "droid" | "qoder" | "antigravity" | "devin" | "kiro" | "vibe" | "codebuddy" | "copilot"
+  advisor:
+    | "codex"
+    | "claude"
+    | "grok"
+    | "dsh"
+    | "pi"
+    | "cline"
+    | "droid"
+    | "qoder"
+    | "antigravity"
+    | "devin"
+    | "kiro"
+    | "vibe"
+    | "codebuddy"
+    | "copilot"
   available: boolean
   status: "ok" | "warning" | "critical" | "unknown"
   remainingPercent?: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
@@ -7801,7 +7878,21 @@ export type AgentBackendCommitResponse = AgentBackendCommitResponses[keyof Agent
 
 export type AgentBackendProbeData = {
   body?: {
-    advisor: "claude" | "codex" | "pi" | "grok" | "dsh" | "cline" | "droid" | "qoder" | "antigravity" | "devin" | "kiro" | "vibe" | "codebuddy" | "copilot"
+    advisor:
+      | "claude"
+      | "codex"
+      | "pi"
+      | "grok"
+      | "dsh"
+      | "cline"
+      | "droid"
+      | "qoder"
+      | "antigravity"
+      | "devin"
+      | "kiro"
+      | "vibe"
+      | "codebuddy"
+      | "copilot"
     config:
       | {
           type: "cli-json"
@@ -7878,7 +7969,21 @@ export type AgentBackendProbeResponse = AgentBackendProbeResponses[keyof AgentBa
 
 export type AgentBackendRecommendCommandData = {
   body?: {
-    advisor: "codex" | "claude" | "grok" | "dsh" | "pi" | "cline" | "droid" | "qoder" | "antigravity" | "devin" | "kiro" | "vibe" | "codebuddy" | "copilot"
+    advisor:
+      | "codex"
+      | "claude"
+      | "grok"
+      | "dsh"
+      | "pi"
+      | "cline"
+      | "droid"
+      | "qoder"
+      | "antigravity"
+      | "devin"
+      | "kiro"
+      | "vibe"
+      | "codebuddy"
+      | "copilot"
   }
   path?: never
   query?: {
@@ -7926,7 +8031,21 @@ export type AgentBackendRecommendCommandResponse =
 
 export type AgentBackendChannelOptionsData = {
   body?: {
-    advisor: "codex" | "claude" | "grok" | "dsh" | "pi" | "cline" | "droid" | "qoder" | "antigravity" | "devin" | "kiro" | "vibe" | "codebuddy" | "copilot"
+    advisor:
+      | "codex"
+      | "claude"
+      | "grok"
+      | "dsh"
+      | "pi"
+      | "cline"
+      | "droid"
+      | "qoder"
+      | "antigravity"
+      | "devin"
+      | "kiro"
+      | "vibe"
+      | "codebuddy"
+      | "copilot"
     config?:
       | {
           type: "cli-json"
@@ -7991,7 +8110,21 @@ export type AgentBackendChannelOptionsResponse =
 
 export type AgentBackendQuotaData = {
   body?: {
-    advisor: "codex" | "claude" | "grok" | "dsh" | "pi" | "cline" | "droid" | "qoder" | "antigravity" | "devin" | "kiro" | "vibe" | "codebuddy" | "copilot"
+    advisor:
+      | "codex"
+      | "claude"
+      | "grok"
+      | "dsh"
+      | "pi"
+      | "cline"
+      | "droid"
+      | "qoder"
+      | "antigravity"
+      | "devin"
+      | "kiro"
+      | "vibe"
+      | "codebuddy"
+      | "copilot"
     profileID?: string
     force?: boolean
   }
@@ -8035,7 +8168,21 @@ export type AgentBackendQuotaResponse = AgentBackendQuotaResponses[keyof AgentBa
 
 export type AgentBackendAgentSessionsData = {
   body?: {
-    advisor: "codex" | "claude" | "grok" | "dsh" | "pi" | "cline" | "droid" | "qoder" | "antigravity" | "devin" | "kiro" | "vibe" | "codebuddy" | "copilot"
+    advisor:
+      | "codex"
+      | "claude"
+      | "grok"
+      | "dsh"
+      | "pi"
+      | "cline"
+      | "droid"
+      | "qoder"
+      | "antigravity"
+      | "devin"
+      | "kiro"
+      | "vibe"
+      | "codebuddy"
+      | "copilot"
   }
   path?: never
   query?: {
@@ -8078,7 +8225,21 @@ export type AgentBackendAgentSessionsResponse =
 
 export type AgentBackendAgentSessionPreviewData = {
   body?: {
-    advisor: "codex" | "claude" | "grok" | "dsh" | "pi" | "cline" | "droid" | "qoder" | "antigravity" | "devin" | "kiro" | "vibe" | "codebuddy" | "copilot"
+    advisor:
+      | "codex"
+      | "claude"
+      | "grok"
+      | "dsh"
+      | "pi"
+      | "cline"
+      | "droid"
+      | "qoder"
+      | "antigravity"
+      | "devin"
+      | "kiro"
+      | "vibe"
+      | "codebuddy"
+      | "copilot"
     sessionID: string
   }
   path?: never
@@ -8167,7 +8328,21 @@ export type AgentBackendToolsResponse = AgentBackendToolsResponses[keyof AgentBa
 
 export type AgentBackendBridgeToolsData = {
   body?: {
-    advisor: "codex" | "claude" | "grok" | "dsh" | "pi" | "cline" | "droid" | "qoder" | "antigravity" | "devin" | "kiro" | "vibe" | "codebuddy" | "copilot"
+    advisor:
+      | "codex"
+      | "claude"
+      | "grok"
+      | "dsh"
+      | "pi"
+      | "cline"
+      | "droid"
+      | "qoder"
+      | "antigravity"
+      | "devin"
+      | "kiro"
+      | "vibe"
+      | "codebuddy"
+      | "copilot"
     sessionID: string
     depth?: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
   }
@@ -8215,7 +8390,21 @@ export type AgentBackendBridgeToolsResponse = AgentBackendBridgeToolsResponses[k
 
 export type AgentBackendBridgeCallData = {
   body?: {
-    advisor: "codex" | "claude" | "grok" | "dsh" | "pi" | "cline" | "droid" | "qoder" | "antigravity" | "devin" | "kiro" | "vibe" | "codebuddy" | "copilot"
+    advisor:
+      | "codex"
+      | "claude"
+      | "grok"
+      | "dsh"
+      | "pi"
+      | "cline"
+      | "droid"
+      | "qoder"
+      | "antigravity"
+      | "devin"
+      | "kiro"
+      | "vibe"
+      | "codebuddy"
+      | "copilot"
     sessionID: string
     depth?: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
     connection?: string
@@ -13433,7 +13622,6 @@ export type SessionCompleteResponses = {
 }
 
 export type SessionCompleteResponse = SessionCompleteResponses[keyof SessionCompleteResponses]
-
 
 export type SessionGenerateTitleData = {
   body?: never

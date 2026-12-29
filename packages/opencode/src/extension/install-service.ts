@@ -243,6 +243,7 @@ type Monitor = {
 const monitors = new Map<string, Monitor>()
 
 let recoverInFlight: Promise<unknown> | undefined
+const observeLog = Log.create({ service: "extension" })
 
 export async function observeInstallations() {
   const registry = ExtensionRegistry.registryFile()
@@ -262,35 +263,55 @@ export async function observeInstallations() {
           previous = next
           return
         }
-        for (const id of new Set([...Object.keys(previous), ...Object.keys(next)])) {
-          const before = previous[id]
+        // Each id is reconciled independently. A successful id advances its
+        // own baseline; a failed id keeps its old baseline so the next refresh
+        // retries only that id and never replays ids that already succeeded.
+        const baseline = previous
+        const advanced: Record<string, RegistryRow> = { ...baseline }
+        const failures: Array<{ id: string; error: unknown }> = []
+        for (const id of new Set([...Object.keys(baseline), ...Object.keys(next)])) {
+          const before = baseline[id]
           const after = next[id]
           if (JSON.stringify(before) === JSON.stringify(after)) continue
-          const acknowledgements = coordinated.get(registry)
-          const acknowledged =
-            acknowledgements?.has(id) && JSON.stringify(acknowledgements.get(id)) === JSON.stringify(after)
-          if (!acknowledged) {
-            const generationChanged =
-              before?.installId !== after?.installId || before?.dir !== after?.dir || before?.enabled !== after?.enabled
-            if (generationChanged) {
-              const release = await stop(id)
-              try {
-                remember(registry, id, after)
-              } finally {
-                await release()
+          try {
+            const acknowledgements = coordinated.get(registry)
+            const acknowledged =
+              acknowledgements?.has(id) && JSON.stringify(acknowledgements.get(id)) === JSON.stringify(after)
+            if (!acknowledged) {
+              const generationChanged =
+                before?.installId !== after?.installId ||
+                before?.dir !== after?.dir ||
+                before?.enabled !== after?.enabled
+              if (generationChanged) {
+                observeLog.info("observer stopping externally changed extension", { id })
+                const release = await stop(id)
+                try {
+                  remember(registry, id, after)
+                } finally {
+                  await release()
+                }
+              } else if (after) {
+                await ExtensionRuntime.notifySettings(id, after.settings ?? {})
               }
-            } else if (after) {
-              await ExtensionRuntime.notifySettings(id, after.settings ?? {})
             }
+            publish({
+              id: id as ExtensionID,
+              version: after?.version ?? before!.version,
+              state: after ? "changed" : "removed",
+            })
+          } catch (error) {
+            observeLog.warn("observer failed to reconcile extension; will retry", {
+              id,
+              error: error instanceof Error ? error.message : String(error),
+            })
+            failures.push({ id, error })
+            continue
           }
-          publish({
-            id: id as ExtensionID,
-            version: after?.version ?? before!.version,
-            state: after ? "changed" : "removed",
-          })
+          if (after) advanced[id] = after
+          else delete advanced[id]
         }
+        previous = advanced
         await ExtensionWatcher.refresh()
-        previous = next
         // Registry writes (receipts, retained tombstones) can unblock deferred
         // cleanups; re-run recovery with in-flight deduplication so a burst of
         // writes collapses into one recovery pass.
@@ -303,6 +324,13 @@ export async function observeInstallations() {
               }),
           )
         }
+        // Leave the observer's revision token unchanged so polling retries
+        // the failed ids even when the registry file does not change again.
+        if (failures.length > 0)
+          throw new AggregateError(
+            failures.map((failure) => failure.error),
+            `Extension observer failed for: ${failures.map((failure) => failure.id).join(", ")}`,
+          )
       },
       onError: () => {
         // Diagnostics must not make server startup depend on a healthy registry.

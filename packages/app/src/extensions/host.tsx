@@ -17,6 +17,7 @@ import { createStore } from "solid-js/store"
 import { Spinner } from "@opencode-ai/ui/spinner"
 import { showToast } from "@opencode-ai/ui/toast"
 import { registerFileViewer } from "@opencode-ai/ui/file-viewer-registry"
+import { MarkdownFenceContext } from "@opencode-ai/ui/context/markdown-fence"
 import { GenericTool } from "@opencode-ai/ui/basic-tool"
 import { isBuiltinToolRenderer, registerTool, type ToolProps } from "@opencode-ai/ui/message-part"
 import { useCommand, type CommandOption } from "@/context/command"
@@ -44,6 +45,9 @@ import {
   ExtensionActivationManager,
   importExtensionModule,
 } from "./activation"
+import { answerActionManager } from "./answer-actions"
+import { composerActionManager } from "./composer-actions"
+import { codeFenceErrorName, createCodeFences } from "./code-fences"
 import { extensionDefinition } from "./definition"
 import { createExtensionCommandHandler } from "./command"
 import { getCompletion, registerCompletion, type CompletionQuery } from "./completion-registry"
@@ -55,7 +59,6 @@ import {
   declaredViewer,
   extensionCommandID,
   extensionViewerID,
-  type FileViewerContribution,
 } from "./context"
 import { installExtensionHostModules } from "./modules"
 import { extensionToolRendererNames } from "./id"
@@ -63,7 +66,12 @@ import { extensionScopedMount, requestExtensionDisable } from "./mount"
 import { createExtensionMutationTracker, ExtensionMutationStaleError } from "./mutation"
 import { reconcileExtensions } from "./reconcile"
 import { createExtensionReadiness } from "./readiness"
-import { evictExtensionPanelState, registerExtensionPanel, type ExtensionPanelProps } from "./panel-registry"
+import {
+  bindPanelInstance,
+  evictExtensionPanelState,
+  registerExtensionPanel,
+  type ExtensionPanelProps,
+} from "./panel-registry"
 import {
   EXTENSION_CRASH_THRESHOLD,
   createExtensionCrashReporter,
@@ -263,15 +271,16 @@ export function ExtensionHostProvider(props: ParentProps) {
   // placeholder entry stays in the panel registry (it provides the declared
   // title/icon and renders the real component once available), so replacement
   // never churns the registry or rewrites open tabs.
-  const [realPanels, setRealPanels] = createSignal<ReadonlyMap<string, Component<ExtensionPanelProps>>>(new Map())
-  const putRealPanel = (key: string, component: Component<ExtensionPanelProps>) => {
+  type RealPanel = { component: Component<ExtensionPanelProps>; valid: () => boolean }
+  const [realPanels, setRealPanels] = createSignal<ReadonlyMap<string, RealPanel>>(new Map())
+  const putRealPanel = (key: string, panel: RealPanel) => {
     const previous = realPanels().get(key)
-    setRealPanels((current) => new Map(current).set(key, component))
+    setRealPanels((current) => new Map(current).set(key, panel))
     return () => {
-      if (realPanels().get(key) !== component) return
+      if (realPanels().get(key) !== panel) return
       setRealPanels((current) => {
         const next = new Map(current)
-        if (previous) next.set(key, previous)
+        if (previous?.valid()) next.set(key, previous)
         else next.delete(key)
         return next
       })
@@ -326,6 +335,14 @@ export function ExtensionHostProvider(props: ParentProps) {
 
   installExtensionHostModules(platform.version)
 
+  const codeFences = createCodeFences({
+    owner,
+    disabled: () => mode().disabled,
+    active: (id): boolean => manager.active(id),
+    failed: (id) => failures().has(id),
+    activate: (id): Promise<void> => activate(id, true),
+    label: (key) => language.t(`config.extensions.codeFence.${key}`),
+  })
   const manager = new ExtensionActivationManager({
     hostOwner: owner,
     importModule: importExtensionModule,
@@ -394,10 +411,17 @@ export function ExtensionHostProvider(props: ParentProps) {
         for (const dispose of disposers) dispose()
       }
     },
-    registerPanel(manifest, contribution) {
+    registerPanel(manifest, contribution, valid) {
       const declared = declaredPanel(manifest, contribution.id)
       if (!declared) throw new Error(`Extension registered undeclared panel: ${contribution.id}`)
-      return putRealPanel(`${manifest.id}/${contribution.id}`, contribution.component)
+      return putRealPanel(`${manifest.id}/${contribution.id}`, { component: contribution.component, valid })
+    },
+    registerAnswerAction: (manifest, action, valid) => answerActionManager.register(manifest.id, action, valid),
+    registerComposerAction: (manifest, action, valid) => composerActionManager.register(manifest.id, action, valid),
+    registerCodeFence: (manifest, contribution, valid) => codeFences.register(manifest, contribution, valid),
+    onActivationFailed(id) {
+      answerActionManager.activationFailed(id)
+      composerActionManager.activationFailed(id)
     },
     registerCommand(manifest, contribution) {
       const declared = declaredCommand(manifest, contribution.id)
@@ -490,29 +514,36 @@ export function ExtensionHostProvider(props: ParentProps) {
       return next
     })
   }
-  const activate = async (id: string) => {
+  const activate = async (id: string, propagate = false) => {
     const item = manifest(id)
     if (!item || !item.enabled || item.state !== "ready" || mode().disabled) return
     // Server-only extensions have nothing to load in the UI.
     if (!item.web?.entry) return
     const serverURL = globalSDK.url
     const client = globalSDK.client
+    const available = () => !disposed && !mode().disabled && globalSDK.url === serverURL && globalSDK.client === client
+    let finish = codeFences.captureActivation(id)
     await activateWithStyleRecovery({
       id,
       current: () => manifest(id),
-      available: () => !disposed && !mode().disabled && globalSDK.url === serverURL && globalSDK.client === client,
-      activate: (current) => manager.activate(current),
+      available,
+      activate: (current) => {
+        // Style recovery may refresh the manifest and start a new attempt.
+        finish = codeFences.captureActivation(id)
+        return manager.activate(current)
+      },
       refresh: () => refresh({ strict: true }),
     }).then(
       (active) => {
-        if (active) clearFailure(id)
+        if (active && available() && finish("ready")) clearFailure(id)
       },
       (error) => {
-        if (disposed || globalSDK.url !== serverURL || globalSDK.client !== client) return
+        if (!available() || !finish("failed")) return
         crashes.markExtensionFailure()
         setFailures((current) => new Set(current).add(id))
+        console.error(`[extension-host] activate failed id=${id} name=${codeFenceErrorName(error)}`)
+        if (propagate) throw error
         const message = error instanceof Error ? error.message : String(error)
-        console.error(`[extension-host] activate failed id=${id} error=${message}`)
         showToast({ variant: "error", title: item.displayName, description: message })
       },
     )
@@ -529,7 +560,14 @@ export function ExtensionHostProvider(props: ParentProps) {
     await activate(id)
   }
 
+  const removeActions = (id: string) => {
+    answerActionManager.remove(id)
+    composerActionManager.remove(id)
+  }
+
   const clearPlaceholders = (id: string) => {
+    removeActions(id)
+    codeFences.remove(id)
     for (const dispose of placeholders.get(id) ?? []) dispose()
     placeholders.delete(id)
     registered.delete(id)
@@ -539,6 +577,13 @@ export function ExtensionHostProvider(props: ParentProps) {
     // their stored panel state keeps a reactivated or reinstalled extension
     // from inheriting data from a previous lifecycle.
     evictExtensionPanelState(id)
+  }
+
+  const deactivate = (id: string) => {
+    // Revoke action calls before waiting for an extension's async cleanup.
+    removeActions(id)
+    codeFences.remove(id)
+    return manager.deactivate(id)
   }
 
   // Manifest-declared contributions are registered eagerly as placeholders so
@@ -553,6 +598,25 @@ export function ExtensionHostProvider(props: ParentProps) {
     registered.set(item.id, definition)
     if (!item.enabled || item.state !== "ready" || mode().disabled) return
     if (!item.web?.entry) return
+    codeFences.define(item)
+    if (item.contributes.answerActions?.length || item.contributes.composerActions?.length) {
+      const url = globalSDK.url
+      const client = globalSDK.client
+      const available = () => !disposed && !mode().disabled && globalSDK.url === url && globalSDK.client === client
+      const hooks = {
+        available,
+        // Use the shared activation manager without the UI wrapper's toast or
+        // manifest reload: an action click belongs to this exact definition.
+        activate: () => activate(item.id, true),
+      }
+      if (item.contributes.answerActions?.length) {
+        answerActionManager.define(item, {
+          ...hooks,
+          panelRegistered: (id) => !!realPanels().get(`${item.id}/${id}`)?.valid(),
+        })
+      }
+      if (item.contributes.composerActions?.length) composerActionManager.define(item, hooks)
+    }
     const viewerPlaceholders = (item.contributes.fileViewers ?? []).map((viewer) =>
       registerFileViewer({
         id: extensionViewerID(item.id, viewer.id),
@@ -628,6 +692,7 @@ export function ExtensionHostProvider(props: ParentProps) {
         return (
           <Show
             when={realPanels().get(key)}
+            keyed
             fallback={
               <LoadingViewer
                 activate={() => activate(item.id)}
@@ -643,7 +708,12 @@ export function ExtensionHostProvider(props: ParentProps) {
               />
             }
           >
-            {(component) => <Dynamic component={component()} {...props} />}
+            {(panel) => {
+              let mounted = true
+              onCleanup(() => (mounted = false))
+              const bound = bindPanelInstance(props, () => mounted && panel.valid() && realPanels().get(key) === panel)
+              return <Dynamic component={panel.component} {...bound} />
+            }}
           </Show>
         )
       }
@@ -696,7 +766,7 @@ export function ExtensionHostProvider(props: ParentProps) {
       manifests: () => manifests(),
       setManifests: (list) => setManifests(list),
       registered,
-      deactivate: (id) => manager.deactivate(id),
+      deactivate,
       clearPlaceholders,
       clearFailure,
       registerPlaceholders,
@@ -735,6 +805,10 @@ export function ExtensionHostProvider(props: ParentProps) {
     const isStale = () => disposed || epoch !== refreshEpoch || !readiness.isCurrent(scope)
     try {
       if (activeServerURL !== scope.url || activeClient !== scope.client) {
+        for (const id of registered.keys()) {
+          removeActions(id)
+          codeFences.remove(id)
+        }
         // A recreated client at the same URL is a new connection too. All
         // refreshes wait for its cleanup before registering new placeholders.
         tracker.releaseServer(activeServerURL)
@@ -755,6 +829,10 @@ export function ExtensionHostProvider(props: ParentProps) {
           setManifests([])
           setFailures(new Set<string>())
         })()
+      }
+      if (scope.disabled) {
+        answerActionManager.cancelAll()
+        composerActionManager.cancelAll()
       }
       await connectionCleanup
       if (isStale()) return stale()
@@ -833,8 +911,7 @@ export function ExtensionHostProvider(props: ParentProps) {
     const eventClient = globalSDK.client
     const eventEpoch = refreshEpoch
     if (state === "disabled") {
-      void manager
-        .deactivate(id)
+      void deactivate(id)
         .then(() => {
           // A disable that settles after unmount must not clear state on
           // behalf of a dead host, nor kick off a refresh that would
@@ -1102,7 +1179,11 @@ export function ExtensionHostProvider(props: ParentProps) {
     // Gates live beside the registry of the connected server, so HTTP reaches the right storage for sidecar and remote.
     unlockInstallation: () => installationApi.unlock(),
   }
-  return <ExtensionHostContext.Provider value={value}>{props.children}</ExtensionHostContext.Provider>
+  return (
+    <ExtensionHostContext.Provider value={value}>
+      <MarkdownFenceContext.Provider value={codeFences.resolver}>{props.children}</MarkdownFenceContext.Provider>
+    </ExtensionHostContext.Provider>
+  )
 }
 
 export function useExtensionHost() {

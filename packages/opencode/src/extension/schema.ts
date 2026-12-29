@@ -53,6 +53,29 @@ export const PanelContribution = Schema.Struct({
 }).annotate({ identifier: "ExtensionPanelContribution" })
 export type PanelContribution = Types.DeepMutable<Schema.Schema.Type<typeof PanelContribution>>
 
+const ActionContribution = Schema.Struct({
+  id: ContributionID,
+  title: Schema.String.check(Schema.isPattern(/\S/)),
+  icon: Schema.optional(Schema.String),
+})
+
+export const AnswerActionContribution = ActionContribution.annotate({ identifier: "ExtensionAnswerActionContribution" })
+export type AnswerActionContribution = Types.DeepMutable<Schema.Schema.Type<typeof AnswerActionContribution>>
+
+export const ComposerActionContribution = ActionContribution.annotate({
+  identifier: "ExtensionComposerActionContribution",
+})
+export type ComposerActionContribution = Types.DeepMutable<Schema.Schema.Type<typeof ComposerActionContribution>>
+
+export const CodeFenceContribution = Schema.Struct({
+  id: ContributionID,
+  title: Schema.String.check(Schema.isPattern(/\S/)),
+  languages: Schema.Array(Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9+#._-]{0,31}$/))).check(
+    Schema.isLengthBetween(1, 16),
+  ),
+}).annotate({ identifier: "ExtensionCodeFenceContribution" })
+export type CodeFenceContribution = Types.DeepMutable<Schema.Schema.Type<typeof CodeFenceContribution>>
+
 // Inline text completion provider for the prompt composer and the prompt
 // editor dialog. The host owns the menu UI and keyboard navigation; the web
 // part supplies the matcher through `context.completions.register`.
@@ -77,6 +100,9 @@ export const Contributes = Schema.Struct({
   toolRenderers: Schema.optional(Schema.Array(ToolRendererContribution)),
   commands: Schema.optional(Schema.Array(CommandContribution)),
   panels: Schema.optional(Schema.Array(PanelContribution)),
+  answerActions: Schema.optional(Schema.Array(AnswerActionContribution)),
+  composerActions: Schema.optional(Schema.Array(ComposerActionContribution)),
+  codeFences: Schema.optional(Schema.Array(CodeFenceContribution)),
   completions: Schema.optional(Schema.Array(CompletionContribution)),
   settings: Schema.optional(Schema.Record(SettingKey, SettingDefinition)),
 }).annotate({ identifier: "ExtensionContributes" })
