@@ -10,6 +10,7 @@ export function extensionDefinition(item: ExtensionInfo): string {
     enabled: item.enabled,
     state: item.state,
     version: item.version,
+    installId: item.installId,
     web: item.web
       ? { base: item.web.base, entry: item.web.entry, styles: item.web.styles, apiVersion: item.web.apiVersion }
       : undefined,

@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test"
 import { createMemo, createRoot } from "solid-js"
 import { createStore } from "solid-js/store"
 import { createSessionTabs } from "@/pages/session/helpers"
+import { ExtensionMutationStaleError } from "./mutation"
 import { openSessionExtensionPanel } from "./panel-open-request"
+import { createExtensionPanelActions, resolveExtensionPanelUnavailable } from "./panel-unavailable"
 import { extensionPanelTab, isExtensionPanelTab, parseExtensionPanelTab } from "./panel-tab"
 import {
   evictExtensionPanelState,
@@ -15,6 +17,9 @@ import {
   registerExtensionPanel,
   patchExtensionPanelState,
 } from "./panel-registry"
+import { reconcileExtensions } from "./reconcile"
+import { extensionDefinition } from "./definition"
+import type { ExtensionInfo } from "./types"
 
 const scope = extensionPanelScope("server-1", "workspace/session-1")
 
@@ -299,5 +304,244 @@ describe("createSessionTabs with extension panel tabs", () => {
       expect(result.activeTab()).toBe("file://src/a.ts")
       dispose()
     })
+  })
+})
+
+describe("extension panel unavailable state", () => {
+  const parsed = { extensionID: "acme.demo", panelID: "main" }
+  const extension = (over: Partial<ExtensionInfo> = {}): ExtensionInfo => ({
+    id: "acme.demo",
+    version: "1.0.0",
+    displayName: "Acme Demo",
+    enabled: true,
+    state: "ready",
+    activation: [],
+    contributes: { panels: [{ id: "main", title: "Main" }] },
+    ...over,
+  })
+
+  test("distinguishes loading, safe mode, list error, uninstalled, disabled, failed, and removed panel", () => {
+    expect(
+      resolveExtensionPanelUnavailable({
+        ready: false,
+        enabled: true,
+        listError: false,
+        parsed,
+        extensions: [],
+      }),
+    ).toEqual({ kind: "loading" })
+
+    expect(
+      resolveExtensionPanelUnavailable({
+        ready: true,
+        enabled: false,
+        listError: true,
+        parsed,
+        extensions: [],
+      }),
+    ).toEqual({ kind: "safe-mode" })
+
+    expect(
+      resolveExtensionPanelUnavailable({
+        ready: true,
+        enabled: true,
+        listError: true,
+        parsed,
+        extensions: [],
+      }),
+    ).toEqual({ kind: "list-error" })
+
+    expect(
+      resolveExtensionPanelUnavailable({
+        ready: true,
+        enabled: true,
+        listError: false,
+        parsed,
+        extensions: [],
+      }),
+    ).toEqual({ kind: "uninstalled", extensionID: "acme.demo" })
+
+    const disabled = extension({ enabled: false, state: "disabled" })
+    expect(
+      resolveExtensionPanelUnavailable({
+        ready: true,
+        enabled: true,
+        listError: false,
+        parsed,
+        extensions: [disabled],
+      }),
+    ).toEqual({ kind: "disabled", extensionID: "acme.demo", extension: disabled })
+
+    const errored = extension({ enabled: true, state: "error", error: "boom" })
+    expect(
+      resolveExtensionPanelUnavailable({
+        ready: true,
+        enabled: true,
+        listError: false,
+        parsed,
+        extensions: [errored],
+      }),
+    ).toEqual({ kind: "error", extensionID: "acme.demo", extension: errored })
+
+    const removed = extension({ contributes: { panels: [{ id: "other", title: "Other" }] } })
+    expect(
+      resolveExtensionPanelUnavailable({
+        ready: true,
+        enabled: true,
+        listError: false,
+        parsed,
+        extensions: [removed],
+      }),
+    ).toEqual({ kind: "panel-removed", extensionID: "acme.demo", extension: removed })
+
+    expect(
+      resolveExtensionPanelUnavailable({
+        ready: true,
+        enabled: true,
+        listError: false,
+        parsed,
+        extensions: [extension()],
+      }),
+    ).toEqual({ kind: "unavailable" })
+
+    expect(
+      resolveExtensionPanelUnavailable({
+        ready: true,
+        enabled: true,
+        listError: false,
+        parsed: undefined,
+        extensions: [extension()],
+      }),
+    ).toEqual({ kind: "unavailable" })
+  })
+
+  test("guards against duplicate clicks and surfaces failures via notifications", async () => {
+    let pending = false
+    let alive = true
+    let resolveRefresh!: () => void
+    const calls = { refresh: 0, enable: 0, retry: 0 }
+    const toasts: Array<{ variant?: string; title?: string; description?: string }> = []
+    const info = extension()
+
+    const actions = createExtensionPanelActions({
+      tab: () => "ext://acme.demo/main",
+      busy: () => pending,
+      setPending: (value) => {
+        pending = value
+      },
+      alive: () => alive,
+      refresh: async (options) => {
+        calls.refresh++
+        expect(options).toEqual({ strict: true })
+        await new Promise<void>((resolve) => {
+          resolveRefresh = resolve
+        })
+      },
+      setEnabled: async (_id, enabled) => {
+        calls.enable++
+        expect(enabled).toBe(true)
+        return { info: { ...info, state: "error", error: "failed to boot" }, synced: true }
+      },
+      retry: async () => {
+        calls.retry++
+        throw new Error("restart needed")
+      },
+      t: (key) => key,
+      notify: (toast) => toasts.push(toast),
+    })
+
+    const first = actions.refreshList()
+    expect(pending).toBe(true)
+    await actions.refreshList()
+    expect(calls.refresh).toBe(1)
+    resolveRefresh()
+    await first
+    expect(pending).toBe(false)
+
+    await actions.enableExtension("acme.demo")
+    expect(calls.enable).toBe(1)
+    expect(toasts.at(-1)).toEqual({
+      variant: "error",
+      title: "config.extensions.toggle.unavailable",
+      description: "failed to boot",
+    })
+
+    await actions.retryExtension("acme.demo")
+    expect(calls.retry).toBe(1)
+    expect(toasts.at(-1)).toEqual({
+      variant: "error",
+      title: "config.extensions.runtime.failed",
+      description: "restart needed",
+    })
+
+    const staleActions = createExtensionPanelActions({
+      tab: () => "ext://acme.demo/main",
+      busy: () => false,
+      setPending: () => {},
+      alive: () => true,
+      refresh: async () => {
+        throw new ExtensionMutationStaleError("superseded")
+      },
+      setEnabled: async () => ({ info, synced: false }),
+      retry: async () => ({ info, synced: false }),
+      t: (key) => key,
+      notify: (toast) => toasts.push(toast),
+    })
+    const before = toasts.length
+    await staleActions.refreshList()
+    expect(toasts.length).toBe(before)
+
+    await staleActions.enableExtension("acme.demo")
+    expect(toasts.at(-1)).toEqual({
+      variant: "error",
+      title: "config.extensions.toggle.syncFailed",
+      description: "Acme Demo",
+    })
+
+    alive = false
+    await actions.retryExtension("acme.demo")
+    expect(toasts.length).toBe(before + 1)
+  })
+
+  test("evicts temporary panel state across uninstall and reinstall of the same extension", async () => {
+    const tab = extensionPanelTab({ extensionID: "acme.demo", panelID: "main" })
+    const v1 = extension({ installId: "install-1" })
+    const v2 = extension({ installId: "install-2" })
+    let manifests: ExtensionInfo[] = [v1]
+    const registered = new Map<string, string>([[v1.id, extensionDefinition(v1)]])
+
+    const run = (next: ExtensionInfo[]) =>
+      reconcileExtensions(next, {
+        manifests: () => manifests,
+        setManifests: (list) => {
+          manifests = list
+        },
+        registered,
+        deactivate: async () => {},
+        clearPlaceholders: (id) => {
+          registered.delete(id)
+          evictExtensionPanelState(id)
+        },
+        clearFailure: () => {},
+        registerPlaceholders: (item) => {
+          registered.set(item.id, extensionDefinition(item))
+        },
+        activate: async () => {},
+        isStale: () => false,
+      })
+
+    patchExtensionPanelState(scope, tab, { draft: "old-install" })
+    expect(getExtensionPanelState(scope, tab)).toEqual({ draft: "old-install" })
+
+    // Uninstall followed by reinstall clears temporary state.
+    await run([])
+    expect(getExtensionPanelState(scope, tab)).toBeUndefined()
+    await run([v2])
+    expect(getExtensionPanelState(scope, tab)).toBeUndefined()
+
+    // Even a same-version reinstall observed without an intermediate empty refresh evicts state via installId.
+    patchExtensionPanelState(scope, tab, { draft: "second-install" })
+    await run([extension({ installId: "install-3" })])
+    expect(getExtensionPanelState(scope, tab)).toBeUndefined()
   })
 })

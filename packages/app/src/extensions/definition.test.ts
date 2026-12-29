@@ -64,10 +64,11 @@ describe("extension definition signature", () => {
     ).toBe(true)
   })
 
-  test("detects enablement, state, version and web changes", () => {
+  test("detects enablement, state, version, installId and web changes", () => {
     expect(extensionDefinitionChanged(manifest(), manifest({ enabled: false }))).toBe(true)
     expect(extensionDefinitionChanged(manifest(), manifest({ state: "error" }))).toBe(true)
     expect(extensionDefinitionChanged(manifest(), manifest({ version: "1.0.1" }))).toBe(true)
+    expect(extensionDefinitionChanged(manifest({ installId: "inst-1" }), manifest({ installId: "inst-2" }))).toBe(true)
     expect(extensionDefinitionChanged(manifest(), manifest({ web: undefined }))).toBe(true)
     expect(
       extensionDefinitionChanged(

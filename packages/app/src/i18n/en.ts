@@ -1109,9 +1109,29 @@ export const dict = {
   "session.fileTab.toolbar.copiedPath": "Path copied",
   "session.fileTab.toolbar.downloadFailed": "Download failed",
   "session.fileTab.toolbar.empty": "Empty folder",
+  "session.extensionTab.loading.title": "Loading extension",
+  "session.extensionTab.loading.description": "Waiting for extensions to load...",
+  "session.extensionTab.listError.title": "Could not load extensions",
+  "session.extensionTab.listError.description":
+    "Failed to connect to the extension service or read installed extensions.",
+  "session.extensionTab.safeMode.title": "Extensions paused (Safe Mode)",
+  "session.extensionTab.safeMode.description": "Extensions are paused while Safe Mode is active.",
+  "session.extensionTab.uninstalled.title": "Extension uninstalled",
+  "session.extensionTab.uninstalled.description": "The extension that provides this panel is no longer installed.",
+  "session.extensionTab.disabled.title": "Extension disabled",
+  "session.extensionTab.disabled.description": "Enable this extension to use this panel.",
+  "session.extensionTab.failed.title": "Extension failed to load",
+  "session.extensionTab.failed.description": "This extension is enabled but not ready.",
+  "session.extensionTab.panelRemoved.title": "Panel no longer available",
+  "session.extensionTab.panelRemoved.description":
+    "The installed version of this extension no longer provides this panel.",
   "session.extensionTab.unavailable.title": "Extension unavailable",
   "session.extensionTab.unavailable.description":
     "The extension that provides this panel is not installed or is disabled.",
+  "session.extensionTab.action.close": "Close tab",
+  "session.extensionTab.action.enable": "Enable",
+  "session.extensionTab.action.retry": "Retry",
+  "session.extensionTab.action.refreshFailed": "Could not refresh extensions",
   "session.extensionTab.disable": "Disable extension",
   "extensions.safeMode.auto.title": "Extensions disabled after repeated errors",
   "extensions.safeMode.auto.description":
@@ -2699,7 +2719,7 @@ export const dict = {
   "config.extensions.warnings.serverApiVersion":
     "The server part requires a newer OpenCode (server.apiVersion {{version}}).",
   "config.extensions.warnings.inlineIsolation":
-    "The server part declares inline isolation, which is reserved for local development installs. It keeps running in-process for now; packaged extensions should use process isolation.",
+    "The server part declares inline isolation, which is reserved for local development installs. That declaration is ignored and it runs in a separate process instead.",
   "config.extensions.toggle.enable": "Enable",
   "config.extensions.toggle.disable": "Disable",
   "config.extensions.toggle.busy": "Updating…",

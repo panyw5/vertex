@@ -1,9 +1,11 @@
-import { ErrorBoundary, Show, createMemo, onCleanup, type JSX } from "solid-js"
+import { ErrorBoundary, Match, Show, Switch, createMemo, createSignal, onCleanup, type JSX } from "solid-js"
 import { Dynamic } from "solid-js/web"
 import { Tabs } from "@opencode-ai/ui/tabs"
 import { Icon, type IconName } from "@opencode-ai/ui/icon"
 import { Button } from "@opencode-ai/ui/button"
 import { Mark } from "@opencode-ai/ui/logo"
+import { Spinner } from "@opencode-ai/ui/spinner"
+import { showToast } from "@opencode-ai/ui/toast"
 import { useLanguage } from "@/context/language"
 import { useSDK } from "@/context/sdk"
 import { useServer } from "@/context/server"
@@ -21,6 +23,13 @@ import {
 } from "./panel-registry"
 import { parseExtensionPanelTab } from "./panel-tab"
 import { composerTargets } from "./composer-target"
+import {
+  createExtensionPanelActions,
+  resolveExtensionPanelUnavailable,
+  type ExtensionPanelActionLabel,
+  type ExtensionPanelUnavailableState,
+} from "./panel-unavailable"
+import type { ExtensionInfo } from "./types"
 
 function errorText(error: unknown) {
   if (error instanceof Error) return error.message
@@ -59,6 +68,192 @@ export function ExtensionPanelVisual(props: { tab: string }): JSX.Element {
   )
 }
 
+type ExtensionPanelLabel =
+  | ExtensionPanelActionLabel
+  | "session.extensionTab.loading.title"
+  | "session.extensionTab.loading.description"
+  | "session.extensionTab.listError.title"
+  | "session.extensionTab.listError.description"
+  | "session.extensionTab.safeMode.title"
+  | "session.extensionTab.safeMode.description"
+  | "session.extensionTab.uninstalled.title"
+  | "session.extensionTab.uninstalled.description"
+  | "session.extensionTab.disabled.title"
+  | "session.extensionTab.disabled.description"
+  | "session.extensionTab.failed.title"
+  | "session.extensionTab.failed.description"
+  | "session.extensionTab.panelRemoved.title"
+  | "session.extensionTab.panelRemoved.description"
+  | "session.extensionTab.unavailable.title"
+  | "session.extensionTab.unavailable.description"
+  | "session.extensionTab.action.close"
+  | "session.extensionTab.action.enable"
+  | "session.extensionTab.action.retry"
+
+export function ExtensionPanelUnavailable(props: {
+  tab: string
+  state: ExtensionPanelUnavailableState
+  mutating?: boolean
+  refresh: (options?: { strict?: boolean }) => Promise<void>
+  setEnabled: (id: string, enabled: boolean) => Promise<{ info: ExtensionInfo; synced: boolean }>
+  retry: (id: string) => Promise<{ info: ExtensionInfo; synced: boolean }>
+  close: () => void
+  t: (key: ExtensionPanelLabel) => string
+  notify?: typeof showToast
+}): JSX.Element {
+  const [pending, setPending] = createSignal(false)
+  let alive = true
+  onCleanup(() => {
+    alive = false
+  })
+  const busy = () => pending() || !!props.mutating
+  const { refreshList, enableExtension, retryExtension } = createExtensionPanelActions({
+    tab: () => props.tab,
+    busy,
+    setPending,
+    alive: () => alive,
+    refresh: (options) => props.refresh(options),
+    setEnabled: (id, enabled) => props.setEnabled(id, enabled),
+    retry: (id) => props.retry(id),
+    t: (key) => props.t(key),
+    notify: (input) => (props.notify ?? showToast)(input),
+  })
+
+  const title = () => {
+    switch (props.state.kind) {
+      case "loading":
+        return props.t("session.extensionTab.loading.title")
+      case "list-error":
+        return props.t("session.extensionTab.listError.title")
+      case "safe-mode":
+        return props.t("session.extensionTab.safeMode.title")
+      case "uninstalled":
+        return props.t("session.extensionTab.uninstalled.title")
+      case "disabled":
+        return props.t("session.extensionTab.disabled.title")
+      case "error":
+        return props.t("session.extensionTab.failed.title")
+      case "panel-removed":
+        return props.t("session.extensionTab.panelRemoved.title")
+      default:
+        return props.t("session.extensionTab.unavailable.title")
+    }
+  }
+
+  const description = () => {
+    switch (props.state.kind) {
+      case "loading":
+        return props.t("session.extensionTab.loading.description")
+      case "list-error":
+        return props.t("session.extensionTab.listError.description")
+      case "safe-mode":
+        return props.t("session.extensionTab.safeMode.description")
+      case "uninstalled":
+        return props.t("session.extensionTab.uninstalled.description")
+      case "disabled":
+        return props.t("session.extensionTab.disabled.description")
+      case "error":
+        return props.t("session.extensionTab.failed.description")
+      case "panel-removed":
+        return props.t("session.extensionTab.panelRemoved.description")
+      default:
+        return props.t("session.extensionTab.unavailable.description")
+    }
+  }
+
+  const detail = () =>
+    props.state.kind === "error" ? (props.state.extension.error ?? props.state.extension.server?.error) : undefined
+
+  return (
+    <div class="relative pt-2 h-full min-h-0 overflow-hidden" data-panel-unavailable={props.state.kind}>
+      <div class="h-full px-6 pb-42 -mt-4 flex flex-col items-center justify-center text-center gap-6">
+        <Show when={props.state.kind === "loading"} fallback={<Mark class="w-14 opacity-10" />}>
+          <Spinner class="size-5 text-text-weak" />
+        </Show>
+        <div class="flex flex-col gap-1 max-w-72">
+          <div class="text-14-medium text-text-strong" data-panel-unavailable-title>
+            {title()}
+          </div>
+          <div class="text-13-regular text-text-weak" data-panel-unavailable-description>
+            {description()}
+          </div>
+          <Show when={detail()}>
+            {(message) => (
+              <div class="mt-1 text-12-regular text-text-danger-base break-words" data-panel-unavailable-detail>
+                {message()}
+              </div>
+            )}
+          </Show>
+        </div>
+        <Switch>
+          <Match when={props.state.kind === "list-error"}>
+            <div class="flex items-center justify-center gap-2">
+              <Button
+                variant="secondary"
+                size="small"
+                data-action="extension-panel-retry-list"
+                disabled={busy()}
+                onClick={() => void refreshList()}
+              >
+                {props.t("session.extensionTab.action.retry")}
+              </Button>
+            </div>
+          </Match>
+          <Match when={props.state.kind === "disabled" ? props.state : undefined}>
+            {(state) => (
+              <div class="flex items-center justify-center gap-2">
+                <Button
+                  variant="primary"
+                  size="small"
+                  data-action="extension-panel-enable"
+                  disabled={busy()}
+                  onClick={() => void enableExtension(state().extensionID)}
+                >
+                  {props.t("session.extensionTab.action.enable")}
+                </Button>
+                <Button variant="secondary" size="small" data-action="extension-panel-close" onClick={props.close}>
+                  {props.t("session.extensionTab.action.close")}
+                </Button>
+              </div>
+            )}
+          </Match>
+          <Match when={props.state.kind === "error" ? props.state : undefined}>
+            {(state) => (
+              <div class="flex items-center justify-center gap-2">
+                <Button
+                  variant="primary"
+                  size="small"
+                  data-action="extension-panel-retry"
+                  disabled={busy()}
+                  onClick={() => void retryExtension(state().extensionID)}
+                >
+                  {props.t("session.extensionTab.action.retry")}
+                </Button>
+                <Button variant="secondary" size="small" data-action="extension-panel-close" onClick={props.close}>
+                  {props.t("session.extensionTab.action.close")}
+                </Button>
+              </div>
+            )}
+          </Match>
+          <Match
+            when={
+              props.state.kind === "uninstalled" ||
+              props.state.kind === "panel-removed" ||
+              props.state.kind === "unavailable"
+            }
+          >
+            <div class="flex items-center justify-center gap-2">
+              <Button variant="secondary" size="small" data-action="extension-panel-close" onClick={props.close}>
+                {props.t("session.extensionTab.action.close")}
+              </Button>
+            </div>
+          </Match>
+        </Switch>
+      </div>
+    </div>
+  )
+}
+
 export function ExtensionPanelContent(props: { tab: string; scope: string }): JSX.Element {
   const language = useLanguage()
   const sdk = useSDK()
@@ -71,6 +266,15 @@ export function ExtensionPanelContent(props: { tab: string; scope: string }): JS
     if (!value) return
     return getExtensionPanel(value.extensionID, value.panelID)
   })
+  const unavailable = createMemo(() =>
+    resolveExtensionPanelUnavailable({
+      ready: host.ready(),
+      enabled: host.enabled(),
+      listError: host.listError?.() ?? false,
+      parsed: parsed(),
+      extensions: host.extensions(),
+    }),
+  )
 
   return (
     <Tabs.Content value={props.tab} class="relative h-full">
@@ -78,19 +282,16 @@ export function ExtensionPanelContent(props: { tab: string; scope: string }): JS
         when={entry()}
         keyed
         fallback={
-          <div class="relative pt-2 h-full min-h-0 overflow-hidden">
-            <div class="h-full px-6 pb-42 -mt-4 flex flex-col items-center justify-center text-center gap-6">
-              <Mark class="w-14 opacity-10" />
-              <div class="flex flex-col gap-1 max-w-64">
-                <div class="text-14-medium text-text-strong">
-                  {language.t("session.extensionTab.unavailable.title")}
-                </div>
-                <div class="text-13-regular text-text-weak">
-                  {language.t("session.extensionTab.unavailable.description")}
-                </div>
-              </div>
-            </div>
-          </div>
+          <ExtensionPanelUnavailable
+            tab={props.tab}
+            state={unavailable()}
+            mutating={parsed() ? host.mutating(parsed()!.extensionID) : false}
+            refresh={host.refresh}
+            setEnabled={host.setEnabled}
+            retry={host.retry}
+            close={() => tabs().close(props.tab)}
+            t={(key) => language.t(key)}
+          />
         }
       >
         {(value) => {
