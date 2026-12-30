@@ -241,6 +241,50 @@ describe("extension manifest", () => {
     }
   })
 
+  test("loads status items whose command references a declared command", async () => {
+    await using tmp = await tmpdir()
+    const statusItems = [
+      { id: "kernels", title: "WolframScript 内核", command: "show-kernels" },
+      { id: "show-kernels", title: "同名不冲突" },
+    ]
+    const root = await extensionPackage(tmp.path, {
+      id: "test.status-items",
+      commands: [{ id: "show-kernels", title: "Show kernels" }],
+      statusItems,
+    })
+    const manifest = await load(root)
+    expect(manifest.contributes.statusItems).toEqual(statusItems)
+  })
+
+  test("rejects duplicate, excessive, untitled and dangling status items", async () => {
+    await using tmp = await tmpdir()
+    const duplicate = await extensionPackage(tmp.path, {
+      id: "test.status-duplicate",
+      statusItems: [
+        { id: "kernels", title: "A" },
+        { id: "kernels", title: "B" },
+      ],
+    })
+    const many = await extensionPackage(tmp.path, {
+      id: "test.status-many",
+      statusItems: Array.from({ length: 5 }, (_, index) => ({ id: `s${index}`, title: "S" })),
+    })
+    const untitled = await extensionPackage(tmp.path, {
+      id: "test.status-untitled",
+      statusItems: [{ id: "kernels", title: "" }],
+    })
+    const dangling = await extensionPackage(tmp.path, {
+      id: "test.status-dangling",
+      commands: [{ id: "other", title: "Other" }],
+      statusItems: [{ id: "kernels", title: "内核", command: "show-kernels" }],
+    })
+
+    await rejects(load(duplicate), /duplicate status item id: kernels/)
+    await expect(load(many)).rejects.toThrow()
+    await expect(load(untitled)).rejects.toThrow()
+    await rejects(load(dangling), /status item kernels references undeclared command: show-kernels/)
+  })
+
   test("rejects ids, duplicate viewers, missing matchers and unknown activations", async () => {
     await using tmp = await tmpdir()
     const invalid = await extensionPackage(tmp.path, { id: "Invalid" })

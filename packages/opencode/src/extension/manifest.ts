@@ -179,6 +179,15 @@ function validateContributions(manifest: Manifest) {
       targets.add(target)
     }
   }
+  // Status item ids are their own namespace; `command` must reference a
+  // command declared in this manifest.
+  const statusItems = new Set<string>()
+  for (const item of contributes.statusItems ?? []) {
+    if (statusItems.has(item.id)) throw new Error(`Extension has duplicate status item id: ${item.id}`)
+    statusItems.add(item.id)
+    if (item.command !== undefined && !commands.has(item.command))
+      throw new Error(`Extension status item ${item.id} references undeclared command: ${item.command}`)
+  }
   const fences = new Set<string>()
   const languages = new Set<string>()
   for (const fence of contributes.codeFences ?? []) {

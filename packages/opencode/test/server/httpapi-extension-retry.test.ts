@@ -8,6 +8,7 @@ import {
   type ExtensionCompletionContribution,
   type ExtensionComposerActionContribution,
   type ExtensionMenuContribution,
+  type ExtensionStatusItemContribution,
 } from "@opencode-ai/sdk/v2"
 import { Context } from "effect"
 import { ExtensionRegistry } from "../../src/extension/registry"
@@ -223,6 +224,41 @@ test("extension list and detail transmit menus verbatim beside the other UI cont
   const detail = await client.extension.get({ id: "test.menus" }, { throwOnError: true })
   expect(detail.data?.contributes).toEqual(expected)
   expect(detail.data?.warnings).toEqual(["menus.target:terminal"])
+})
+
+test("extension list and detail transmit status items verbatim beside commands and menus", async () => {
+  await using tmp = await tmpdir()
+  const commands = [{ id: "show-kernels", title: "Show kernels" }]
+  const menus: ExtensionMenuContribution[] = [{ id: "kernels", title: "复制", targets: ["file"] }]
+  const statusItems: ExtensionStatusItemContribution[] = [
+    { id: "kernels", title: "WolframScript 内核", icon: "terminal", command: "show-kernels" },
+    { id: "idle", title: "空闲" },
+  ]
+  const root = await extensionPackage(tmp.path, {
+    id: "test.status-items",
+    activation: ["onCommand:show-kernels"],
+    fileViewers: null,
+    commands,
+    menus,
+    statusItems,
+  })
+  const legacy = await extensionPackage(tmp.path, { id: "test.legacy-status-items" })
+  await ExtensionRegistry.link(root)
+  await ExtensionRegistry.link(legacy)
+
+  const client = createOpencodeClient({
+    baseUrl: "http://localhost",
+    fetch: (input, init) =>
+      HttpApiApp.webHandler().handler(input instanceof Request ? input : new Request(input, init), context),
+  })
+  const expected = { commands, menus, statusItems }
+  const list = await client.extension.list(undefined, { throwOnError: true })
+  expect(list.data?.find((entry) => entry.id === "test.status-items")?.contributes).toEqual(expected)
+  expect(list.data?.find((entry) => entry.id === "test.legacy-status-items")?.contributes).not.toHaveProperty(
+    "statusItems",
+  )
+  const detail = await client.extension.get({ id: "test.status-items" }, { throwOnError: true })
+  expect(detail.data?.contributes).toEqual(expected)
 })
 
 test("retry rejects unknown, disabled, mutating and blocked extensions", async () => {

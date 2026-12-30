@@ -9,6 +9,7 @@ import {
   Manifest,
   MenuContribution,
   PERMISSIONS,
+  StatusItemContribution,
 } from "../../src/extension/schema"
 import { ConfigParse } from "../../src/config/parse"
 
@@ -94,6 +95,34 @@ describe("extension contribution coexistence", () => {
     expect(Schema.decodeUnknownSync(CompletionContribution)(contributes.completions[0])).toEqual(
       contributes.completions[0],
     )
+  })
+})
+
+describe("extension status item schema", () => {
+  const decode = Schema.decodeUnknownSync(StatusItemContribution)
+  const decodeManifest = (contributes: unknown) =>
+    Schema.decodeUnknownSync(Manifest)({ manifestVersion: 1, id: "test.status", displayName: "Status", contributes })
+
+  test("retains status items in the complete extension manifest", () => {
+    const statusItems = [
+      { id: "kernels", title: "WolframScript 内核", icon: "terminal", command: "show-kernels" },
+      { id: "idle", title: "空闲" },
+    ]
+    expect(decodeManifest({ statusItems }).contributes?.statusItems).toEqual(statusItems)
+  })
+
+  test("rejects malformed status items and caps them at 4 entries", () => {
+    for (const invalid of [
+      { id: "kernels", title: " " },
+      { id: "kernels" },
+      { id: "Kernels/1", title: "K" },
+      { id: "kernels", title: "K", command: "Bad/Command" },
+    ]) {
+      expect(() => decode(invalid)).toThrow()
+    }
+    const statusItems = Array.from({ length: 5 }, (_, index) => ({ id: `s${index}`, title: "S" }))
+    expect(decodeManifest({ statusItems: statusItems.slice(0, 4) }).contributes?.statusItems).toHaveLength(4)
+    expect(() => decodeManifest({ statusItems })).toThrow()
   })
 })
 

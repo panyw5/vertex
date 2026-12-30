@@ -97,6 +97,15 @@ export const MenuContribution = Schema.Struct({
 }).annotate({ identifier: "ExtensionMenuContribution" })
 export type MenuContribution = Types.DeepMutable<Schema.Schema.Type<typeof MenuContribution>>
 
+// Titlebar status item. The host draws it; the web part only supplies text and
+// tone through `context.statusItems.register`. `command`, when set, must name a
+// command declared in the same manifest (checked in manifest.ts).
+export const StatusItemContribution = Schema.Struct({
+  ...ActionContribution.fields,
+  command: Schema.optional(ContributionID),
+}).annotate({ identifier: "ExtensionStatusItemContribution" })
+export type StatusItemContribution = Types.DeepMutable<Schema.Schema.Type<typeof StatusItemContribution>>
+
 export const SettingDefinition = Schema.Struct({
   type: Schema.Literals(["string", "number", "boolean"]),
   title: Schema.String,
@@ -117,6 +126,7 @@ export const Contributes = Schema.Struct({
   codeFences: Schema.optional(Schema.Array(CodeFenceContribution)),
   completions: Schema.optional(Schema.Array(CompletionContribution)),
   menus: Schema.optional(Schema.Array(MenuContribution).check(Schema.isMaxLength(16))),
+  statusItems: Schema.optional(Schema.Array(StatusItemContribution).check(Schema.isMaxLength(4))),
   settings: Schema.optional(Schema.Record(SettingKey, SettingDefinition)),
 }).annotate({ identifier: "ExtensionContributes" })
 export type Contributes = Types.DeepMutable<Schema.Schema.Type<typeof Contributes>>

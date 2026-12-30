@@ -130,6 +130,7 @@ const matrix = {
     codeFences: "frontend-realm",
     completions: "frontend-realm",
     menus: "frontend-realm",
+    statusItems: "frontend-realm",
     signal: "frontend-realm",
     host: "frontend-realm",
     storage: "handle",
@@ -156,6 +157,7 @@ test("lifecycle transfer decisions preserve mutable outputs, callbacks and realm
   expect(matrix.webContext.codeFences).toBe("frontend-realm")
   expect(matrix.webContext.completions).toBe("frontend-realm")
   expect(matrix.webContext.menus).toBe("frontend-realm")
+  expect(matrix.webContext.statusItems).toBe("frontend-realm")
 })
 
 // ── Behavioral matrix (T5.3): same semantics under inline and process ─────
@@ -212,9 +214,9 @@ export default {
         "fail.raw": async () => {
           throw new Error("raw boom")
         },
+        "result.undefined": async () => ({ ok: true, pid: undefined, list: [1, undefined], nested: { gone: undefined } }),
         "signal.check": async (input, ctx) => ({ aborted: ctx.signal.aborted }),
         "disposed.count": async () => ({ service: state.disposed, instance: state.instanceDisposed }),
-        "result.undefined": async () => ({ ok: true, pid: undefined, list: [1, undefined], nested: { gone: undefined } }),
       },
       dispose: () => {
         state.disposed++
@@ -519,8 +521,6 @@ for (const backend of backends) {
       await expect(rpc("fail.raw")).rejects.toThrow("raw boom")
     })
 
-    test("unknown methods fail with not-found on both backends", async () => {
-      await expect(rpc("missing.method")).rejects.toThrow(/Unknown extension RPC method/)
     test("results with undefined fields follow JSON.stringify on both backends", async () => {
       // Regression: the process backend rejected `{ pid: undefined }` as "result
       // is not JSON" while the inline backend returned it with the field dropped.
@@ -531,6 +531,8 @@ for (const backend of backends) {
       })
     })
 
+    test("unknown methods fail with not-found on both backends", async () => {
+      await expect(rpc("missing.method")).rejects.toThrow(/Unknown extension RPC method/)
     })
 
     test("rpc context carries directory and the request signal", async () => {

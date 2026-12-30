@@ -227,6 +227,13 @@ export type ExtensionMenuContribution = {
   targets: Array<string>
 }
 
+export type ExtensionStatusItemContribution = {
+  id: string
+  title: string
+  icon?: string
+  command?: string
+}
+
 export type ExtensionSettingDefinition = {
   type: "string" | "number" | "boolean"
   title: string
@@ -246,6 +253,7 @@ export type ExtensionContributes = {
   codeFences?: Array<ExtensionCodeFenceContribution>
   completions?: Array<ExtensionCompletionContribution>
   menus?: Array<ExtensionMenuContribution>
+  statusItems?: Array<ExtensionStatusItemContribution>
   settings?: {
     [key: string]: unknown | ExtensionSettingDefinition
   }

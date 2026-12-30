@@ -22980,6 +22980,28 @@
         "required": ["id", "title", "targets"],
         "additionalProperties": false
       },
+      "ExtensionStatusItemContribution": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]*$"
+          },
+          "title": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "icon": {
+            "type": "string"
+          },
+          "command": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]*$"
+          }
+        },
+        "required": ["id", "title"],
+        "additionalProperties": false
+      },
       "ExtensionSettingDefinition": {
         "type": "object",
         "properties": {
@@ -23115,6 +23137,13 @@
               "$ref": "#/components/schemas/ExtensionMenuContribution"
             },
             "maxItems": 16
+          },
+          "statusItems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExtensionStatusItemContribution"
+            },
+            "maxItems": 4
           },
           "settings": {
             "type": "object",
