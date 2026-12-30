@@ -31,6 +31,7 @@ export interface SessionReviewTabProps {
   focusedComment?: { file: string; id: string } | null
   onFocusedCommentChange?: (focus: { file: string; id: string } | null) => void
   focusedFile?: string
+  deferDiffBody?: boolean
   onScrollRef?: (el: HTMLDivElement) => void
   classes?: {
     root?: string
@@ -42,6 +43,8 @@ export interface SessionReviewTabProps {
 export function SessionReviewTab(props: SessionReviewTabProps) {
   let scroll: HTMLDivElement | undefined
   let restoreFrame: number | undefined
+  let scrollPersistFrame: number | undefined
+  let pendingScrollPos: { x: number; y: number } | undefined
   let userInteracted = false
   let restored: { x: number; y: number } | undefined
 
@@ -72,6 +75,9 @@ export function SessionReviewTab(props: SessionReviewTabProps) {
     restoreFrame = undefined
     const el = scroll
     if (!el || !layout.ready() || userInteracted) return
+    // Explicit file/comment targeting owns the scroll position; do not fight it
+    // with passive saved-scroll restoration.
+    if (props.focusedFile || props.focusedComment) return
     if (el.clientHeight === 0 || el.clientWidth === 0) return
 
     const s = props.view().scroll("review")
@@ -108,9 +114,14 @@ export function SessionReviewTab(props: SessionReviewTabProps) {
     if (!layout.ready()) return
     if (el.clientHeight === 0 || el.clientWidth === 0) return
 
-    props.view().setScroll("review", {
-      x: el.scrollLeft,
-      y: el.scrollTop,
+    pendingScrollPos = { x: el.scrollLeft, y: el.scrollTop }
+    if (scrollPersistFrame !== undefined) return
+    scrollPersistFrame = requestAnimationFrame(() => {
+      scrollPersistFrame = undefined
+      const next = pendingScrollPos
+      pendingScrollPos = undefined
+      if (!next) return
+      props.view().setScroll("review", next)
     })
   }
 
@@ -123,6 +134,7 @@ export function SessionReviewTab(props: SessionReviewTabProps) {
 
   onCleanup(() => {
     if (restoreFrame !== undefined) cancelAnimationFrame(restoreFrame)
+    if (scrollPersistFrame !== undefined) cancelAnimationFrame(scrollPersistFrame)
     if (scroll) {
       scroll.removeEventListener("wheel", handleInteraction, { capture: true })
       scroll.removeEventListener("mousewheel", handleInteraction, { capture: true })
@@ -161,6 +173,7 @@ export function SessionReviewTab(props: SessionReviewTabProps) {
       onDiffStyleChange={props.onDiffStyleChange}
       onViewFile={props.onViewFile}
       focusedFile={props.focusedFile}
+      deferDiffBody={props.deferDiffBody}
       readFile={readFile}
       onLineComment={props.onLineComment}
       onLineCommentUpdate={props.onLineCommentUpdate}

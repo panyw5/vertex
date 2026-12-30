@@ -1,0 +1,53 @@
+diff --git a/dist/components/File.js b/dist/components/File.js
+index 7428fb6b90c9c168cb34a8c0273df4fe2ec0a7ef..37063a858df2569eec14c2ec05517d69ed8c12d1 100644
+--- a/dist/components/File.js
++++ b/dist/components/File.js
+@@ -364,7 +364,8 @@ var File = class {
+ 			this.unsafeCSSStyle = createUnsafeCSSStyleNode();
+ 			this.fileContainer.shadowRoot.appendChild(this.unsafeCSSStyle);
+ 		}
+-		this.unsafeCSSStyle.innerText = wrapUnsafeCSS(unsafeCSS);
++		const css = wrapUnsafeCSS(unsafeCSS);
++		if (this.unsafeCSSStyle.textContent !== css) this.unsafeCSSStyle.textContent = css;
+ 	}
+ 	applyFullRender(result, pre) {
+ 		this.cleanupErrorWrapper();
+diff --git a/dist/components/FileDiff.js b/dist/components/FileDiff.js
+index 7ecaa0434ef0777eae31f475340b4311e58eab46..f38b12eff4199c6e83fde496d042c59670ebbfaa 100644
+--- a/dist/components/FileDiff.js
++++ b/dist/components/FileDiff.js
+@@ -627,7 +627,8 @@ var FileDiff = class {
+ 			this.unsafeCSSStyle = createUnsafeCSSStyleNode();
+ 			this.fileContainer.shadowRoot.appendChild(this.unsafeCSSStyle);
+ 		}
+-		this.unsafeCSSStyle.innerText = wrapUnsafeCSS(unsafeCSS);
++		const css = wrapUnsafeCSS(unsafeCSS);
++		if (this.unsafeCSSStyle.textContent !== css) this.unsafeCSSStyle.textContent = css;
+ 	}
+ 	applyHunksToDOM(pre, result) {
+ 		const { overflow = "scroll" } = this.options;
+diff --git a/dist/components/VirtualizedFileDiff.js b/dist/components/VirtualizedFileDiff.js
+index 2d5b9f80c51bce98d6ac1e3bbc0ad22f20b6564f..f8ac9bdf7b3cb0a5b281e3fcf5d8fb2a2998fd48 100644
+--- a/dist/components/VirtualizedFileDiff.js
++++ b/dist/components/VirtualizedFileDiff.js
+@@ -97,6 +97,7 @@ var VirtualizedFileDiff = class extends FileDiff {
+ 	}
+ 	setVisibility(visible) {
+ 		if (this.fileContainer == null) return;
++		if (visible === this.isVisible) return;
+ 		this.renderRange = void 0;
+ 		if (visible && !this.isVisible) {
+ 			this.top = this.virtualizer.getOffsetInScrollContainer(this.fileContainer);
+diff --git a/dist/components/Virtualizer.js b/dist/components/Virtualizer.js
+index e4b89af8d90823d381c95f95fa0f6a9d904f6c76..4a9638e9478db57537552248d6967388bfc56d48 100644
+--- a/dist/components/Virtualizer.js
++++ b/dist/components/Virtualizer.js
+@@ -239,7 +239,7 @@ var Virtualizer = class Virtualizer {
+ 			if (updatedInstances.has(instance$1)) continue;
+ 			if (instance$1.onRender(wrapperDirty)) updatedInstances.add(instance$1);
+ 		}
+-		this.scrollFix(anchor);
++		if (updatedInstances.size > 0) this.scrollFix(anchor);
+ 		if (this.instancesChanged.size > 0) this.markDOMDirty();
+ 		for (const instance$1 of updatedInstances) instance$1.reconcileHeights();
+ 		if (this.instancesChanged.size > 0 || wrapperDirty) queueRender(this.computeRenderRangeAndEmit);

@@ -230,6 +230,31 @@ describe("review data service", () => {
     service.dispose()
   })
 
+  test("event flushes skip VCS modes when active mode is non-VCS (undefined)", async () => {
+    let active: "git" | "branch" | undefined = "git"
+    const { service, calls, resolve } = createService({ active: () => active })
+    service.ensure("git", "open")
+    resolve([file("a.ts")])
+    await settle()
+
+    // Switching to turn/session review sets active() to undefined; file events
+    // mark dirty but must not trigger background git/branch fetches.
+    active = undefined
+    service.notifyEvents()
+    await wait(350)
+    expect(calls.length).toBe(1)
+    expect(service.state.git.dirty).toBe(true)
+
+    // Returning to git mode consumes the dirty state on demand.
+    active = "git"
+    service.ensure("git", "open")
+    resolve([file("a.ts", 2)])
+    await settle()
+    expect(calls.length).toBe(2)
+    expect(service.state.git.dirty).toBe(false)
+    service.dispose()
+  })
+
   test("reset isolates the workspace: dirty state cleared, stale work dropped", async () => {
     const { service, calls, resolve } = createService()
     service.ensure("git", "open")

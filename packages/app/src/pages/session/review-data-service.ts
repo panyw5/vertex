@@ -139,15 +139,17 @@ export function createReviewDataService(input: {
     // Hidden panels keep dirty but never start work; ensure() re-consumes the
     // pending dirty state when the panel becomes visible again.
     if (!visible) return
-    const active = untrack(() => input.active?.())
+    const hasActiveFilter = input.active !== undefined
+    const active = hasActiveFilter ? untrack(() => input.active!()) : undefined
     const starting: string[] = []
     for (const mode of modes) {
       const entry = untrack(() => state[mode])
       if (!entry.dirty || entry.inflight) continue
       if (entry.retryTimer !== undefined) continue
-      // Event storms only refresh what the panel is looking at; other modes
-      // stay dirty and are consumed by ensure() when they become active.
-      if (active !== undefined && mode !== active) continue
+      // Event storms only refresh what the panel is looking at; when the panel
+      // is in a non-VCS mode (e.g. turn/session review, active === undefined),
+      // skip flushing VCS modes until one becomes active again.
+      if (hasActiveFilter && mode !== active) continue
       starting.push(mode)
       start(mode, "event")
     }

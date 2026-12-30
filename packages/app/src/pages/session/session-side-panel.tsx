@@ -49,7 +49,7 @@ export function SessionSidePanel(props: {
   empty: () => string
   hasReview: () => boolean
   reviewCount: () => number
-  reviewPanel: () => JSX.Element
+  reviewPanel: (deferDiffBody?: () => boolean) => JSX.Element
   draftReviewPanel: () => JSX.Element
   activeDiff?: string
   focusReviewDiff: (path: string) => void
@@ -90,42 +90,85 @@ export function SessionSidePanel(props: {
   })
   const treeWidth = createMemo(() => (fileOpen() ? `${layout.fileTree.width()}px` : "0px"))
 
-  // Mounting the code viewer (Pierre shadow DOM) is expensive: rendering a
-  // multi-thousand-line file blocks the main thread for hundreds of ms. If we
-  // mount it synchronously when the panel opens, the CSS width transition
-  // freezes for the duration. Instead, mount the heavy file content only after
-  // the open animation has finished, so the animation frames stay smooth.
-  const PANEL_ANIMATION_MS = 320
+  // Stage heavy diff viewer mounting past the first painted frame when opening
+  // Review from a collapsed panel, so click -> visible panel shell stays fast
+  // and Pierre measures the final panel width directly. Switching files while
+  // already open or switching from another wide panel skips the paint yield.
+  const [reviewContentReady, setReviewContentReady] = createSignal(false)
+  let prevWideOpenForReview = false
+  createEffect(() => {
+    const isReview = reviewOpen()
+    const wasWide = prevWideOpenForReview
+    prevWideOpenForReview = wideOpen()
+    if (!isReview) {
+      setReviewContentReady(false)
+      return
+    }
+    if (wasWide) {
+      setReviewContentReady(true)
+      return
+    }
+    let frame: number | undefined
+    let timer: ReturnType<typeof setTimeout> | undefined
+    frame = requestAnimationFrame(() => {
+      frame = undefined
+      timer = setTimeout(() => {
+        timer = undefined
+        setReviewContentReady(true)
+      }, 0)
+    })
+    onCleanup(() => {
+      if (frame !== undefined) cancelAnimationFrame(frame)
+      if (timer !== undefined) clearTimeout(timer)
+    })
+  })
+
+  // Stage heavy code viewer mounting past the first painted frame on open.
   const [fileActive, setFileActive] = createSignal(false)
   createEffect(() => {
     if (!filePreviewOpen()) {
       setFileActive(false)
       return
     }
-    const timer = setTimeout(() => setFileActive(true), PANEL_ANIMATION_MS)
-    onCleanup(() => clearTimeout(timer))
+    let frame: number | undefined
+    let timer: ReturnType<typeof setTimeout> | undefined
+    frame = requestAnimationFrame(() => {
+      frame = undefined
+      timer = setTimeout(() => {
+        timer = undefined
+        setFileActive(true)
+      }, 0)
+    })
+    onCleanup(() => {
+      if (frame !== undefined) cancelAnimationFrame(frame)
+      if (timer !== undefined) clearTimeout(timer)
+    })
   })
-  const diffFiles = createMemo(() =>
-    props
+  const diffFiles = createMemo(() => {
+    if (!fileOpen()) return []
+    return props
       .diffs()
       .map((d) => d.file)
-      .filter((f): f is string => !!f),
-  )
+      .filter((f): f is string => !!f)
+  })
   // The changes tree is built purely from change paths (never the filesystem),
   // keyed by workspace file identity so Windows spellings merge while the
   // authoritative spelling is kept for display and requests.
-  const changeEntries = createMemo(() =>
-    props.diffs().flatMap((diff): ChangeTreeEntry[] => {
+  const changeEntries = createMemo(() => {
+    if (!fileOpen()) return []
+    return props.diffs().flatMap((diff): ChangeTreeEntry[] => {
       if (!diff.file) return []
       const kind = diff.status === "added" ? "add" : diff.status === "deleted" ? "del" : "mix"
       return [{ path: diff.file, kind }]
-    }),
-  )
+    })
+  })
   const changeFoldCase = createMemo(() => {
     const context = sdk.pathContext
     return context.platform === "win32" && context.kind === "local-filesystem"
   })
   const kinds = createMemo(() => {
+    const out = new Map<string, "add" | "del" | "mix">()
+    if (!fileOpen()) return out
     const merge = (a: "add" | "del" | "mix" | undefined, b: "add" | "del" | "mix") => {
       if (!a) return b
       if (a === b) return a
@@ -134,7 +177,6 @@ export function SessionSidePanel(props: {
 
     const normalize = (p: string) => p.replaceAll("\\\\", "/").replace(/\/+$/, "")
 
-    const out = new Map<string, "add" | "del" | "mix">()
     for (const diff of props.diffs()) {
       if (!diff.file) continue
       const file = normalize(diff.file)
@@ -302,12 +344,10 @@ export function SessionSidePanel(props: {
         class="relative min-w-0 h-full flex shrink-0 overflow-hidden bg-background-base"
         classList={{
           "pointer-events-none": !open(),
-          "will-change-[width]": !props.size.active(),
         }}
         style={{
           display: isDesktop() ? undefined : "none",
           width: panelWidth(),
-          transition: props.size.active() ? undefined : "width 300ms cubic-bezier(0.16, 1, 0.3, 1)",
         }}
       >
         <div class="size-full flex border-l border-border-weaker-base">
@@ -323,7 +363,23 @@ export function SessionSidePanel(props: {
             <Show when={isDesktop() && gitOpen() && sdk.directory} keyed>
               {(directory) => <SessionGitPanel directory={directory} />}
             </Show>
-            <div class="size-full min-w-0 h-full bg-background-base" classList={{ hidden: browserOpen() || gitOpen() }}>
+            <Show when={reviewOpen()}>
+              {/* Plain surface outside Kobalte Tabs.Content to avoid solid-presence
+                  animation checks, tabbable scans, and subtree MutationObservers
+                  during review open. Remounts on open so the reveal animation replays. */}
+              <div
+                data-slot="session-review-surface"
+                class="session-review-panel-pop flex flex-col size-full overflow-hidden contain-strict"
+              >
+                <Show when={props.canReview()} fallback={props.draftReviewPanel()}>
+                  {props.reviewPanel(() => !reviewContentReady())}
+                </Show>
+              </div>
+            </Show>
+            <div
+              class="size-full min-w-0 h-full bg-background-base"
+              classList={{ hidden: browserOpen() || gitOpen() || reviewOpen() }}
+            >
               <DragDropProvider
                 onDragStart={handleDragStart}
                 onDragEnd={handleDragEnd}
@@ -332,7 +388,7 @@ export function SessionSidePanel(props: {
               >
                 <DragDropSensors />
                 <ConstrainDragYAxis />
-                <Tabs value={reviewOpen() ? "review" : activeTab()} onChange={openTab}>
+                <Tabs value={activeTab()} onChange={openTab}>
                   {/* Only the file-preview mode puts tabs in the strip; in review mode it
                        would render as a blank 48px row above the review header. */}
                   <div class="sticky top-0 shrink-0 flex" classList={{ hidden: !filePreviewOpen() }}>
@@ -400,20 +456,6 @@ export function SessionSidePanel(props: {
                       </Show>
                     </Tabs.List>
                   </div>
-
-                  <Show when={reviewOpen()}>
-                    {/* Remounts on every open, so the pop-in animation class
-                        replays each time. Must be a class: Tabs.Content hardcodes
-                        its own data-slot after spreading props. */}
-                    <Tabs.Content
-                      value="review"
-                      class="session-review-panel-pop flex flex-col h-full overflow-hidden contain-strict"
-                    >
-                      <Show when={props.canReview()} fallback={props.draftReviewPanel()}>
-                        {props.reviewPanel()}
-                      </Show>
-                    </Tabs.Content>
-                  </Show>
 
                   <Show when={filePreviewOpen()}>
                     <Tabs.Content value="empty" class="flex flex-col h-full overflow-hidden contain-strict">

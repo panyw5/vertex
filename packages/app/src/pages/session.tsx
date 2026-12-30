@@ -1029,7 +1029,7 @@ export default function Page() {
   const reviewData = createReviewDataService({
     directory: () => sdk.directory,
     enabled: () => sync.project?.vcs === "git",
-    visible: () => wantsReview(),
+    visible: () => wantsVcsReview(),
     active: () => vcsMode(),
     fetch: (mode, signal) => sdk.client.vcs.diff({ mode }, { signal }).then((result) => result.data ?? []),
   })
@@ -1059,12 +1059,14 @@ export default function Page() {
           if (params.id !== id) return
           if (sync.status === "loading") return
           // Avoid triggering heavy full-repo `git diff` and session diff fetches
-          // while the review panel is closed; opening the panel fetches on demand.
-          if (!wantsReview()) return
-          if ((info()?.summary?.files ?? 0) > 0 && globalSync.session.diff.get(sdk.directory, id) === undefined) {
+          // while the review panel is closed or showing a different diff mode.
+          if (wantsSessionDiff() && (info()?.summary?.files ?? 0) > 0 && globalSync.session.diff.get(sdk.directory, id) === undefined) {
             void sync.session.diff(id)
           }
-          if (sync.project?.vcs === "git") reviewData.ensure("git", "warmup")
+          if (wantsVcsReview() && sync.project?.vcs === "git") {
+            const mode = vcsMode()
+            if (mode) reviewData.ensure(mode, "warmup")
+          }
         }, sessionReviewDelayMs)
         onCleanup(() => window.clearTimeout(timer))
       },
@@ -1715,6 +1717,8 @@ export default function Page() {
   const wantsReview = createMemo(() =>
     isDesktop() ? desktopFileTreeOpen() || desktopReviewOpen() : store.mobileTab === "changes",
   )
+  const wantsSessionDiff = createMemo(() => wantsReview() && store.changes === "session")
+  const wantsVcsReview = createMemo(() => wantsReview() && vcsMode() !== undefined)
 
   createEffect(() => {
     const list = changesOptions()
@@ -2303,6 +2307,7 @@ export default function Page() {
   const reviewContent = (input: {
     diffStyle: DiffStyle
     onDiffStyleChange?: (style: DiffStyle) => void
+    deferDiffBody?: () => boolean
     classes?: SessionReviewTabProps["classes"]
     loadingClass: string
     emptyClass: string
@@ -2320,6 +2325,7 @@ export default function Page() {
           onCleanup(() => setTree("reviewScroll", (current) => (current === el ? undefined : current)))
         }}
         focusedFile={tree.activeDiff}
+        deferDiffBody={input.deferDiffBody?.()}
         onLineComment={(comment) => addCommentToContext({ ...comment, origin: "review" })}
         onLineCommentUpdate={updateCommentInContext}
         onLineCommentDelete={removeCommentFromContext}
@@ -2333,12 +2339,13 @@ export default function Page() {
     </Show>
   )
 
-  const reviewPanel = () => (
+  const reviewPanel = (deferDiffBody?: () => boolean) => (
     <div class="flex flex-col h-full overflow-hidden bg-background-stronger contain-strict">
       <div class="relative pt-2 flex-1 min-h-0 overflow-hidden">
         {reviewContent({
           diffStyle: layout.review.diffStyle(),
           onDiffStyleChange: layout.review.setDiffStyle,
+          deferDiffBody,
           loadingClass: "px-6 py-4 text-text-weak",
           emptyClass: "h-full pb-64 -mt-4 flex flex-col items-center justify-center text-center gap-6",
         })}
@@ -2394,8 +2401,8 @@ export default function Page() {
       if (!isDesktop()) setStore("mobileTab", "changes")
       view().review.setOpen(input.file ? [input.file] : [])
       setTree({ activeDiff: input.file, pendingDiff: input.file })
+      if (isDesktop()) openReviewPanel()
     })
-    if (isDesktop()) openReviewPanel()
     console.debug(
       `[turn-review] queued session=${params.id ?? "none"} turn=${input.userMessageID} file=${input.file ?? "all"} open=${input.file ? "exclusive" : "collapsed"} mode=${store.changes} selected=${store.reviewTurnMessageID ?? "none"} reviewDiffs=${String(turnDiffs().length)}`,
     )
@@ -2466,6 +2473,15 @@ export default function Page() {
     const root = tree.reviewScroll
     if (!pending || !root || !reviewReady()) return
 
+    // Fast path: when targeting the very first diff and already at the top,
+    // avoid forcing a getBoundingClientRect() layout pass right after viewer mount.
+    const list = untrack(reviewDiffs)
+    if (list[0]?.file === pending && root.scrollTop <= 1) {
+      view().setScroll("review", { x: root.scrollLeft, y: 0 })
+      setTree("pendingDiff", undefined)
+      return
+    }
+
     let count = 0
     const attempt = () => {
       if (count++ > 60) {
@@ -2475,9 +2491,16 @@ export default function Page() {
       }
       const top = reviewDiffTop(root, pending)
       if (top !== undefined) {
-        view().setScroll("review", { x: root.scrollLeft, y: top })
-        root.scrollTo({ top, behavior: "auto" })
-        if (Math.abs(root.scrollTop - top) <= 1) {
+        const max = Math.max(0, root.scrollHeight - root.clientHeight)
+        const target = Math.max(0, Math.min(top, max))
+        if (Math.abs(root.scrollTop - target) <= 1) {
+          view().setScroll("review", { x: root.scrollLeft, y: root.scrollTop })
+          setTree("pendingDiff", undefined)
+          return
+        }
+        root.scrollTo({ top: target, behavior: "auto" })
+        if (Math.abs(root.scrollTop - target) <= 1) {
+          view().setScroll("review", { x: root.scrollLeft, y: root.scrollTop })
           setTree("pendingDiff", undefined)
           return
         }
@@ -2492,7 +2515,7 @@ export default function Page() {
     const id = params.id
     if (!id) return
 
-    if (!info() || sessionCreating() || !wantsReview()) return
+    if (!info() || sessionCreating() || !wantsSessionDiff()) return
     if (globalSync.session.diff.get(sdk.directory, id) !== undefined) return
     if (sync.status === "loading") return
 
@@ -2501,7 +2524,7 @@ export default function Page() {
 
   createEffect(
     on(
-      () => [sessionKey(), wantsReview()] as const,
+      () => [sessionKey(), wantsSessionDiff()] as const,
       ([key, wants]) => {
         if (diffFrame !== undefined) cancelAnimationFrame(diffFrame)
         if (diffTimer !== undefined) window.clearTimeout(diffTimer)

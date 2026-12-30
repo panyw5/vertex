@@ -140,6 +140,7 @@
     "@tanstack/virtual-core@3.17.0": "patches/@tanstack%2Fvirtual-core@3.17.0.patch",
     "@effect/platform-node@4.0.0-beta.66": "patches/@effect%2Fplatform-node@4.0.0-beta.66.patch",
     "bun-pty@0.4.8": "patches/bun-pty@0.4.8.patch",
-    "builder-util-runtime@9.5.1": "patches/builder-util-runtime@9.5.1.patch"
+    "builder-util-runtime@9.5.1": "patches/builder-util-runtime@9.5.1.patch",
+    "@pierre/diffs@1.1.0-beta.18": "patches/@pierre%2Fdiffs@1.1.0-beta.18.patch"
   }
 }

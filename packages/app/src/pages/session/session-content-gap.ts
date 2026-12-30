@@ -101,11 +101,11 @@ export function createSessionContentGap(
       setGap((prev) => (prev.measured ? { left: 0, right: 0, measured: false } : prev))
       return
     }
-    const left = Math.max(0, rect.left - box.left)
-    const right = Math.max(0, box.right - rect.right)
+    const left = Math.round(Math.max(0, rect.left - box.left))
+    const right = Math.round(Math.max(0, box.right - rect.right))
     setGap((prev) => {
       if (prev.measured && prev.left === left && prev.right === right) return prev
-      console.debug(`[session-content-gap] left=${String(Math.round(left))} right=${String(Math.round(right))}`)
+      console.debug(`[session-content-gap] left=${String(left)} right=${String(right)}`)
       return { left, right, measured: true }
     })
   }

@@ -49,8 +49,34 @@ const MAX_DIFF_CHANGED_LINES = 500
 // O(log n) per scroll frame, and measured heights of expanded items are fed
 // back so positions stay exact.
 const ESTIMATED_ITEM_HEIGHT = 31
-const WINDOW_OVERSCAN = 10
-const MIN_WINDOW = 40
+const WINDOW_OVERSCAN = 5
+const INITIAL_WINDOW = 12
+const BODY_OVERSCAN = 300
+const BODY_RETAIN_MARGIN = 1200
+const LINE_HEIGHT = 24
+
+type MeasuredExpanded = {
+  revision: string
+  style: SessionReviewDiffStyle
+  widthBucket: number
+  height: number
+}
+
+function diffRevision(diff: ReviewDiff): string {
+  const ops = diff.operations?.length ?? 0
+  return `${diff.additions}:${diff.deletions}:${diff.status ?? ""}:${diff.patch?.length ?? 0}:${diff.before?.length ?? 0}:${diff.after?.length ?? 0}:${ops}`
+}
+
+function estimateBodyHeight(diff: ReviewDiff, style: SessionReviewDiffStyle, force: boolean): number {
+  const file = diff.file ?? ""
+  if (diff.attribution && !diff.patch) return 44
+  if (mediaKindFromPath(file)) return 240
+  const changed = diff.additions + diff.deletions
+  if (!force && changed > MAX_DIFF_CHANGED_LINES) return 148
+  const rows = style === "split" ? Math.max(diff.additions, diff.deletions) : changed
+  const lines = Math.max(4, rows + 6)
+  return Math.min(2400, lines * LINE_HEIGHT + 16)
+}
 
 export type SessionReviewDiffStyle = "unified" | "split"
 
@@ -103,6 +129,8 @@ export interface SessionReviewProps {
   focusedComment?: SessionReviewFocus | null
   onFocusedCommentChange?: (focus: SessionReviewFocus | null) => void
   focusedFile?: string
+  /** Defer mounting heavy diff bodies until the review panel shell has painted. */
+  deferDiffBody?: boolean
   open?: string[]
   onOpenChange?: (open: string[]) => void
   scrollRef?: (el: HTMLDivElement) => void
@@ -227,7 +255,7 @@ function ReviewDiffBody(props: ReviewDiffBodyProps) {
   )
 }
 
-function ReviewOperationBody(props: ReviewDiffBodyProps) {
+function ReviewOperationDiff(props: ReviewDiffBodyProps) {
   const i18n = useI18n()
   const fileComponent = useFileComponent()
 
@@ -235,14 +263,6 @@ function ReviewOperationBody(props: ReviewDiffBodyProps) {
   const commentedLines = () => props.comments.map((c) => c.selection)
   const selectedLines = () => (props.selection && props.selection.file === props.file ? props.selection.range : null)
   const draftRange = () => (props.commenting && props.commenting.file === props.file ? props.commenting.range : null)
-  const changedLines = () => props.diff.additions + props.diff.deletions
-  const mediaKind = createMemo(() => mediaKindFromPath(props.file))
-
-  const tooLarge = createMemo(() => {
-    if (props.force) return false
-    if (mediaKind()) return false
-    return changedLines() > MAX_DIFF_CHANGED_LINES
-  })
 
   const commentsUi = createLineCommentController<SessionReviewComment>({
     comments: () => props.comments,
@@ -304,6 +324,57 @@ function ReviewOperationBody(props: ReviewDiffBodyProps) {
   }
 
   return (
+    <Dynamic
+      component={fileComponent}
+      mode="diff"
+      preloadedDiff={props.diff.preloaded}
+      diffStyle={props.diffStyle}
+      onRendered={() => {
+        props.onDiffRendered?.()
+      }}
+      enableLineSelection={props.onLineComment != null}
+      enableHoverUtility={props.onLineComment != null}
+      onLineSelected={handleLineSelected}
+      onLineSelectionEnd={handleLineSelectionEnd}
+      onLineNumberSelectionEnd={commentsUi.onLineNumberSelectionEnd}
+      annotations={commentsUi.annotations()}
+      renderAnnotation={commentsUi.renderAnnotation}
+      renderHoverUtility={props.onLineComment ? commentsUi.renderHoverUtility : undefined}
+      selectedLines={selectedLines()}
+      commentedLines={commentedLines()}
+      before={{
+        name: props.file,
+        contents: contents().before,
+      }}
+      after={{
+        name: props.file,
+        contents: contents().after,
+      }}
+      media={{
+        mode: "auto",
+        path: props.file,
+        before: props.diff.before,
+        after: props.diff.after,
+        readFile: props.readFile,
+      }}
+    />
+  )
+}
+
+function ReviewOperationBody(props: ReviewDiffBodyProps) {
+  const i18n = useI18n()
+  const changedLines = () => props.diff.additions + props.diff.deletions
+  const mediaKind = createMemo(() => mediaKindFromPath(props.file))
+
+  const tooLarge = createMemo(() => {
+    if (props.force) return false
+    if (mediaKind()) return false
+    return changedLines() > MAX_DIFF_CHANGED_LINES
+  })
+
+  // Guard unavailable and large-diff fallbacks before reconstructing patch
+  // contents or initializing line-comment controllers.
+  return (
     <Switch>
       <Match when={props.diff.attribution && !props.diff.patch}>
         <div data-slot="session-review-attribution-note">{i18n.t("ui.sessionReview.unavailable")}</div>
@@ -325,40 +396,7 @@ function ReviewOperationBody(props: ReviewDiffBodyProps) {
         </div>
       </Match>
       <Match when={true}>
-        <Dynamic
-          component={fileComponent}
-          mode="diff"
-          preloadedDiff={props.diff.preloaded}
-          diffStyle={props.diffStyle}
-          onRendered={() => {
-            props.onDiffRendered?.()
-          }}
-          enableLineSelection={props.onLineComment != null}
-          enableHoverUtility={props.onLineComment != null}
-          onLineSelected={handleLineSelected}
-          onLineSelectionEnd={handleLineSelectionEnd}
-          onLineNumberSelectionEnd={commentsUi.onLineNumberSelectionEnd}
-          annotations={commentsUi.annotations()}
-          renderAnnotation={commentsUi.renderAnnotation}
-          renderHoverUtility={props.onLineComment ? commentsUi.renderHoverUtility : undefined}
-          selectedLines={selectedLines()}
-          commentedLines={commentedLines()}
-          before={{
-            name: props.file,
-            contents: contents().before,
-          }}
-          after={{
-            name: props.file,
-            contents: contents().after,
-          }}
-          media={{
-            mode: "auto",
-            path: props.file,
-            before: props.diff.before,
-            after: props.diff.after,
-            readFile: props.readFile,
-          }}
-        />
+        <ReviewOperationDiff {...props} />
       </Match>
     </Switch>
   )
@@ -398,48 +436,115 @@ export const SessionReview = (props: SessionReviewProps) => {
     return map
   })
 
-  // --- windowed rendering model -------------------------------------------
-  // Measured item heights (file -> px). Kept outside reactivity; `heightsVersion`
-  // batches re-computation of the offset table.
-  const measured = new Map<string, number>()
+  // --- windowed rendering & viewport body admission -----------------------
+  // Separate logical expansion (`openSet`) from header window (`win`) and
+  // admitted heavy bodies (`admitted`). Only expanded diffs near the viewport
+  // mount Pierre viewers; offscreen expanded diffs reserve estimated space
+  // with lightweight placeholders so Expand All on dozens of files stays
+  // non-blocking and scrollbar geometry stays stable.
+  const measuredExpanded = new Map<string, MeasuredExpanded>()
   const [heightsVersion, setHeightsVersion] = createSignal(0)
-  let heightsFlushScheduled = false
-  const noteHeight = (file: string, height: number) => {
-    if (!file) return
-    if (measured.get(file) === height) return
-    measured.set(file, height)
-    if (heightsFlushScheduled) return
-    heightsFlushScheduled = true
-    requestAnimationFrame(() => {
-      heightsFlushScheduled = false
+  const [viewportHeight, setViewportHeight] = createSignal(0)
+  const [viewportWidthBucket, setViewportWidthBucket] = createSignal(0)
+  let heightsFlushFrame: number | undefined
+
+  const scheduleHeightsFlush = () => {
+    if (heightsFlushFrame !== undefined) return
+    heightsFlushFrame = requestAnimationFrame(() => {
+      heightsFlushFrame = undefined
       setHeightsVersion((v) => v + 1)
     })
+  }
+
+  const noteExpandedHeight = (file: string, height: number) => {
+    if (!file || height <= ESTIMATED_ITEM_HEIGHT) return
+    if (!untrack(openSet).has(file)) return
+    if (props.deferDiffBody || !untrack(admitted).has(file)) return
+    const diff = props.diffs.find((d) => (d.file ?? "") === file)
+    if (!diff) return
+    const revision = diffRevision(diff)
+    const style = untrack(diffStyle)
+    const widthBucket = untrack(viewportWidthBucket)
+    const prev = measuredExpanded.get(file)
+    if (
+      prev &&
+      prev.revision === revision &&
+      prev.style === style &&
+      prev.widthBucket === widthBucket &&
+      Math.abs(prev.height - height) < 1
+    ) {
+      return
+    }
+    measuredExpanded.set(file, { revision, style, widthBucket, height })
+    scheduleHeightsFlush()
+  }
+
+  const itemHeight = (diff: ReviewDiff, openFiles: ReadonlySet<string>, style: SessionReviewDiffStyle, widthBucket: number) => {
+    const file = diff.file ?? ""
+    if (!openFiles.has(file)) return ESTIMATED_ITEM_HEIGHT
+    const cached = measuredExpanded.get(file)
+    if (
+      cached &&
+      cached.revision === diffRevision(diff) &&
+      cached.style === style &&
+      cached.widthBucket === widthBucket
+    ) {
+      return cached.height
+    }
+    return ESTIMATED_ITEM_HEIGHT + estimateBodyHeight(diff, style, !!store.force[file])
   }
 
   const offsets = createMemo(() => {
     heightsVersion()
     const list = props.diffs
+    const openFiles = openSet()
+    const style = diffStyle()
+    const widthBucket = viewportWidthBucket()
     const out = new Float64Array(list.length + 1)
     for (let i = 0; i < list.length; i++) {
-      out[i + 1] = out[i] + (measured.get(list[i].file ?? "") ?? ESTIMATED_ITEM_HEIGHT)
+      out[i + 1] = out[i] + itemHeight(list[i]!, openFiles, style, widthBucket)
     }
     return out
+  })
+
+  const totalContentHeight = createMemo(() => {
+    if (!hasDiffs()) return undefined
+    const vh = viewportHeight()
+    const total = Math.round(offsets()[props.diffs.length] ?? 0) + 24
+    return vh > 0 ? Math.max(vh, total) : total
   })
 
   // Prune measurements for files that left the list (session switch / refresh).
   createEffect(() => {
     const list = props.diffs
-    if (measured.size === 0) return
+    if (measuredExpanded.size === 0) return
     const live = new Set(list.map((d) => d.file ?? ""))
-    for (const key of measured.keys()) {
-      if (!live.has(key)) measured.delete(key)
+    let pruned = false
+    for (const key of measuredExpanded.keys()) {
+      if (!live.has(key)) {
+        measuredExpanded.delete(key)
+        pruned = true
+      }
     }
-    setHeightsVersion((v) => v + 1)
+    if (pruned) setHeightsVersion((v) => v + 1)
   })
 
-  const [win, setWin] = createSignal({ start: 0, end: MIN_WINDOW })
+  const [win, setWin] = createSignal({ start: 0, end: INITIAL_WINDOW })
+  const [admitted, setAdmitted] = createSignal<ReadonlySet<string>>(new Set())
 
-  const recomputeWindow = (scrollTop: number, viewportHeight: number) => {
+  let viewport: HTMLDivElement | undefined
+  let latestScrollTop = 0
+  let windowFrame: number | undefined
+  let admitFrame: number | undefined
+
+  const cancelAdmitPump = () => {
+    if (admitFrame !== undefined) {
+      cancelAnimationFrame(admitFrame)
+      admitFrame = undefined
+    }
+  }
+
+  const recomputeWindow = (scrollTop: number, vh: number) => {
     const off = offsets()
     const count = props.diffs.length
     if (count === 0) {
@@ -456,22 +561,120 @@ export const SessionReview = (props: SessionReviewProps) => {
     }
     const start = Math.max(0, lo - WINDOW_OVERSCAN)
     let end = lo
-    const bottom = scrollTop + Math.max(viewportHeight, 600)
+    const effectiveHeight = vh > 0 ? vh : 600
+    const bottom = scrollTop + effectiveHeight
     while (end < count && off[end + 1]! <= bottom) end++
-    end = Math.min(count, Math.max(end + WINDOW_OVERSCAN, start + MIN_WINDOW))
+    const minEnd = vh > 0 ? end + WINDOW_OVERSCAN : Math.max(end + WINDOW_OVERSCAN, start + INITIAL_WINDOW)
+    end = Math.min(count, Math.max(start + 1, minEnd))
     setWin((w) => (w.start === start && w.end === end ? w : { start, end }))
   }
 
-  let viewport: HTMLDivElement | undefined
-  let viewportHeight = 0
-  let windowFrame: number | undefined
-  const queueWindowUpdate = () => {
+  const computeAdmissionPlan = (scrollTop: number, vh: number) => {
+    const list = props.diffs
+    const openFiles = openSet()
+    const current = admitted()
+    const off = offsets()
+    const effectiveHeight = vh > 0 ? vh : 900
+    const viewTop = scrollTop
+    const viewBottom = scrollTop + effectiveHeight
+    const admitTop = viewTop - BODY_OVERSCAN
+    const admitBottom = viewBottom + BODY_OVERSCAN
+    const retainTop = viewTop - BODY_RETAIN_MARGIN
+    const retainBottom = viewBottom + BODY_RETAIN_MARGIN
+
+    const protectedFiles = new Set<string>()
+    if (props.focusedComment?.file) protectedFiles.add(props.focusedComment.file)
+    if (props.focusedFile) protectedFiles.add(props.focusedFile)
+    if (store.selection?.file) protectedFiles.add(store.selection.file)
+    if (store.commenting?.file) protectedFiles.add(store.commenting.file)
+    if (store.opened?.file) protectedFiles.add(store.opened.file)
+
+    const nextRetained = new Set<string>()
+    const priorityCandidates: string[] = []
+    const visibleCandidates: string[] = []
+    const overscanCandidates: string[] = []
+
+    for (let i = 0; i < list.length; i++) {
+      const file = list[i]!.file ?? ""
+      if (!file || !openFiles.has(file)) continue
+      const top = off[i]!
+      const bottom = off[i + 1]!
+      const isProtected = protectedFiles.has(file)
+      const inRetain = bottom >= retainTop && top <= retainBottom
+      if (current.has(file)) {
+        if (isProtected || inRetain) nextRetained.add(file)
+        continue
+      }
+      if (isProtected) {
+        priorityCandidates.push(file)
+      } else if (bottom >= viewTop && top <= viewBottom) {
+        visibleCandidates.push(file)
+      } else if (bottom >= admitTop && top <= admitBottom) {
+        overscanCandidates.push(file)
+      }
+    }
+
+    return {
+      nextRetained,
+      pending: [...priorityCandidates, ...visibleCandidates, ...overscanCandidates],
+    }
+  }
+
+  const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>) => {
+    if (a.size !== b.size) return false
+    for (const item of a) if (!b.has(item)) return false
+    return true
+  }
+
+  const pumpAdmission = () => {
+    admitFrame = undefined
+    if (props.deferDiffBody) return
+    const st = viewport ? viewport.scrollTop : latestScrollTop
+    const vh = viewport ? viewport.clientHeight : viewportHeight()
+    const { nextRetained, pending } = computeAdmissionPlan(st, vh)
+    const next = new Set(nextRetained)
+    if (pending.length > 0) {
+      // Admit at most 1 new heavy viewer per frame so large batches (Expand All)
+      // never lock the main thread and measured heights can push offscreen items
+      // out of the viewport before more viewers are created.
+      next.add(pending[0]!)
+    }
+    if (!sameSet(admitted(), next)) setAdmitted(next)
+    if (pending.length > 1) {
+      admitFrame = requestAnimationFrame(pumpAdmission)
+    }
+  }
+
+  const syncAdmission = (scrollTop: number, vh: number) => {
+    cancelAdmitPump()
+    if (props.deferDiffBody) return
+    const { nextRetained, pending } = computeAdmissionPlan(scrollTop, vh)
+    // Fast path: single new file (card click or individual accordion toggle)
+    // admits immediately with zero extra frame latency.
+    if (pending.length <= 1) {
+      const next = new Set(nextRetained)
+      if (pending.length === 1) next.add(pending[0]!)
+      if (!sameSet(admitted(), next)) setAdmitted(next)
+      return
+    }
+    // Batch path (e.g. Expand All): commit evictions immediately and pump new
+    // heavy bodies progressively across frames.
+    if (!sameSet(admitted(), nextRetained)) setAdmitted(nextRetained)
+    admitFrame = requestAnimationFrame(pumpAdmission)
+  }
+
+  const queueWindowUpdate = (scrollTop?: number) => {
+    if (scrollTop !== undefined) latestScrollTop = scrollTop
     if (windowFrame !== undefined) return
     windowFrame = requestAnimationFrame(() => {
       windowFrame = undefined
       if (!viewport) return
-      viewportHeight = viewport.clientHeight
-      recomputeWindow(viewport.scrollTop, viewportHeight)
+      const vh = viewport.clientHeight
+      const st = viewport.scrollTop
+      latestScrollTop = st
+      if (vh > 0 && vh !== viewportHeight()) setViewportHeight(vh)
+      recomputeWindow(st, vh)
+      syncAdmission(st, vh)
     })
   }
 
@@ -483,8 +686,9 @@ export const SessionReview = (props: SessionReviewProps) => {
     if (index < 0) return false
     const current = win()
     if (index >= current.start && index < current.end) return true
-    const start = Math.max(0, Math.min(index - WINDOW_OVERSCAN, Math.max(0, props.diffs.length - MIN_WINDOW)))
-    const end = Math.min(props.diffs.length, start + MIN_WINDOW)
+    const span = Math.max(INITIAL_WINDOW, WINDOW_OVERSCAN * 2 + 2)
+    const start = Math.max(0, Math.min(index - WINDOW_OVERSCAN, Math.max(0, props.diffs.length - span)))
+    const end = Math.min(props.diffs.length, start + span)
     setWin({ start, end })
     return true
   }
@@ -501,26 +705,77 @@ export const SessionReview = (props: SessionReviewProps) => {
     if (focus?.file) untrack(() => ensureInWindow(focus.file))
   })
 
+  // Re-evaluate window and body admission whenever expansion, diffs, measured
+  // heights, focus, or panel deferral change. Only move the window for an
+  // explicit focus target when the viewport is still at the top; scrolling away
+  // keeps the user's current window intact.
+  createEffect(() => {
+    openSet()
+    offsets()
+    props.focusedFile
+    props.focusedComment
+    const deferred = props.deferDiffBody
+    untrack(() => {
+      if (deferred) {
+        cancelAdmitPump()
+        return
+      }
+      const st = viewport ? viewport.scrollTop : latestScrollTop
+      const vh = viewport ? viewport.clientHeight : viewportHeight()
+      const targetFile = props.focusedComment?.file ?? props.focusedFile
+      if (st <= 1 && targetFile && ensureInWindow(targetFile)) {
+        syncAdmission(st, vh)
+        return
+      }
+      recomputeWindow(st, vh)
+      syncAdmission(st, vh)
+    })
+  })
+
   let resizeObserver: ResizeObserver | undefined
   onMount(() => {
     if (!viewport) return
-    viewportHeight = viewport.clientHeight
-    recomputeWindow(viewport.scrollTop, viewportHeight)
-    resizeObserver = new ResizeObserver(() => queueWindowUpdate())
+    const vh = viewport.clientHeight
+    const vw = viewport.clientWidth
+    if (vh > 0) setViewportHeight(vh)
+    if (vw > 0) setViewportWidthBucket(Math.round(vw / 24))
+    latestScrollTop = viewport.scrollTop
+    const targetFile = props.focusedComment?.file ?? props.focusedFile
+    if (!targetFile || !ensureInWindow(targetFile)) {
+      recomputeWindow(viewport.scrollTop, vh)
+    }
+    syncAdmission(viewport.scrollTop, vh)
+    resizeObserver = new ResizeObserver((entries) => {
+      const entry = entries[0]
+      if (entry) {
+        const box = entry.borderBoxSize?.[0]
+        const nextH = box?.blockSize ?? entry.contentRect.height
+        const nextW = box?.inlineSize ?? entry.contentRect.width
+        if (nextH > 0 && Math.abs(nextH - viewportHeight()) >= 1) setViewportHeight(Math.round(nextH))
+        if (nextW > 0) {
+          const bucket = Math.round(nextW / 24)
+          if (bucket !== viewportWidthBucket()) setViewportWidthBucket(bucket)
+        }
+      }
+      queueWindowUpdate()
+    })
     resizeObserver.observe(viewport)
   })
   onCleanup(() => {
     resizeObserver?.disconnect()
     if (windowFrame !== undefined) cancelAnimationFrame(windowFrame)
+    if (heightsFlushFrame !== undefined) cancelAnimationFrame(heightsFlushFrame)
+    cancelAdmitPump()
   })
 
-  // Measure mounted items so offsets beyond the first screen reflect real
-  // (expanded) heights. The -1 compensates the collapsed border overlap.
+  // Measure mounted items that have admitted real diff bodies so offsets beyond
+  // the first screen reflect actual heights. Placeholders never overwrite real
+  // measurements. The -1 compensates the collapsed border overlap.
   const itemObserver = new ResizeObserver((entries) => {
     for (const entry of entries) {
       const el = entry.target as HTMLElement
       const height = (entry.borderBoxSize?.[0]?.blockSize ?? el.offsetHeight) - 1
-      noteHeight(el.dataset.file ?? "", height)
+      noteExpandedHeight(el.dataset.file ?? "", height)
     }
   })
   onCleanup(() => itemObserver.disconnect())
@@ -629,13 +884,17 @@ export const SessionReview = (props: SessionReviewProps) => {
 
       <ScrollView
         data-slot="session-review-scroll"
+        scrollContentHeight={totalContentHeight()}
+        scrollViewportHeight={viewportHeight() > 0 ? viewportHeight() : undefined}
+        onScrollGeometry={(geometry) => {
+          queueWindowUpdate(geometry.scrollTop)
+        }}
         viewportRef={(el) => {
           scroll = el
           viewport = el
           props.scrollRef?.(el)
         }}
         onScroll={(e) => {
-          queueWindowUpdate()
           ;(props.onScroll as unknown as ((e: unknown) => void) | undefined)?.(e)
         }}
         classList={{
@@ -761,28 +1020,38 @@ export const SessionReview = (props: SessionReviewProps) => {
                             }}
                           >
                             <Show when={expanded()}>
-                              <ReviewDiffBody
-                                diff={diff}
-                                file={file}
-                                diffStyle={diffStyle()}
-                                comments={comments()}
-                                selection={store.selection}
-                                commenting={store.commenting}
-                                opened={store.opened}
-                                setSelection={(value) => setStore("selection", value)}
-                                setCommenting={(value) => setStore("commenting", value)}
-                                setOpened={(value) => setStore("opened", value)}
-                                force={force()}
-                                onForce={() => setStore("force", file, true)}
-                                onDiffRendered={() => {
-                                  props.onDiffRendered?.()
-                                }}
-                                onLineComment={props.onLineComment}
-                                onLineCommentUpdate={props.onLineCommentUpdate}
-                                onLineCommentDelete={props.onLineCommentDelete}
-                                lineCommentActions={props.lineCommentActions}
-                                readFile={props.readFile}
-                              />
+                              <Show
+                                when={!props.deferDiffBody && admitted().has(file)}
+                                fallback={
+                                  <div
+                                    data-slot="session-review-body-placeholder"
+                                    style={{ height: `${estimateBodyHeight(diff, diffStyle(), force())}px` }}
+                                  />
+                                }
+                              >
+                                <ReviewDiffBody
+                                  diff={diff}
+                                  file={file}
+                                  diffStyle={diffStyle()}
+                                  comments={comments()}
+                                  selection={store.selection}
+                                  commenting={store.commenting}
+                                  opened={store.opened}
+                                  setSelection={(value) => setStore("selection", value)}
+                                  setCommenting={(value) => setStore("commenting", value)}
+                                  setOpened={(value) => setStore("opened", value)}
+                                  force={force()}
+                                  onForce={() => setStore("force", file, true)}
+                                  onDiffRendered={() => {
+                                    props.onDiffRendered?.()
+                                  }}
+                                  onLineComment={props.onLineComment}
+                                  onLineCommentUpdate={props.onLineCommentUpdate}
+                                  onLineCommentDelete={props.onLineCommentDelete}
+                                  lineCommentActions={props.lineCommentActions}
+                                  readFile={props.readFile}
+                                />
+                              </Show>
                             </Show>
                           </div>
                         </Accordion.Content>

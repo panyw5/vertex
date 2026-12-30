@@ -56,7 +56,7 @@ import {
   readShadowLineSelection,
 } from "../pierre/file-selection"
 import { createLineNumberSelectionBridge, restoreShadowTextSelection } from "../pierre/selection-bridge"
-import { acquireVirtualizer, virtualMetrics } from "../pierre/virtualizer"
+import { acquireVirtualizer, reviewVirtualMetrics, virtualMetrics } from "../pierre/virtualizer"
 import { getWorkerPool } from "../pierre/worker"
 import { Button } from "./button"
 import { Dialog } from "./dialog"
@@ -616,16 +616,35 @@ function createLineCallbacks(opts: {
   }
 }
 
+function sameAnnotations<A>(prev: readonly A[] | undefined, next: readonly A[]) {
+  if (!prev) return false
+  if (prev === next) return true
+  if (prev.length !== next.length) return false
+  if (prev.length === 0) return true
+  for (let i = 0; i < prev.length; i++) {
+    if (prev[i] !== next[i]) return false
+  }
+  return true
+}
+
 function useAnnotationRerender<A>(opts: {
   viewer: Viewer
   current: () => AnnotationTarget<A> | undefined
   annotations: () => A[]
+  applied: () => { instance: AnnotationTarget<A> | undefined; annotations: readonly A[] | undefined }
+  markApplied: (instance: AnnotationTarget<A>, annotations: readonly A[]) => void
 }) {
   createEffect(() => {
     opts.viewer.rendered()
     const active = opts.current()
     if (!active) return
-    active.setLineAnnotations(opts.annotations())
+    const next = opts.annotations()
+    const prev = opts.applied()
+    // Initial render already receives the current annotations; skip a redundant
+    // forced rerender (which re-injects Shadow DOM CSS and triggers layout).
+    if (prev.instance === active && sameAnnotations(prev.annotations, next)) return
+    opts.markApplied(active, next)
+    active.setLineAnnotations(next)
     active.rerender()
     requestAnimationFrame(() => opts.viewer.find.refresh({ reset: true }))
   })
@@ -734,7 +753,7 @@ function createLocalVirtualStrategy(host: () => HTMLDivElement | undefined, enab
   }
 }
 
-function createSharedVirtualStrategy(host: () => HTMLDivElement | undefined): VirtualStrategy {
+function createSharedVirtualStrategy(host: () => HTMLDivElement | undefined) {
   let shared: NonNullable<ReturnType<typeof acquireVirtualizer>> | undefined
 
   const release = () => {
@@ -754,6 +773,7 @@ function createSharedVirtualStrategy(host: () => HTMLDivElement | undefined): Vi
       shared = result
       return result.virtualizer
     },
+    isReview: () => shared?.review === true,
     cleanup: release,
   }
 }
@@ -1264,6 +1284,11 @@ function SourceViewer<T>(props: SourceProps<T>) {
 
   // -- render instance --
 
+  let appliedAnnotations: {
+    instance: AnnotationTarget<LineAnnotation<T>> | undefined
+    annotations: readonly LineAnnotation<T>[] | undefined
+  } = { instance: undefined, annotations: undefined }
+
   createEffect(() => {
     const opts = options()
     const workerPool = getWorkerPool("unified")
@@ -1284,9 +1309,11 @@ function SourceViewer<T>(props: SourceProps<T>) {
       },
       draw: (value) => {
         const contents = text()
+        const initial = untrack(() => (local.annotations as LineAnnotation<T>[] | undefined) ?? [])
+        appliedAnnotations = { instance: value, annotations: initial }
         value.render({
           file: sourceFile(local.file, contents),
-          lineAnnotations: [],
+          lineAnnotations: initial,
           containerWrapper: viewer.container,
         })
       },
@@ -1298,6 +1325,10 @@ function SourceViewer<T>(props: SourceProps<T>) {
     viewer,
     current: () => instance,
     annotations: () => (local.annotations as LineAnnotation<T>[] | undefined) ?? [],
+    applied: () => appliedAnnotations,
+    markApplied: (inst, next) => {
+      appliedAnnotations = { instance: inst, annotations: next }
+    },
   })
 
   // -- cleanup --
@@ -1882,13 +1913,20 @@ function DiffViewer<T>(props: DiffFileProps<T>) {
 
   // -- render instance --
 
+  let appliedAnnotations: {
+    instance: AnnotationTarget<DiffLineAnnotation<T>> | undefined
+    annotations: readonly DiffLineAnnotation<T>[] | undefined
+  } = { instance: undefined, annotations: undefined }
+
   createEffect(() => {
     const opts = options()
     const workerPool = large() ? getWorkerPool("unified") : getWorkerPool(props.diffStyle)
     const virtualizer = virtuals.get()
     const beforeContents = typeof local.before?.contents === "string" ? local.before.contents : ""
     const afterContents = typeof local.after?.contents === "string" ? local.after.contents : ""
-    const done = preserve(viewer)
+    // Only preserve scroll position when replacing an already-mounted viewer;
+    // initial creation has no prior geometry to hold and avoids forced layout.
+    const done = instance ? preserve(viewer) : () => {}
 
     onCleanup(done)
 
@@ -1902,16 +1940,23 @@ function DiffViewer<T>(props: DiffFileProps<T>) {
       current: instance,
       create: () =>
         virtualizer
-          ? new VirtualizedFileDiff<T>(opts, virtualizer, virtualMetrics, workerPool)
+          ? new VirtualizedFileDiff<T>(
+              opts,
+              virtualizer,
+              virtuals.isReview() ? reviewVirtualMetrics : virtualMetrics,
+              workerPool,
+            )
           : new FileDiff<T>(opts, workerPool),
       assign: (value) => {
         instance = value
       },
       draw: (value) => {
+        const initial = untrack(() => (local.annotations as DiffLineAnnotation<T>[] | undefined) ?? [])
+        appliedAnnotations = { instance: value, annotations: initial }
         value.render({
           oldFile: { ...local.before, contents: beforeContents, cacheKey: cacheKey(beforeContents) },
           newFile: { ...local.after, contents: afterContents, cacheKey: cacheKey(afterContents) },
-          lineAnnotations: [],
+          lineAnnotations: initial,
           containerWrapper: viewer.container,
         })
       },
@@ -1923,6 +1968,10 @@ function DiffViewer<T>(props: DiffFileProps<T>) {
     viewer,
     current: () => instance,
     annotations: () => (local.annotations as DiffLineAnnotation<T>[] | undefined) ?? [],
+    applied: () => appliedAnnotations,
+    markApplied: (inst, next) => {
+      appliedAnnotations = { instance: inst, annotations: next }
+    },
   })
 
   // -- cleanup --

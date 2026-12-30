@@ -4,6 +4,7 @@ type Target = {
   key: Document | HTMLElement
   root: Document | HTMLElement
   content: HTMLElement | undefined
+  review: boolean
 }
 
 type Entry = {
@@ -18,6 +19,16 @@ export const virtualMetrics: Partial<VirtualFileMetrics> = {
   hunkSeparatorHeight: 24,
   fileGap: 0,
 }
+
+export const reviewVirtualMetrics: Partial<VirtualFileMetrics> = {
+  ...virtualMetrics,
+  hunkLineCount: 25,
+}
+
+const REVIEW_VIRTUALIZER_CONFIG = {
+  overscrollSize: 300,
+  intersectionObserverMargin: 800,
+} as const
 
 function scrollable(value: string) {
   return value === "auto" || value === "scroll" || value === "overlay"
@@ -43,6 +54,7 @@ function target(container: HTMLElement): Target | undefined {
       key: review,
       root,
       content: content instanceof HTMLElement ? content : undefined,
+      review: true,
     }
   }
 
@@ -53,6 +65,7 @@ function target(container: HTMLElement): Target | undefined {
       key: root,
       root,
       content: content instanceof HTMLElement ? content : undefined,
+      review: false,
     }
   }
 
@@ -60,6 +73,7 @@ function target(container: HTMLElement): Target | undefined {
     key: document,
     root: document,
     content: undefined,
+    review: false,
   }
 }
 
@@ -69,7 +83,7 @@ export function acquireVirtualizer(container: HTMLElement) {
 
   let entry = cache.get(resolved.key)
   if (!entry) {
-    const virtualizer = new Virtualizer()
+    const virtualizer = resolved.review ? new Virtualizer(REVIEW_VIRTUALIZER_CONFIG) : new Virtualizer()
     virtualizer.setup(resolved.root, resolved.content)
     entry = {
       virtualizer,
@@ -83,6 +97,7 @@ export function acquireVirtualizer(container: HTMLElement) {
 
   return {
     virtualizer: entry.virtualizer,
+    review: resolved.review,
     release() {
       if (done) return
       done = true
