@@ -88,7 +88,7 @@ await withCdp(async (cdp, target) => {
     taskID = task.id
     log(`created owned task=${taskID} directory=${directory}`)
     await cdp.evaluate(`window.dispatchEvent(new CustomEvent("opencode:deep-link", {
-      detail: { urls: [${JSON.stringify(`opencode://open-project?directory=${encodeURIComponent(directory)}`)}] }
+      detail: { urls: [${JSON.stringify(`vertex-dev://open-project?directory=${encodeURIComponent(directory)}`)}] }
     }))`)
     await navigate(directory, sessionID!)
     await wait("test project", () => cdp.evaluate(`!!document.querySelector(${JSON.stringify(rail)})`))

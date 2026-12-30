@@ -14,8 +14,9 @@ import {
 describe("native desktop paths", () => {
   test("resolves the config root using core-compatible override precedence", () => {
     const home = "/home/ada"
-    expect(configRoot({ home, env: {} })).toBe("/home/ada/.config/opencode")
-    expect(configRoot({ home, env: { XDG_CONFIG_HOME: "/data/config" } })).toBe("/data/config/opencode")
+    expect(configRoot({ home, env: {} })).toBe("/home/ada/.config/vertex")
+    expect(configRoot({ home, env: { XDG_CONFIG_HOME: "/data/config" } })).toBe("/data/config/vertex")
+    expect(configRoot({ home, env: { VERTEX_APP_DIR: "vertex-dev" } })).toBe("/home/ada/.config/vertex-dev")
     expect(
       configRoot({
         home,
@@ -31,9 +32,9 @@ describe("native desktop paths", () => {
         home: "/home/ada",
         env: { LOCALAPPDATA: "D:/OpenCodeLocal" },
       }),
-    ).toBe("D:/OpenCodeLocal/opencode/bin")
+    ).toBe("D:/OpenCodeLocal/vertex/bin")
     expect(cliInstallDirectory({ platform: "win32", home: "/home/ada", env: {} })).toBe(
-      "/home/ada/AppData/Local/opencode/bin",
+      "/home/ada/AppData/Local/vertex/bin",
     )
   })
 

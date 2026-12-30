@@ -1,8 +1,9 @@
 import { app } from "electron"
+import { IDENTITIES, parseChannel, type Channel } from "./identity"
 
-type Channel = "dev" | "beta" | "prod"
-const raw = import.meta.env.OPENCODE_CHANNEL
-export const CHANNEL: Channel = raw === "dev" || raw === "beta" || raw === "prod" ? raw : "dev"
+export const CHANNEL: Channel = parseChannel(import.meta.env.OPENCODE_CHANNEL)
+// Unpackaged runs are always the Dev identity, whatever channel the build targets.
+export const IDENTITY = IDENTITIES[app.isPackaged ? CHANNEL : "dev"]
 
 export const SETTINGS_STORE = "opencode.settings"
 export const DEFAULT_SERVER_URL_KEY = "defaultServerUrl"

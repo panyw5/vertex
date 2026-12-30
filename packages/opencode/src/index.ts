@@ -153,7 +153,8 @@ let cli = yargs(args)
 
     const { Global } = await import("@opencode-ai/core/global")
     const { Filesystem } = await import("@/util/filesystem")
-    const marker = path.join(Global.Path.data, "opencode.db")
+    const { DATABASE_FILE } = await import("@opencode-ai/core/app-dir")
+    const marker = path.join(Global.Path.data, DATABASE_FILE)
     if (!(await Filesystem.exists(marker))) {
       const [{ JsonMigration }, { Database }, { drizzle }] = await Promise.all([
         import("./storage/json-migration"),

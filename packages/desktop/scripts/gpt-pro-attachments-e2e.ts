@@ -170,7 +170,7 @@ async function inspectLiveTarget(job: GptProJob) {
 async function showSessionInRenderer(sessionID: string) {
   const encodedDirectory = Buffer.from(directory, "utf8").toString("base64url")
   const sessionPath = `/${encodedDirectory}/session/${sessionID}`
-  const deepLink = `opencode://open-project?directory=${encodeURIComponent(directory)}`
+  const deepLink = `vertex-dev://open-project?directory=${encodeURIComponent(directory)}`
   await client.evaluate(
     `window.dispatchEvent(new CustomEvent('opencode:deep-link',{detail:{urls:[${JSON.stringify(deepLink)}]}}))`,
   )

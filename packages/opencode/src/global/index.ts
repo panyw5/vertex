@@ -3,8 +3,9 @@ import { xdgData, xdgCache, xdgConfig, xdgState } from "xdg-basedir"
 import path from "path"
 import os from "os"
 import { Filesystem } from "../util/filesystem"
+import { appDir } from "@opencode-ai/core/app-dir"
 
-const app = "opencode"
+const app = appDir()
 
 // xdg-basedir is the CLI data-home authority on every platform. Desktop passes
 // the same XDG_DATA_HOME to its sidecar, including explicit user overrides.

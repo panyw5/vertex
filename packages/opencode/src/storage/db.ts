@@ -11,6 +11,7 @@ import path from "path"
 import { readFileSync, readdirSync, existsSync } from "fs"
 import { Flag } from "@opencode-ai/core/flag/flag"
 import { InstallationChannel } from "@opencode-ai/core/installation/version"
+import { DATABASE_FILE, appDir, channelDatabaseFile } from "@opencode-ai/core/app-dir"
 import { EffectBridge } from "@/effect/bridge"
 import { init } from "#db"
 import { Effect, Schema } from "effect"
@@ -32,9 +33,8 @@ const readRuntimeFlags = () =>
 
 export function getChannelPath(flags: Pick<DatabaseFlags, "disableChannelDb"> = readRuntimeFlags()) {
   if (["latest", "beta", "prod"].includes(InstallationChannel) || flags.disableChannelDb)
-    return path.join(Global.Path.data, "opencode.db")
-  const safe = InstallationChannel.replace(/[^a-zA-Z0-9._-]/g, "-")
-  return path.join(Global.Path.data, `opencode-${safe}.db`)
+    return path.join(Global.Path.data, DATABASE_FILE)
+  return path.join(Global.Path.data, channelDatabaseFile(InstallationChannel))
 }
 
 export const getPath = (flags?: Pick<DatabaseFlags, "disableChannelDb">) => {
@@ -44,7 +44,7 @@ export const getPath = (flags?: Pick<DatabaseFlags, "disableChannelDb">) => {
   }
   const result = getChannelPath(flags)
   log.info(
-    `database path resolved path=${result} dataPath=${Global.Path.data} xdgDataHome=${process.env.XDG_DATA_HOME} home=${require("os").homedir()}`,
+    `database path resolved path=${result} appDir=${appDir()} dataPath=${Global.Path.data} xdgDataHome=${process.env.XDG_DATA_HOME} home=${require("os").homedir()}`,
   )
   return result
 }

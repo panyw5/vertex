@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs"
+import { appDir } from "@opencode-ai/core/app-dir"
 import { join } from "node:path"
 import { app } from "electron"
 import { resolveDesktopStartupPaths } from "../server-env"
@@ -40,5 +41,5 @@ export function readRemoteAuthContent(log?: Log, file = localAuthFile()): string
 }
 
 function localAuthFile() {
-  return join(resolveDesktopStartupPaths({ userDataPath: app.getPath("userData") }).sidecarDataHome, "opencode", "auth.json")
+  return join(resolveDesktopStartupPaths({ userDataPath: app.getPath("userData") }).sidecarDataHome, appDir(), "auth.json")
 }

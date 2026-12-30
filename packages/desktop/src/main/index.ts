@@ -18,7 +18,8 @@ import { confirmQuitIfActive, resolveQuitLocale } from "./quit-confirm"
 import { registerQuitConfirmIpc, showRendererQuitConfirm } from "./quit-confirm-ipc"
 import { BridgeClient } from "./browser-bridge-client"
 import { checkAppExists, resolveAppPath, wslPath } from "./apps"
-import { CHANNEL, UPDATER_ENABLED } from "./constants"
+import { CHANNEL, IDENTITY, UPDATER_ENABLED } from "./constants"
+import { DATABASE_FILE, appDir } from "@opencode-ai/core/app-dir"
 import { configureExtraAgentStartupPaths, reloadExtraAgents } from "./extra-agents"
 import { forwardInitializationFailure } from "./initialization"
 import { registerIpcHandlers, sendDeepLinks, sendMenuCommand, sendSqliteMigrationProgress } from "./ipc"
@@ -56,7 +57,6 @@ import {
   setBackgroundColor,
   setDockIcon,
 } from "./windows"
-import { migrate } from "./migrate"
 import { getStore } from "./store"
 import { checkUpdate, checkForUpdates, installUpdate, setupAutoUpdater, getUpdaterController } from "./updater"
 import { DEFAULT_UPDATER_SETTINGS } from "./updater-controller"
@@ -66,16 +66,6 @@ import { createRemoteAccessController } from "./remote/controller"
 import { registerRemoteIpc } from "./remote/ipc"
 import { relaunchApp } from "./relaunch"
 
-const APP_NAMES: Record<string, string> = {
-  dev: "OpenCode Dev",
-  beta: "OpenCode Beta",
-  prod: "OpenCode",
-}
-const APP_IDS: Record<string, string> = {
-  dev: "ai.opencode.desktop.dev",
-  beta: "ai.opencode.desktop.beta",
-  prod: "ai.opencode.desktop",
-}
 const TEST_ONBOARDING = process.env.OPENCODE_TEST_ONBOARDING === "1"
 const jsCallStackFeature = "DocumentPolicyIncludeJSCallStacksInCrashReports"
 const DATABASE_UPGRADE_PROMPT_KEY = "databaseUpgradePrompt.20260710"
@@ -185,7 +175,12 @@ const main = Effect.gen(function* () {
 
   process.env.OPENCODE_DISABLE_EMBEDDED_WEB_UI = "true"
 
-  const appId = app.isPackaged ? APP_IDS[CHANNEL] : "ai.opencode.desktop.dev"
+  const appId = IDENTITY.appId
+  // The sidecar, bundled CLI, and every desktop path helper read this, so it
+  // must be set before any of them run. It overrides a value inherited from a
+  // terminal opened by another Vertex channel.
+  process.env.VERTEX_APP_DIR = IDENTITY.dataDir
+  console.error(`vertex identity appId=${appId} name=${IDENTITY.name} dataDir=${IDENTITY.dataDir} channel=${CHANNEL}`)
   const onboardingTestRoot = ((): string | undefined => {
     if (!TEST_ONBOARDING) return undefined
 
@@ -205,7 +200,7 @@ const main = Effect.gen(function* () {
     process.env.XDG_STATE_HOME = join(root, "state")
     return root
   })()
-  app.setName(app.isPackaged ? APP_NAMES[CHANNEL] : "OpenCode Dev")
+  app.setName(IDENTITY.name)
   app.setAppUserModelId(appId)
   app.setPath(
     "userData",
@@ -244,7 +239,7 @@ const main = Effect.gen(function* () {
   const features = app.commandLine.getSwitchValue("enable-features")
   app.commandLine.appendSwitch("enable-features", features ? `${jsCallStackFeature},${features}` : jsCallStackFeature)
   if (!app.isPackaged) {
-    const cdpPort = process.env.OPENCODE_CDP_PORT?.trim() || "9222"
+    const cdpPort = process.env.OPENCODE_CDP_PORT?.trim() || "9223"
     app.commandLine.appendSwitch("remote-debugging-port", cdpPort)
     app.commandLine.appendSwitch("remote-allow-origins", "*")
     // Dev helper for environments where the Chromium sandbox/GPU cannot initialize
@@ -266,7 +261,7 @@ const main = Effect.gen(function* () {
   preferAppEnv(startupPaths, cliPath)
 
   app.on("second-instance", (_event: Event, argv: string[]) => {
-    const urls = argv.filter((arg: string) => arg.startsWith("opencode://"))
+    const urls = argv.filter((arg: string) => arg.startsWith(`${IDENTITY.protocol}://`))
     if (urls.length) {
       logger.log("deep link received via second-instance", { urls })
       emitDeepLinks(urls)
@@ -498,8 +493,9 @@ const main = Effect.gen(function* () {
     })
   })
 
-  if (!TEST_ONBOARDING) migrate()
-  app.setAsDefaultProtocolClient("opencode")
+  // Unpackaged runs use the generic Electron binary; registering it would steal
+  // the link scheme from an installed Vertex.
+  if (app.isPackaged) app.setAsDefaultProtocolClient(IDENTITY.protocol)
   registerRendererProtocol()
   setDockIcon()
   const updater = setupAutoUpdater(killBackends)
@@ -524,7 +520,7 @@ const main = Effect.gen(function* () {
     if (process.env.OPENCODE_DB === ":memory:") return false
 
     const base = startupPaths.sidecarDataHome
-    if (!existsSync(join(base, "opencode", "opencode.db"))) return true
+    if (!existsSync(join(base, appDir(), DATABASE_FILE))) return true
     return getStore().get(DATABASE_UPGRADE_PROMPT_KEY) !== true
   })()
   let overlay: BrowserWindow | null = null

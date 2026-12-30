@@ -1,4 +1,5 @@
 import { readdir, rm, stat } from "node:fs/promises"
+import { appDir } from "@opencode-ai/core/app-dir"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { app, session } from "electron"
@@ -31,14 +32,14 @@ const CHROMIUM_CACHE_DIRS = [
   "Service Worker/CacheStorage",
 ]
 
-/** Mirrors Global.Path.cache for the sidecar: $XDG_CACHE_HOME/opencode, else ~/.cache/opencode. */
+/** Mirrors Global.Path.cache for the sidecar: $XDG_CACHE_HOME/<appDir>, else ~/.cache/<appDir>. */
 function opencodeCacheDir() {
   const base = process.env.XDG_CACHE_HOME ?? join(homedir(), ".cache")
-  return join(base, "opencode")
+  return join(base, appDir())
 }
 
 function opencodeLogDir() {
-  return join(sidecarDataHome({ userDataPath: app.getPath("userData") }), "opencode", "log")
+  return join(sidecarDataHome({ userDataPath: app.getPath("userData") }), appDir(), "log")
 }
 
 async function measurePath(path: string): Promise<number> {

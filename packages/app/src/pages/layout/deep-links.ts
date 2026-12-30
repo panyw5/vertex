@@ -1,7 +1,8 @@
 export const deepLinkEvent = "opencode:deep-link"
 
 const parseUrl = (input: string) => {
-  if (!input.startsWith("opencode://")) return
+  // Desktop registers "vertex" for stable and Beta builds, "vertex-dev" for Dev.
+  if (!input.startsWith("vertex://") && !input.startsWith("vertex-dev://")) return
   if (typeof URL.canParse === "function" && !URL.canParse(input)) return
   try {
     return new URL(input)

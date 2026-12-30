@@ -22,7 +22,7 @@ There are several opencode instances:
 
 ## Using the development electron app
 
-- Run **frontend** tests using CDP 9222: you can control **electron** app, spawn one if not running
+- Run **frontend** tests using CDP 9223 (Vertex Dev; OpenCode Dev keeps 9222): you can control **electron** app, spawn one if not running
   **VERIFY** if there is electron app running **before** launching
 - DO NOT shut down the installed opencode app (`/applications/opencode.app`).
 - [CRITICAL] Run CDP verification after your edit!!!

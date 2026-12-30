@@ -1,10 +1,15 @@
 import { stat } from "node:fs/promises"
 import { isAbsolute, join } from "node:path"
+import { DATABASE_FILE, appDir } from "@opencode-ai/core/app-dir"
 
-export async function sessionDatabaseSize(dataHome: string, override?: string): Promise<number | null> {
+export async function sessionDatabaseSize(
+  dataHome: string,
+  override?: string,
+  dir = appDir(),
+): Promise<number | null> {
   if (override === ":memory:") return 0
   // The desktop sidecar disables channel-specific databases.
-  const path = override && isAbsolute(override) ? override : join(dataHome, "opencode", override || "opencode.db")
+  const path = override && isAbsolute(override) ? override : join(dataHome, dir, override || DATABASE_FILE)
   try {
     const sizes = await Promise.all(
       [path, `${path}-wal`, `${path}-shm`].map(async (file) => {

@@ -1,5 +1,6 @@
 import { homedir } from "node:os"
 import { join, resolve } from "node:path"
+import { appDir } from "@opencode-ai/core/app-dir"
 
 export function keepDroppedPathAsDirectory(info?: { isDirectory(): boolean } | undefined) {
   return !info || info.isDirectory()
@@ -20,10 +21,14 @@ export function configRoot(input: { env?: NodeJS.ProcessEnv; home?: string } = {
     return resolve(value)
   }
 
+  const dir = appDir(env)
   if (env.OPENCODE_CONFIG_DIR) return resolveConfigPath(env.OPENCODE_CONFIG_DIR)
-  if (env.XDG_CONFIG_HOME) return resolveConfigPath(join(env.XDG_CONFIG_HOME, "opencode"))
-  return resolve(home, ".config", "opencode")
+  if (env.XDG_CONFIG_HOME) return resolveConfigPath(join(env.XDG_CONFIG_HOME, dir))
+  return resolve(home, ".config", dir)
 }
+
+/** The command name Vertex installs on PATH; never the `opencode` command of an OpenCode install. */
+export const CLI_COMMAND = "vertex"
 
 export function cliInstallDirectory(
   input: {
@@ -35,7 +40,7 @@ export function cliInstallDirectory(
   const env = input.env ?? process.env
   const home = input.home ?? homedir()
   if ((input.platform ?? process.platform) === "win32") {
-    return join(env.LOCALAPPDATA ?? join(home, "AppData", "Local"), "opencode", "bin")
+    return join(env.LOCALAPPDATA ?? join(home, "AppData", "Local"), CLI_COMMAND, "bin")
   }
   return join(home, ".local", "bin")
 }

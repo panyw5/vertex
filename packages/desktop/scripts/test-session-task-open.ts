@@ -131,7 +131,7 @@ await withCdp(async (cdp, target) => {
     )
     log(`PASS real sidecar message sent and reply verified session=${sessionID}`)
     await cdp.evaluate(`window.dispatchEvent(new CustomEvent("opencode:deep-link", {
-      detail: { urls: [${JSON.stringify(`opencode://open-project?directory=${encodeURIComponent(directory)}`)}] }
+      detail: { urls: [${JSON.stringify(`vertex-dev://open-project?directory=${encodeURIComponent(directory)}`)}] }
     }))`)
     await navigate(directory, sessionID)
     await wait("test session active", () =>

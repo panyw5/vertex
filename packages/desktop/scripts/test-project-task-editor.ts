@@ -128,7 +128,7 @@ await withCdp(async (cdp, target) => {
     assert.equal(childOnly.sessions.length, 2)
     log("sidecar primary-only counts verified: mixed=1, child-only=0, child associations preserved")
     await cdp.evaluate(
-      `window.dispatchEvent(new CustomEvent("opencode:deep-link", { detail: { urls: [${JSON.stringify(`opencode://open-project?directory=${encodeURIComponent(directory)}`)}] } }))`,
+      `window.dispatchEvent(new CustomEvent("opencode:deep-link", { detail: { urls: [${JSON.stringify(`vertex-dev://open-project?directory=${encodeURIComponent(directory)}`)}] } }))`,
     )
     await navigate(directory, sessionID)
     const rail = `[data-action="project-switch"][aria-label=${JSON.stringify(basename(directory))}]`

@@ -1,4 +1,5 @@
 import { MainLogger } from "electron-log"
+import { appDir } from "@opencode-ai/core/app-dir"
 import log from "electron-log/main.js"
 import { app, crashReporter, netLog, shell } from "electron"
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs"
@@ -153,8 +154,9 @@ function manifest() {
 
 function serverLogRoots() {
   const xdgData = sidecarDataHome
-  if (!xdgData) return [join(app.getPath("userData"), "opencode", "log")]
-  return [...new Set([join(xdgData, "opencode", "log"), join(app.getPath("userData"), "opencode", "log")])]
+  const dir = appDir()
+  if (!xdgData) return [join(app.getPath("userData"), dir, "log")]
+  return [...new Set([join(xdgData, dir, "log"), join(app.getPath("userData"), dir, "log")])]
 }
 
 type Entry = { name: string; path?: string; data?: Buffer }

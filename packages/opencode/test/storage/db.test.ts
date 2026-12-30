@@ -37,8 +37,8 @@ describe("Database.getChannelPath", () => {
     Effect.gen(function* () {
       const flags = yield* RuntimeFlags.Service
       const expected = ["latest", "beta", "prod"].includes(InstallationChannel)
-        ? path.join(Global.Path.data, "opencode.db")
-        : path.join(Global.Path.data, `opencode-${InstallationChannel.replace(/[^a-zA-Z0-9._-]/g, "-")}.db`)
+        ? path.join(Global.Path.data, "vertex.db")
+        : path.join(Global.Path.data, `vertex-${InstallationChannel.replace(/[^a-zA-Z0-9._-]/g, "-")}.db`)
 
       expect(Database.getChannelPath(flags)).toBe(expected)
     }).pipe(Effect.provide(RuntimeFlags.layer())),
@@ -48,7 +48,7 @@ describe("Database.getChannelPath", () => {
     Effect.gen(function* () {
       const flags = yield* RuntimeFlags.Service
 
-      expect(Database.getChannelPath(flags)).toBe(path.join(Global.Path.data, "opencode.db"))
+      expect(Database.getChannelPath(flags)).toBe(path.join(Global.Path.data, "vertex.db"))
     }).pipe(Effect.provide(RuntimeFlags.layer({ disableChannelDb: true }))),
   )
 

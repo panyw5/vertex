@@ -1,4 +1,5 @@
 import { DEFAULT_GPT_PRO_CONFIG, GPT_PRO_PARTITION } from "@opencode-ai/util/gpt-pro"
+import { appDir } from "@opencode-ai/core/app-dir"
 import { browserController } from "./browser"
 import { getStore } from "./store"
 import { GptProController, type GptProPageResources } from "./gpt-pro-controller"
@@ -59,14 +60,14 @@ export function getGptProController() {
       return settings.set(key, value)
     },
   }
-  const archiveRoot = path.join(app.getPath("appData"), "opencode")
+  const archiveRoot = path.join(app.getPath("appData"), appDir())
   mkdirSync(archiveRoot, { recursive: true, mode: 0o700 })
   const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as typeof import("node:sqlite")
   const archive = createGptProResultArchive(
     new DatabaseSync(path.join(archiveRoot, "gpt-pro-results.db")),
-    ["ai.opencode.desktop", "ai.opencode.desktop.dev"].map((profile) =>
-      path.join(app.getPath("appData"), profile, "gpt-pro-consultations"),
-    ),
+    // Legacy consultations are read only from this app's own profile, never
+    // from an OpenCode install on the same machine.
+    [path.join(app.getPath("userData"), "gpt-pro-consultations")],
     (message) => writeLog("gpt-pro", message),
   )
   chmodSync(path.join(archiveRoot, "gpt-pro-results.db"), 0o600)

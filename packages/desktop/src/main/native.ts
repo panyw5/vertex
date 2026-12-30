@@ -57,6 +57,7 @@ import type {
   OpenclawTest,
 } from "../preload/types"
 import {
+  CLI_COMMAND,
   cliInstallDirectory,
   configRoot,
   keepDroppedPathAsDirectory,
@@ -104,7 +105,7 @@ export function getConfigRoot() {
 export async function installCli() {
   const source = await bundledCliPath()
   const targetDir = cliInstallDirectory()
-  const target = join(targetDir, process.platform === "win32" ? "opencode.exe" : "opencode")
+  const target = join(targetDir, process.platform === "win32" ? `${CLI_COMMAND}.exe` : CLI_COMMAND)
   await mkdir(targetDir, { recursive: true })
   await deployCli({ source, target })
   if (process.platform !== "win32") await chmod(target, 0o755)

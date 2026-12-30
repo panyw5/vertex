@@ -8,6 +8,7 @@ import type { Configuration } from "electron-builder"
 import { auditPackage } from "./scripts/package-content"
 import { packagePruningPatterns } from "./scripts/package-pruning"
 import { findSharedRendererAssets } from "./scripts/shared-renderer-assets"
+import { IDENTITIES, RELEASE_REPOSITORY, parseChannel, type Identity } from "./src/main/identity"
 
 const execFileAsync = promisify(execFile)
 const packageDir = path.dirname(fileURLToPath(import.meta.url))
@@ -32,17 +33,8 @@ async function signWindows(configuration: { path: string }) {
   )
 }
 
-const channel = (() => {
-  const raw = process.env.OPENCODE_CHANNEL
-  if (raw === "dev" || raw === "beta" || raw === "prod") return raw
-  return "dev"
-})()
+const channel = parseChannel(process.env.OPENCODE_CHANNEL)
 
-const APP_IDS = {
-  dev: "ai.opencode.desktop.dev",
-  beta: "ai.opencode.desktop.beta",
-  prod: "ai.opencode.desktop",
-} as const
 
 const ELECTRON_LANGUAGES = [
   "ar",
@@ -74,15 +66,15 @@ const ELECTRON_LANGUAGES = [
   "zh_TW",
 ]
 
-const getBase = (appId: string): Configuration => ({
-  artifactName: "opencode-desktop-${os}-${arch}.${ext}",
+const getBase = ({ appId, name, protocol }: Identity): Configuration => ({
+  artifactName: "vertex-desktop-${os}-${arch}.${ext}",
   electronLanguages: ELECTRON_LANGUAGES,
   directories: {
     output: "dist",
     buildResources: "resources",
   },
   // Linux launchers are .desktop files, so desktopName is the desktop file name.
-  // For prod, app id "ai.opencode.desktop" becomes "ai.opencode.desktop.desktop".
+  // For prod, app id "io.github.panyw5.vertex" becomes "io.github.panyw5.vertex.desktop".
   extraMetadata: {
     desktopName: `${appId}.desktop`,
   },
@@ -150,8 +142,8 @@ const getBase = (appId: string): Configuration => ({
     sign: true,
   },
   protocols: {
-    name: "OpenCode",
-    schemes: ["opencode"],
+    name,
+    schemes: [protocol],
   },
   win: {
     icon: "resources/icons/windows.ico",
@@ -186,41 +178,15 @@ const getBase = (appId: string): Configuration => ({
   },
 })
 
-function getConfig() {
-  const appId = APP_IDS[channel]
-  const base = getBase(appId)
-
-  switch (channel) {
-    case "dev": {
-      return {
-        ...base,
-        appId,
-        productName: "OpenCode Dev",
-        // Dev channel: no publish provider (local development only)
-        publish: null,
-        rpm: { packageName: "opencode-dev" },
-      }
-    }
-    case "beta": {
-      return {
-        ...base,
-        appId,
-        productName: "OpenCode Beta",
-        protocols: { name: "OpenCode Beta", schemes: ["opencode"] },
-        publish: { provider: "github", owner: "panyw5", repo: "opencode", channel: "latest" },
-        rpm: { packageName: "opencode-beta" },
-      }
-    }
-    case "prod": {
-      return {
-        ...base,
-        appId,
-        productName: "OpenCode",
-        protocols: { name: "OpenCode", schemes: ["opencode"] },
-        publish: { provider: "github", owner: "panyw5", repo: "opencode", channel: "latest" },
-        rpm: { packageName: "opencode" },
-      }
-    }
+function getConfig(): Configuration {
+  const identity = IDENTITIES[channel]
+  return {
+    ...getBase(identity),
+    appId: identity.appId,
+    productName: identity.name,
+    // Dev builds are local only; Beta and stable update from the Vertex repository.
+    publish: channel === "dev" ? null : { provider: "github", ...RELEASE_REPOSITORY, channel: "latest" },
+    rpm: { packageName: identity.packageName },
   }
 }
 

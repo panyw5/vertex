@@ -12,7 +12,7 @@ type CdpResponse = {
   error?: { message: string }
 }
 
-const DEFAULT_ENDPOINT = "http://127.0.0.1:9222"
+const DEFAULT_ENDPOINT = "http://127.0.0.1:9223"
 
 export class CdpClient {
   private nextID = 1
@@ -75,7 +75,7 @@ export function pickPageTarget(targets: CdpTarget[]) {
   // Agent browser views (agent-browser-* partitions) are page targets too and
   // can appear before the renderer; always prefer the dev renderer explicitly.
   const renderer = targets.find(
-    (item) => item.type === "page" && (item.url.includes("localhost:5199") || item.url.startsWith("oc://")),
+    (item) => item.type === "page" && (item.url.includes("localhost:5200") || item.url.startsWith("oc://")),
   )
   if (renderer) return renderer
   return targets.find((item) => item.type === "page" && (item.url.startsWith("http") || item.url.startsWith("oc://")))
@@ -86,7 +86,7 @@ export async function connectCdp(endpoint = DEFAULT_ENDPOINT) {
   const target = pickPageTarget(targets)
   if (!target) {
     throw new Error(
-      `No Electron page target at ${endpoint}. Confirm the dev app is running (bun run dev:desktop) and listening on 9222.`,
+      `No Electron page target at ${endpoint}. Confirm the dev app is running (bun run dev:desktop) and listening on 9223.`,
     )
   }
   const client = await CdpClient.connect(target.webSocketDebuggerUrl)
@@ -107,8 +107,8 @@ export async function withCdp<T>(
 
 function usage() {
   return [
-    "Control the already-running OpenCode Dev Electron app over CDP :9222.",
-    "Does not launch or quit any app. Verify 9222 is the dev renderer before using.",
+    "Control the already-running Vertex Dev Electron app over CDP :9223.",
+    "Does not launch or quit any app. Verify 9223 is the dev renderer before using.",
     "",
     "Usage: bun packages/desktop/scripts/cdp.ts <command> [args]",
     "",
@@ -123,7 +123,7 @@ function usage() {
     "  screenshot [path]               Save a PNG (default /tmp/opencode-cdp.png)",
     "  snapshot                        Compact list of clickable labels",
     "",
-    "Env: OPENCODE_CDP_ENDPOINT (default http://127.0.0.1:9222)",
+    "Env: OPENCODE_CDP_ENDPOINT (default http://127.0.0.1:9223)",
   ].join("\n")
 }
 
