@@ -86,6 +86,10 @@ function sqlString(value: string) {
   return `'${value.replaceAll("'", "''")}'`
 }
 
+function sqlIdentifier(value: string) {
+  return `"${value.replaceAll('"', '""')}"`
+}
+
 function seedDrizzleJournal(db: Client) {
   if (!hasTable(db, "project")) return
 
@@ -345,6 +349,128 @@ function repairPermissionSchema(db: Client) {
   }
 }
 
+type SchemaObject = { type: string; name: string; tbl_name: string; sql: string | null }
+
+function schemaObjects(db: Client) {
+  return rawAll(
+    db,
+    "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND type IN ('table', 'index', 'trigger')",
+  ) as SchemaObject[]
+}
+
+function tableColumns(db: Client, table: string) {
+  return new Set(rawAll(db, `PRAGMA table_info(${sqlIdentifier(table)})`).map((column) => String(column.name)))
+}
+
+// Builds the schema this build expects by running the same open pipeline on an
+// in-memory database, so the result always matches the shipped migrations.
+function expectedSchema(entries: Journal) {
+  const memory = init(":memory:")
+  try {
+    applyMigrations(memory, entries)
+    UpstreamMigration.apply(memory, ":memory:", { pathContext: UpstreamMigration.localPathContext(process.platform) })
+    repairSessionMessageSchema(memory)
+    ensureSessionGraphStorageTriggers(memory)
+    repairPermissionSchema(memory)
+    const objects = schemaObjects(memory)
+    const columns = new Map(
+      objects.filter((item) => item.type === "table").map((item) => [item.name, tableColumns(memory, item.name)]),
+    )
+    return { objects, columns: (table: string) => columns.get(table) ?? new Set<string>() }
+  } finally {
+    memory.$client.close()
+  }
+}
+
+/**
+ * Another OpenCode build (for example the official CLI) can open this database
+ * and run its own migrations, which rebuild or drop tables this build depends
+ * on. Its ledger rows are the signal: when they exist, compare the live schema
+ * with the expected one and restore what is missing. Only missing tables,
+ * empty incompatible tables, and missing indexes/triggers are repaired; a
+ * table that still holds rows is reported and left untouched.
+ */
+function repairForeignSchemaDrift(db: Client, entries: Journal, dbPath: string) {
+  if (!hasTable(db, "__drizzle_migrations")) return
+  const local = new Set([...entries.map((entry) => entry.name), ...UpstreamMigration.knownIds()])
+  const foreign = rawAll(db, "SELECT name FROM __drizzle_migrations")
+    .map((row) => String(row.name))
+    .filter((name) => !local.has(name))
+  if (foreign.length === 0) return
+
+  const started = performance.now()
+  log.info(
+    `schema drift check started path=${dbPath} foreignMigrations=${foreign.length} latestForeign=${foreign.toSorted().at(-1)}`,
+  )
+  const expected = expectedSchema(entries)
+  const live = new Map(schemaObjects(db).map((item) => [`${item.type}:${item.name}`, item]))
+  const tables = expected.objects.filter((item) => item.type === "table" && item.sql)
+
+  const missingTables = tables.filter((item) => !live.has(`table:${item.name}`))
+  const incompatible = tables.flatMap((item) => {
+    if (!live.has(`table:${item.name}`)) return []
+    const present = tableColumns(db, item.name)
+    const missing = [...expected.columns(item.name)].filter((column) => !present.has(column))
+    return missing.length > 0 ? [{ item, missing }] : []
+  })
+  const rebuild = incompatible.filter(
+    ({ item }) => rawAll(db, `SELECT 1 AS found FROM ${sqlIdentifier(item.name)} LIMIT 1`).length === 0,
+  )
+  for (const { item, missing } of incompatible) {
+    if (rebuild.some((entry) => entry.item.name === item.name)) continue
+    log.error(
+      `schema drift cannot be repaired automatically table=${item.name} missingColumns=${missing.join(",")} reason=table-has-rows path=${dbPath}`,
+    )
+  }
+
+  const replaced = new Set([...missingTables, ...rebuild.map((entry) => entry.item)].map((item) => item.name))
+  const dependents = expected.objects.filter(
+    (item) =>
+      (item.type === "index" || item.type === "trigger") &&
+      item.sql &&
+      (replaced.has(item.tbl_name) || !live.has(`${item.type}:${item.name}`)),
+  )
+  if (replaced.size === 0 && dependents.length === 0) {
+    log.info(`schema drift check finished path=${dbPath} repaired=none ms=${(performance.now() - started).toFixed(1)}`)
+    return
+  }
+
+  withSQLiteLockRetry(
+    () =>
+      db.transaction(
+        () => {
+          for (const { item, missing } of rebuild) {
+            log.warn(`schema drift rebuilding empty table table=${item.name} missingColumns=${missing.join(",")}`)
+            db.run(`DROP TABLE ${sqlIdentifier(item.name)}`)
+          }
+          for (const name of replaced) {
+            const item = tables.find((table) => table.name === name)!
+            db.run(item.sql!)
+            log.warn(`schema drift restored table table=${name}`)
+          }
+          for (const item of dependents) {
+            try {
+              db.run(item.sql!)
+              log.warn(`schema drift restored ${item.type} name=${item.name} table=${item.tbl_name}`)
+            } catch (error) {
+              log.error(
+                `schema drift could not restore ${item.type} name=${item.name} table=${item.tbl_name} error=${String(error)}`,
+              )
+            }
+          }
+        },
+        { behavior: "immediate" },
+      ),
+    { operation: "repair foreign schema drift", databasePath: dbPath },
+  )
+  if (replaced.has("data_migration")) {
+    log.warn("schema drift recreated data_migration; completed data migrations will run again")
+  }
+  log.info(
+    `schema drift check finished path=${dbPath} tables=${[...replaced].join(",") || "none"} dependents=${dependents.length} ms=${(performance.now() - started).toFixed(1)}`,
+  )
+}
+
 function time(tag: string) {
   const match = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})/.exec(tag)
   if (!match) return 0
@@ -426,6 +552,7 @@ export const Client = Object.assign(
       repairSessionMessageSchema(db)
       ensureSessionGraphStorageTriggers(db)
       repairPermissionSchema(db)
+      if (!flags.skipMigrations && entries.length > 0) repairForeignSchemaDrift(db, entries, dbPath)
     } catch (error) {
       log.error("database initialization failed", {
         path: dbPath,

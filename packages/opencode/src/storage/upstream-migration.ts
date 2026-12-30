@@ -475,6 +475,9 @@ function runMigration(db: MigrationClient, migration: Migration, pathContext: Pa
   )
 }
 
+/** Ids this build records itself; anything else in the ledger came from another build. */
+export const knownIds = (): readonly string[] => migrations.map((migration) => migration.id)
+
 export function apply(db: MigrationClient, dbPath: string, options: ApplyOptions = {}) {
   if (!hasTable(db, "session")) return
 
