@@ -351,6 +351,7 @@ describe("mixed extension capabilities integration", () => {
       answerActions: new Set(),
       composerActions: new Set(["template"]),
       menus: new Set(),
+      statusItems: new Set(),
       codeFences: new Set(),
       completions: new Set(),
     })

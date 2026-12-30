@@ -67,6 +67,7 @@ import {
   type ExtensionCommandSource,
 } from "./context"
 import { menuActionManager } from "./menu-actions"
+import { statusItemManager } from "./status-items"
 import { installExtensionHostModules } from "./modules"
 import { extensionToolRendererNames } from "./id"
 import { extensionScopedMount, requestExtensionDisable } from "./mount"
@@ -445,11 +446,13 @@ export function ExtensionHostProvider(props: ParentProps) {
     registerAnswerAction: (manifest, action, valid) => answerActionManager.register(manifest.id, action, valid),
     registerComposerAction: (manifest, action, valid) => composerActionManager.register(manifest.id, action, valid),
     registerMenuAction: (manifest, action, valid) => menuActionManager.register(manifest.id, action, valid),
+    registerStatusItem: (manifest, contribution, valid) => statusItemManager.register(manifest, contribution, valid),
     registerCodeFence: (manifest, contribution, valid) => codeFences.register(manifest, contribution, valid),
     onActivationFailed(id) {
       answerActionManager.activationFailed(id)
       composerActionManager.activationFailed(id)
       menuActionManager.activationFailed(id)
+      statusItemManager.activationFailed(id)
     },
     registerCommand(manifest, contribution) {
       const declared = declaredCommand(manifest, contribution.id)
@@ -602,6 +605,7 @@ export function ExtensionHostProvider(props: ParentProps) {
     answerActionManager.remove(id)
     composerActionManager.remove(id)
     menuActionManager.remove(id)
+    statusItemManager.remove(id)
   }
 
   const clearPlaceholders = (id: string) => {
@@ -853,6 +857,7 @@ export function ExtensionHostProvider(props: ParentProps) {
           removeActions(id)
           codeFences.remove(id)
         }
+        statusItemManager.clearAll()
         // A recreated client at the same URL is a new connection too. All
         // refreshes wait for its cleanup before registering new placeholders.
         tracker.releaseServer(activeServerURL)
@@ -878,6 +883,7 @@ export function ExtensionHostProvider(props: ParentProps) {
         answerActionManager.cancelAll()
         composerActionManager.cancelAll()
         menuActionManager.cancelAll()
+        statusItemManager.clearAll()
       }
       await connectionCleanup
       if (isStale()) return stale()
@@ -1016,6 +1022,7 @@ export function ExtensionHostProvider(props: ParentProps) {
       codeFences.remove(id)
       if (!manager.get(id)) clearPlaceholders(id)
     }
+    statusItemManager.clearAll()
     void manager
       .disposeAll()
       .catch((error) => {
@@ -1026,6 +1033,7 @@ export function ExtensionHostProvider(props: ParentProps) {
         // afterward so module-level registries (completions, viewers, tools)
         // never retain dead placeholders from a torn-down host.
         for (const id of ids) clearPlaceholders(id)
+        statusItemManager.clearAll()
       })
   })
 

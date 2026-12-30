@@ -486,6 +486,14 @@ export function createWlsService(host: ExtensionHost, deps: WlsServiceDeps = {})
 
   const service: ExtensionService = {
     rpc: {
+      // Live kernels for the titlebar status item. Exited kernels stay in the
+      // map until stopKernel reaps them; they are excluded here.
+      "kernel.list": async (): Promise<Array<{ path: string; status: WlsKernelStatus }>> =>
+        [...kernels.values()]
+          .filter((kernel) => !kernel.exited)
+          .map((kernel) => ({ path: kernel.path, status: kernel.status }))
+          .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)),
+
       "kernel.status": async (input) => {
         const path = asPath(input)
         const kernel = kernels.get(path)

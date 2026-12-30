@@ -11,6 +11,7 @@ import { useLanguage } from "@/context/language"
 import { dict as enDict } from "@/i18n/en"
 import { SessionTabsBar } from "@/components/session/session-tabs-bar"
 import { TitlebarOpenWorkspace } from "./titlebar-open-workspace"
+import { TitlebarStatusItems } from "./titlebar-status-items"
 import {
   TITLEBAR_CONTROLS_GAP_PX,
   WINDOWS_CAPTION_FALLBACK_PX,
@@ -261,6 +262,7 @@ export function Titlebar(props: { workspaceDirectory?: string }) {
           <div class="flex items-center gap-2 shrink-0 justify-end">
             {/* The workspace Show can clear its parent. Keep routed portals in a dedicated host. */}
             <TitlebarOpenWorkspace directory={props.workspaceDirectory ?? ""} />
+            <TitlebarStatusItems />
             <div id="opencode-titlebar-right" class="flex items-center empty:hidden" />
           </div>
           <Show when={windows()}>

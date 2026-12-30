@@ -104,7 +104,7 @@ export interface Keybind {
   alt: boolean
 }
 
-export type CommandSource = "palette" | "keybind" | "slash" | "menu"
+export type CommandSource = "palette" | "keybind" | "slash" | "menu" | "status"
 
 export interface CommandOption {
   id: string

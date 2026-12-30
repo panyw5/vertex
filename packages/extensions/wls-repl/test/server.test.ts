@@ -246,6 +246,29 @@ describe("wls-repl service (fake kernel)", () => {
     expect(await service.rpc!["kernel.status"]({ path: "/tmp/gone.wls" })).toMatchObject({ kernelRunning: false })
   })
 
+  test("kernel.list returns live kernels sorted by path and drops exited ones", async () => {
+    const { host, emitted } = makeHost()
+    const { spawned, spawnKernel } = makeFakeSpawn()
+    const service = createWlsService(host, { spawnKernel })
+    const list = () => service.rpc!["kernel.list"](undefined)
+
+    expect(await list()).toEqual([])
+    await service.rpc!["kernel.eval"]({ path: "/tmp/b.wls", code: "1" })
+    await service.rpc!["kernel.eval"]({ path: "/tmp/a.wls", code: "1" })
+    await until(() => spawned.length === 2 && spawned.every((kernel) => kernel.requests.length > 0))
+    expect(await list()).toEqual([
+      { path: "/tmp/a.wls", status: "ready" },
+      { path: "/tmp/b.wls", status: "ready" },
+    ])
+
+    spawned[0]!.exit(0)
+    await until(() => emitted.some(({ payload }) => (payload as { type?: string }).type === "kernel-exit"))
+    expect(await list()).toEqual([{ path: "/tmp/a.wls", status: "ready" }])
+
+    await service.rpc!["kernel.stop"]({ path: "/tmp/a.wls" })
+    expect(await list()).toEqual([])
+  })
+
   test("maxKernels evicts the least recently used kernel", async () => {
     const { host } = makeHost({ maxKernels: 1 })
     const { spawned, spawnKernel } = makeFakeSpawn()

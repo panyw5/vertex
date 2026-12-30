@@ -17,7 +17,7 @@ export type FileViewerContribution = {
   component: Component<FileViewerProps>
 }
 
-export type ExtensionCommandSource = "palette" | "keybind" | "slash" | "menu"
+export type ExtensionCommandSource = "palette" | "keybind" | "slash" | "menu" | "status"
 
 export type ToolRendererContribution = {
   tool: string
@@ -46,6 +46,23 @@ export type CommandContext = {
 export type CommandContribution = {
   id: string
   run(source?: ExtensionCommandSource, context?: CommandContext): void | Promise<void>
+}
+
+export type StatusItemTone = "neutral" | "info" | "success" | "warning" | "error"
+
+export type StatusItemState = {
+  text: string
+  tooltip?: string
+  tone?: StatusItemTone
+  visible?: boolean
+}
+
+export type StatusItemHandle = Disposable & {
+  update(state: StatusItemState): void
+}
+
+export type StatusItemContribution = {
+  id: string
 }
 
 export type MenuTarget =
@@ -118,6 +135,7 @@ export type WebExtensionContext = Partial<ReturnType<import("./host-services").H
   readonly answerActions?: { register(action: AnswerAction): Disposable }
   readonly composerActions?: { register(action: ComposerAction): Disposable }
   readonly menus?: { register(action: MenuAction): Disposable }
+  readonly statusItems?: { register(contribution: StatusItemContribution): StatusItemHandle }
   readonly codeFences?: { register(contribution: CodeFenceContribution): Disposable }
   readonly completions: { register(contribution: CompletionContribution): Disposable }
   readonly assets: { url(relativePath: string): string }
@@ -157,6 +175,7 @@ export type ContextDeps = {
   registerAnswerAction?: (action: AnswerAction) => () => void
   registerComposerAction?: (action: ComposerAction) => () => void
   registerMenuAction?: (action: MenuAction) => () => void
+  registerStatusItem?: (contribution: StatusItemContribution) => StatusItemHandle
   registerCodeFence?: (contribution: CodeFenceContribution) => () => void
   registerCompletion(contribution: CompletionContribution): () => void
   callRpc(input: {
@@ -201,6 +220,10 @@ export function declaredAnswerAction(manifest: ExtensionInfo, id: string) {
 
 export function declaredMenu(manifest: ExtensionInfo, id: string) {
   return manifest.contributes.menus?.find((menu) => menu.id === id)
+}
+
+export function declaredStatusItem(manifest: ExtensionInfo, id: string) {
+  return manifest.contributes.statusItems?.find((item) => item.id === id)
 }
 
 export function declaredCompletion(manifest: ExtensionInfo, id: string) {
@@ -278,6 +301,7 @@ export function makeExtensionContext(deps: ContextDeps): WebExtensionContext {
   const registerAnswerAction = deps.registerAnswerAction
   const registerComposerAction = deps.registerComposerAction
   const registerMenuAction = deps.registerMenuAction
+  const registerStatusItem = deps.registerStatusItem
   const registerCodeFence = deps.registerCodeFence
 
   return {
@@ -352,6 +376,39 @@ export function makeExtensionContext(deps: ContextDeps): WebExtensionContext {
           `Extension menu action registration failed: ${deps.manifest.id}`,
           () => registerMenuAction(action),
         )
+      },
+    },
+    statusItems: registerStatusItem && {
+      register(contribution) {
+        assertValid()
+        if (!declaredStatusItem(deps.manifest, contribution.id)) {
+          throw new Error(`Extension registered undeclared status item: ${contribution.id}`)
+        }
+        let error: unknown
+        let threw = false
+        const handle = runWithOwner(deps.owner, () => {
+          try {
+            return registerStatusItem(contribution)
+          } catch (cause) {
+            threw = true
+            error = cause
+          }
+        })
+        if (threw) {
+          console.warn(`[ext:${deps.manifest.id}] registration rejected by host: ${errorText(error)}`)
+          throw error
+        }
+        if (!handle) throw new Error(`Extension status item registration failed: ${deps.manifest.id}`)
+        const subscription = add(() => handle.dispose())
+        return {
+          update(state) {
+            if (!valid()) return
+            handle.update(state)
+          },
+          dispose() {
+            subscription.dispose()
+          },
+        }
       },
     },
     codeFences: registerCodeFence && {

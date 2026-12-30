@@ -49,6 +49,13 @@ export type CompletionDeclaration = {
   title: string
 }
 
+export type StatusItemDeclaration = {
+  id: string
+  title: string
+  icon?: string
+  command?: string
+}
+
 export type SettingDefinition = {
   type: "string" | "number" | "boolean"
   title: string
@@ -97,6 +104,7 @@ export type ExtensionInfo = {
     answerActions?: AnswerActionDeclaration[]
     composerActions?: ComposerActionDeclaration[]
     menus?: MenuDeclaration[]
+    statusItems?: StatusItemDeclaration[]
     codeFences?: CodeFenceDeclaration[]
     completions?: CompletionDeclaration[]
     settings?: Record<string, SettingDefinition>

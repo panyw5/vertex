@@ -1917,6 +1917,7 @@ export const dict = {
   "extensions.answer.unavailable": "请加宽窗口以打开侧栏面板。",
   "extensions.menu.group": "扩展",
   "extensions.menu.failed": "菜单操作失败，请重试。",
+  "extensions.statusItems.group": "扩展状态项",
   "common.learnMore": "了解更多",
   "common.rename": "重命名",
   "common.reset": "重置",

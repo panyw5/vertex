@@ -1,6 +1,12 @@
 import { For, Index, Show, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js"
 import { Button } from "@opencode-ai/ui/button"
-import { defineWebExtension, type ExtensionContext, type FileViewerProps } from "@opencode-ai/extension-kit/web"
+import {
+  defineWebExtension,
+  type ExtensionContext,
+  type FileViewerProps,
+  type StatusItemState,
+  type StatusItemTone,
+} from "@opencode-ai/extension-kit/web"
 import "./web.css"
 import { messages } from "./i18n"
 import { watchLocale, type LocaleContext } from "./host-locale"
@@ -24,10 +30,120 @@ type Bridge = {
   events?: ExtensionContext["events"]
   log?: ExtensionContext["log"]
   settings?: ExtensionContext["settings"]
+  onKernelStatus?: (path: string, status: KernelStatus) => void
 }
 const [bridge, setBridge] = createSignal<Bridge>({})
 
-type KernelStatus = "unknown" | "starting" | "ready" | "running" | "paused" | "error" | "stopped"
+export type KernelStatus = "unknown" | "starting" | "ready" | "running" | "paused" | "error" | "stopped"
+
+export type WlsKernelEntry = {
+  path: string
+  status: KernelStatus
+}
+
+const VALID_KERNEL_STATUSES = new Set<KernelStatus>([
+  "unknown",
+  "starting",
+  "ready",
+  "running",
+  "paused",
+  "error",
+  "stopped",
+])
+
+function isKernelStatus(value: unknown): value is KernelStatus {
+  return typeof value === "string" && VALID_KERNEL_STATUSES.has(value as KernelStatus)
+}
+
+function kernelFileName(filePath: string): string {
+  const normalized = filePath.replace(/\\/g, "/")
+  const index = normalized.lastIndexOf("/")
+  return index >= 0 ? normalized.slice(index + 1) || normalized : normalized
+}
+
+export function wlsKernelEventStatus(data: unknown): WlsKernelEntry | undefined {
+  if (!data || typeof data !== "object") return undefined
+  const payload = data as { path?: unknown; kind?: unknown; type?: unknown }
+  if (typeof payload.path !== "string" || !payload.path) return undefined
+  if (payload.kind !== "protocol" || typeof payload.type !== "string") return undefined
+  switch (payload.type) {
+    case "starting":
+      return { path: payload.path, status: "starting" }
+    case "running":
+      return { path: payload.path, status: "running" }
+    case "ready":
+    case "done":
+      return { path: payload.path, status: "ready" }
+    case "paused":
+      return { path: payload.path, status: "paused" }
+    case "bridge-error":
+    case "kernel-error":
+      return { path: payload.path, status: "error" }
+    case "kernel-exit":
+      return { path: payload.path, status: "stopped" }
+    default:
+      return undefined
+  }
+}
+
+export function applyWlsKernelStatus(
+  kernels: ReadonlyMap<string, KernelStatus>,
+  entry: WlsKernelEntry,
+): Map<string, KernelStatus> {
+  const next = new Map(kernels)
+  if (entry.status === "stopped") next.delete(entry.path)
+  else next.set(entry.path, entry.status)
+  return next
+}
+
+function kernelStatusLabel(status: KernelStatus, locale: string): string {
+  const t = messages(locale)
+  switch (status) {
+    case "unknown":
+      return t.idle
+    case "starting":
+      return t.starting
+    case "ready":
+      return t.ready
+    case "running":
+      return t.running
+    case "paused":
+      return t.paused
+    case "error":
+      return t.error
+    case "stopped":
+      return t.stopped
+  }
+}
+
+export function summarizeWlsKernels(entries: Iterable<WlsKernelEntry>, locale = "en"): StatusItemState {
+  const active = [...entries].filter((entry) => entry.path && entry.status !== "stopped")
+  if (active.length === 0) {
+    return { text: "", visible: false, tone: "neutral" }
+  }
+
+  let tone: StatusItemTone = "success"
+  if (active.some((entry) => entry.status === "error")) {
+    tone = "error"
+  } else if (active.some((entry) => entry.status === "running" || entry.status === "paused")) {
+    tone = "warning"
+  } else if (active.some((entry) => entry.status === "starting")) {
+    tone = "info"
+  }
+
+  const tooltip = active
+    .map((entry) => ({ name: kernelFileName(entry.path), path: entry.path, status: entry.status }))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path))
+    .map((entry) => `${entry.name}: ${kernelStatusLabel(entry.status, locale)}`)
+    .join("\n")
+
+  return {
+    text: `WLS ${active.length}`,
+    tooltip,
+    tone,
+    visible: true,
+  }
+}
 
 type ConsoleEntry = {
   id: number
@@ -347,6 +463,7 @@ export function WlsViewer(props: FileViewerProps & { localeContext?: LocaleConte
       if (result?.started) {
         setStatus("running")
         setPausedLine(undefined)
+        bridge().onKernelStatus?.(filePath(), "running")
         append("info", `run started (${breakpoints().length} breakpoint${breakpoints().length === 1 ? "" : "s"})`)
       }
     } finally {
@@ -366,6 +483,7 @@ export function WlsViewer(props: FileViewerProps & { localeContext?: LocaleConte
         setStatus(result.status)
         setPausedLine(undefined)
         setVariables([])
+        bridge().onKernelStatus?.(filePath(), result.status)
         append("info", "kernel restarted; user variables were reset")
       }
     } finally {
@@ -374,7 +492,8 @@ export function WlsViewer(props: FileViewerProps & { localeContext?: LocaleConte
   }
 
   const stop = async () => {
-    await call("kernel.stop", { path: filePath() })
+    const result = await call<{ stopped?: boolean }>("kernel.stop", { path: filePath() })
+    if (result) bridge().onKernelStatus?.(filePath(), "stopped")
   }
 
   const beautify = async () => {
@@ -817,12 +936,114 @@ export default defineWebExtension({
   apiVersion: 1,
   activate(context: ExtensionContext) {
     context.log.info("activating wls-repl viewer")
-    setBridge({ rpc: context.rpc, events: context.events, log: context.log, settings: context.settings })
+    let cleanupStatus: (() => void) | undefined
+    let onKernelStatus: ((path: string, status: KernelStatus) => void) | undefined
+
+    if (!context.statusItems) {
+      console.debug("[extension-wls-status] host lacks statusItems API; skipping")
+    } else {
+      console.debug("[extension-wls-status] registering status item id=kernels")
+      const statusHandle = context.statusItems.register({ id: "kernels" })
+      let active = true
+      let initialized = false
+      let locale = context.host?.snapshot().locale ?? "en"
+      let kernels = new Map<string, KernelStatus>()
+      const eventPaths = new Set<string>()
+
+      const publish = () => {
+        if (!active) return
+        const state = summarizeWlsKernels(
+          [...kernels.entries()].map(([path, status]) => ({ path, status })),
+          locale,
+        )
+        console.debug(
+          `[extension-wls-status] publish count=${String(kernels.size)} visible=${String(state.visible !== false)} tone=${state.tone ?? "neutral"}`,
+        )
+        statusHandle.update(state)
+      }
+
+      const updateKernel = (entry: WlsKernelEntry, source: "event" | "viewer") => {
+        if (!active) return
+        eventPaths.add(entry.path)
+        kernels = applyWlsKernelStatus(kernels, entry)
+        console.debug(
+          `[extension-wls-status] ${source} path=${entry.path} status=${entry.status} total=${String(kernels.size)}`,
+        )
+        publish()
+      }
+
+      onKernelStatus = (path, status) => updateKernel({ path, status }, "viewer")
+
+      const eventSub = context.events.on(MESSAGE_EVENT, (data) => {
+        const update = wlsKernelEventStatus(data)
+        if (update) updateKernel(update, "event")
+      })
+
+      const stopLocale = context.host
+        ? watchLocale(context, (nextLocale) => {
+            locale = nextLocale
+            if (active && (initialized || kernels.size > 0)) publish()
+          })
+        : () => {}
+
+      cleanupStatus = () => {
+        if (!active) return
+        active = false
+        context.signal?.removeEventListener("abort", cleanupStatus!)
+        eventSub.dispose()
+        stopLocale()
+        statusHandle.dispose()
+        console.debug("[extension-wls-status] disposed")
+      }
+
+      if (context.signal?.aborted) {
+        cleanupStatus()
+      } else {
+        context.signal?.addEventListener("abort", cleanupStatus, { once: true })
+        console.debug("[extension-wls-status] requesting initial kernel.list")
+        void context.rpc
+          .call<unknown>("kernel.list", undefined, { signal: context.signal })
+          .then(
+            (result) => {
+              if (!active || context.signal?.aborted) return
+              initialized = true
+              if (Array.isArray(result)) {
+                for (const item of result) {
+                  if (!item || typeof item !== "object") continue
+                  const entry = item as { path?: unknown; status?: unknown }
+                  if (typeof entry.path !== "string" || !entry.path) continue
+                  if (!isKernelStatus(entry.status)) continue
+                  if (eventPaths.has(entry.path)) continue
+                  kernels = applyWlsKernelStatus(kernels, { path: entry.path, status: entry.status })
+                }
+              }
+              console.debug(`[extension-wls-status] initial kernel.list loaded count=${String(kernels.size)}`)
+              publish()
+            },
+            (error) => {
+              if (!active || context.signal?.aborted) return
+              initialized = true
+              const message = error instanceof Error ? error.message : String(error)
+              console.debug(`[extension-wls-status] initial kernel.list failed error=${message}`)
+              context.log.warn(`wls status kernel.list failed: ${message}`)
+            },
+          )
+      }
+    }
+
+    setBridge({
+      rpc: context.rpc,
+      events: context.events,
+      log: context.log,
+      settings: context.settings,
+      onKernelStatus,
+    })
     const registration = context.fileViewers.register({
       id: "wls-repl",
       component: (props) => <WlsViewer {...props} localeContext={context} />,
     })
     return () => {
+      cleanupStatus?.()
       registration.dispose()
       setBridge({})
     }

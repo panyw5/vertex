@@ -38,7 +38,7 @@ export type FileViewerContribution = {
   component: Component<FileViewerProps>
 }
 
-export type CommandSource = "palette" | "keybind" | "slash" | "menu"
+export type CommandSource = "palette" | "keybind" | "slash" | "menu" | "status"
 
 // Structural subset of the host tool part; the host passes its full tool part
 // and props, extensions only rely on these fields.
@@ -123,6 +123,27 @@ export type CommandContribution = {
   /** `source: "menu"` means a host command menu, never an extension context menu (see `menus`). */
   run(source?: CommandSource, context?: CommandContext): void | Promise<void>
 }
+
+export type StatusItemTone = "neutral" | "info" | "success" | "warning" | "error"
+
+/**
+ * What the host draws for one status item. Plain text only: the host trims and
+ * truncates `text` (24 characters) and `tooltip` (500 characters) and never
+ * interprets markup. An item stays hidden until its first update.
+ */
+export type StatusItemState = {
+  text: string
+  tooltip?: string
+  tone?: StatusItemTone
+  /** `false` hides the item without disposing it. */
+  visible?: boolean
+}
+
+export type StatusItemHandle = Disposable & {
+  update(state: StatusItemState): void
+}
+
+export type StatusItemContribution = { id: string }
 
 /** Where a context-menu item was invoked. New kinds may be added; ignore unknown ones. */
 export type MenuTarget =
@@ -290,6 +311,10 @@ export type ExtensionContext = {
   }
   readonly codeFences?: {
     register(contribution: CodeFenceContribution): Disposable
+  }
+  /** Titlebar status items declared in `contributes.statusItems`. Absent on hosts without status item support. */
+  readonly statusItems?: {
+    register(contribution: StatusItemContribution): StatusItemHandle
   }
   /** Context-menu items declared in `contributes.menus`. Absent on hosts without menu support. */
   readonly menus?: {

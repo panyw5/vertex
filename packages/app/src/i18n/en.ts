@@ -2044,6 +2044,7 @@ export const dict = {
   "extensions.answer.unavailable": "Widen the window to open this panel.",
   "extensions.menu.group": "Extensions",
   "extensions.menu.failed": "Menu action failed. Try again.",
+  "extensions.statusItems.group": "Extension status items",
   "common.learnMore": "Learn more",
   "common.rename": "Rename",
   "common.reset": "Reset",

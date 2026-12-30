@@ -42,6 +42,12 @@
           "mode": "replace"
         }
       ],
+      "statusItems": [
+        {
+          "id": "kernels",
+          "title": "WolframScript kernels"
+        }
+      ],
       "settings": {
         "wolframscriptPath": {
           "type": "string",

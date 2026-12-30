@@ -10,6 +10,8 @@ import {
   type FileViewerContribution,
   type MenuAction,
   type PanelContribution,
+  type StatusItemContribution,
+  type StatusItemHandle,
   type ToolRendererContribution,
   type WebExtensionContext,
 } from "./context"
@@ -65,6 +67,7 @@ export type ContributionKind =
   | "answerActions"
   | "composerActions"
   | "menus"
+  | "statusItems"
   | "codeFences"
   | "completions"
 
@@ -90,7 +93,7 @@ export function missingContributions(
   for (const command of manifest.contributes.commands ?? []) {
     if (!registered.commands.has(command.id)) missing.push({ kind: "commands", id: command.id })
   }
-  for (const kind of ["answerActions", "composerActions", "menus"] as const) {
+  for (const kind of ["answerActions", "composerActions", "menus", "statusItems"] as const) {
     for (const action of manifest.contributes[kind] ?? []) {
       if (!registered[kind].has(action.id)) missing.push({ kind, id: action.id })
     }
@@ -116,6 +119,11 @@ export type ActivationDeps = {
   registerAnswerAction?: (manifest: ExtensionInfo, action: AnswerAction, valid: () => boolean) => () => void
   registerComposerAction?: (manifest: ExtensionInfo, action: ComposerAction, valid: () => boolean) => () => void
   registerMenuAction?: (manifest: ExtensionInfo, action: MenuAction, valid: () => boolean) => () => void
+  registerStatusItem?: (
+    manifest: ExtensionInfo,
+    contribution: StatusItemContribution,
+    valid: () => boolean,
+  ) => StatusItemHandle
   registerCodeFence?: (manifest: ExtensionInfo, contribution: CodeFenceContribution, valid: () => boolean) => () => void
   onActivationFailed?(id: string): void
   registerCompletion(manifest: ExtensionInfo, contribution: CompletionContribution): () => void
@@ -274,6 +282,7 @@ export class ExtensionActivationManager {
       answerActions: new Set<string>(),
       composerActions: new Set<string>(),
       menus: new Set<string>(),
+      statusItems: new Set<string>(),
       codeFences: new Set<string>(),
       completions: new Set<string>(),
     }
@@ -295,6 +304,7 @@ export class ExtensionActivationManager {
           const registerAnswerAction = this.deps.registerAnswerAction
           const registerComposerAction = this.deps.registerComposerAction
           const registerMenuAction = this.deps.registerMenuAction
+          const registerStatusItem = this.deps.registerStatusItem
           const registerCodeFence = this.deps.registerCodeFence
           const context = makeExtensionContext({
             manifest: runtime.manifest,
@@ -323,6 +333,12 @@ export class ExtensionActivationManager {
             registerMenuAction:
               registerMenuAction &&
               ((action) => track("menus", action.id, () => registerMenuAction(runtime.manifest, action, valid))),
+            registerStatusItem:
+              registerStatusItem &&
+              ((contribution) =>
+                track("statusItems", contribution.id, () =>
+                  registerStatusItem(runtime.manifest, contribution, valid),
+                )),
             registerCodeFence:
               registerCodeFence &&
               ((contribution) =>

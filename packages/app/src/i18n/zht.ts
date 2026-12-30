@@ -107,6 +107,7 @@ export const dict = {
   "extensions.answer.unavailable": "請加寬視窗以開啟側欄面板。",
   "extensions.menu.group": "擴充功能",
   "extensions.menu.failed": "選單操作失敗，請重試。",
+  "extensions.statusItems.group": "擴充功能狀態項",
   "config.extensions.install.settings": "設定",
   "config.extensions.install.upgrade": "新版本",
   "config.extensions.install.downgrade": "降級：請確認較舊版本",

@@ -444,10 +444,12 @@ describe("extension host helpers", () => {
       { id: "missing", title: "Missing", languages: ["chart"] },
       { id: "registered", title: "Registered", languages: ["plot"] },
     ]
+    item.contributes.statusItems = [{ id: "kernels", title: "Kernels" }]
     const missing = missingContributions(item, {
       answerActions: new Set(),
       composerActions: new Set(),
       menus: new Set(),
+      statusItems: new Set(),
       codeFences: new Set(["registered"]),
       fileViewers: new Set(["hello"]),
       toolRenderers: new Set<string>(),
@@ -458,6 +460,7 @@ describe("extension host helpers", () => {
     expect(missing).toEqual([
       { kind: "toolRenderers", id: "wolfram_eval" },
       { kind: "panels", id: "main" },
+      { kind: "statusItems", id: "kernels" },
       { kind: "codeFences", id: "missing" },
     ])
   })
