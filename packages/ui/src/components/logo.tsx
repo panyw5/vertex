@@ -1,36 +1,87 @@
-import { ComponentProps } from "solid-js"
+import { ComponentProps, createUniqueId } from "solid-js"
 
-export const Mark = (props: { class?: string }) => {
-  return (
-    <svg
-      data-component="logo-mark"
-      classList={{ [props.class ?? ""]: !!props.class }}
-      viewBox="0 0 16 20"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-    >
-      <path data-slot="logo-logo-mark-shadow" d="M12 16H4V8H12V16Z" fill="var(--icon-weak-base)" />
-      <path data-slot="logo-logo-mark-o" d="M12 4H4V16H12V4ZM16 20H0V0H16V20Z" fill="var(--icon-strong-base)" />
-    </svg>
-  )
-}
+// Vertex mark: a cone whose apex and rim vertices are joined by edges, with the
+// accent vertex in sunset orange. Source: vertex-icons/kiro/center/orange.svg.
+// Gradient and filter ids are made unique per instance so several marks can
+// share one document.
+const RIM =
+  "M92 25C92 26.589 90.46 28.186 87.542 29.849C84.624 31.511 80.332 33.248 75.115 34.921C69.899 36.594 63.765 38.195 57.357 39.385C50.949 40.575 44.276 41.335 38.037 41.335C32.302 41.335 26.94 40.684 22.428 39.335C17.915 37.987 14.256 35.939 11.777 33.431C9.297 30.923 8 27.965 8 25"
+const CONE = "M50 91 9.818 31 90.59 28Z"
 
-export const Splash = (props: Pick<ComponentProps<"svg">, "ref" | "class">) => {
+function VertexGlyph(
+  props: Pick<ComponentProps<"svg">, "ref" | "class" | "x" | "y" | "width" | "height"> & { component: string },
+) {
+  const id = createUniqueId()
+  const ref = (name: string) => `url(#vx-${name}-${id})`
   return (
     <svg
       ref={props.ref}
-      data-component="logo-splash"
+      x={props.x}
+      y={props.y}
+      width={props.width}
+      height={props.height}
+      data-component={props.component}
       classList={{ [props.class ?? ""]: !!props.class }}
-      viewBox="0 0 80 100"
+      viewBox="0 0 100 100"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
     >
-      <path d="M60 80H20V40H60V80Z" fill="var(--icon-base)" />
-      <path d="M60 20H20V80H60V20ZM80 100H0V0H80V100Z" fill="var(--icon-strong-base)" />
+      <defs>
+        <linearGradient id={`vx-accent-${id}`} x2="0.25" y2="1">
+          <stop stop-color="#ff974a" />
+          <stop offset="1" stop-color="#f45f13" />
+        </linearGradient>
+        <filter
+          id={`vx-shadow-${id}`}
+          filterUnits="userSpaceOnUse"
+          x="0"
+          y="0"
+          width="100"
+          height="100"
+          color-interpolation-filters="sRGB"
+        >
+          <feGaussianBlur stdDeviation="1.85" />
+        </filter>
+        <linearGradient id={`vx-graphite-${id}`} x2="1" y2="0.35">
+          <stop stop-color="#303137" />
+          <stop offset="1" stop-color="#08080a" />
+        </linearGradient>
+        <linearGradient id={`vx-silver-${id}`} x2="0.8" y2="0.5">
+          <stop stop-color="#73747c" />
+          <stop offset="1" stop-color="#33343a" />
+        </linearGradient>
+        <linearGradient id={`vx-inside-${id}`}>
+          <stop stop-color="#d3d4da" />
+          <stop offset="0.7" stop-color="#fafafb" />
+        </linearGradient>
+      </defs>
+      <path d={CONE} fill="#101014" opacity=".25" filter={ref("shadow")} transform="translate(1.25 2.6)" />
+      <path d={CONE} fill={ref("graphite")} />
+      <path fill={ref("silver")} d="M50 91 9.818 31 38.037 41.335Z" />
+      <path fill={ref("inside")} d="M8 24H92V26H8Z" />
+      <g stroke-width="5.4" fill={ref("inside")}>
+        <path d={RIM} transform="translate(0 50) scale(1 -1)" stroke="#17181c" />
+        <path d={RIM} stroke="#93969f" />
+        <path d="M38.037 41.335 50 91" stroke="#93969f" />
+      </g>
+      <g fill="#93969f">
+        <circle cx="8" cy="25" r="6.4" />
+        <circle cx="92" cy="25" r="6.4" />
+        <circle cx="38.037" cy="41.335" r="7.4" fill={ref("accent")} />
+        <circle cx="50" cy="91" r="8" />
+      </g>
     </svg>
   )
 }
 
+export const Mark = (props: { class?: string }) => <VertexGlyph component="logo-mark" class={props.class} />
+
+export const Splash = (props: Pick<ComponentProps<"svg">, "ref" | "class">) => (
+  <VertexGlyph component="logo-splash" ref={props.ref} class={props.class} />
+)
+
+// Wordmark: the mark followed by "Vertex". Keeps the old 234x42 box so existing
+// width classes (home page, error page) still size it the same way.
 export const Logo = (props: { class?: string }) => {
   return (
     <svg
@@ -39,24 +90,18 @@ export const Logo = (props: { class?: string }) => {
       fill="none"
       classList={{ [props.class ?? ""]: !!props.class }}
     >
-      <g>
-        <path d="M18 30H6V18H18V30Z" fill="var(--icon-weak-base)" />
-        <path d="M18 12H6V30H18V12ZM24 36H0V6H24V36Z" fill="var(--icon-base)" />
-        <path d="M48 30H36V18H48V30Z" fill="var(--icon-weak-base)" />
-        <path d="M36 30H48V12H36V30ZM54 36H36V42H30V6H54V36Z" fill="var(--icon-base)" />
-        <path d="M84 24V30H66V24H84Z" fill="var(--icon-weak-base)" />
-        <path d="M84 24H66V30H84V36H60V6H84V24ZM66 18H78V12H66V18Z" fill="var(--icon-base)" />
-        <path d="M108 36H96V18H108V36Z" fill="var(--icon-weak-base)" />
-        <path d="M108 12H96V36H90V6H108V12ZM114 36H108V12H114V36Z" fill="var(--icon-base)" />
-        <path d="M144 30H126V18H144V30Z" fill="var(--icon-weak-base)" />
-        <path d="M144 12H126V30H144V36H120V6H144V12Z" fill="var(--icon-strong-base)" />
-        <path d="M168 30H156V18H168V30Z" fill="var(--icon-weak-base)" />
-        <path d="M168 12H156V30H168V12ZM174 36H150V6H174V36Z" fill="var(--icon-strong-base)" />
-        <path d="M198 30H186V18H198V30Z" fill="var(--icon-weak-base)" />
-        <path d="M198 12H186V30H198V12ZM204 36H180V6H198V0H204V36Z" fill="var(--icon-strong-base)" />
-        <path d="M234 24V30H216V24H234Z" fill="var(--icon-weak-base)" />
-        <path d="M216 12V18H228V12H216ZM234 24H216V30H234V36H210V6H234V24Z" fill="var(--icon-strong-base)" />
-      </g>
+      <VertexGlyph component="logo-wordmark-mark" x="0" y="0" width="42" height="42" />
+      <text
+        x="54"
+        y="33"
+        fill="var(--icon-strong-base)"
+        font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif"
+        font-size="34"
+        font-weight="600"
+        letter-spacing="1"
+      >
+        Vertex
+      </text>
     </svg>
   )
 }

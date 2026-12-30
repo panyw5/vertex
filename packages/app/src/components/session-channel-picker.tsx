@@ -15,6 +15,7 @@ import type { JSX } from "solid-js"
 import { Popover as Kobalte } from "@kobalte/core/popover"
 import { Button } from "@opencode-ai/ui/button"
 import { Icon } from "@opencode-ai/ui/icon"
+import { Mark } from "@opencode-ai/ui/logo"
 import { List } from "@opencode-ai/ui/list"
 import { ProviderIcon } from "@opencode-ai/ui/provider-icon"
 import { Dialog } from "@opencode-ai/ui/dialog"
@@ -123,13 +124,8 @@ const CHANNEL_COLORS: Record<string, string> = {
 export function ChannelIcon(props: { id: string; class?: string }) {
   const cls = () => props.class ?? "size-[22px] shrink-0"
   // Official marks from the vendors' own sites.
-  if (props.id === "opencode")
-    return (
-      <svg viewBox="0 0 240 300" class={cls()} aria-hidden="true">
-        <path fill="currentColor" fill-opacity="0.38" d="M180 240H60V120H180V240Z" />
-        <path fill="currentColor" d="M180 60H60V240H180V60ZM240 300H0V0H240V300Z" />
-      </svg>
-    )
+  // The native channel is Vertex itself.
+  if (props.id === "opencode") return <Mark class={cls()} />
   if (props.id === "pi")
     return (
       <svg viewBox="0 0 800 800" class={cls()} aria-hidden="true">

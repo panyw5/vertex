@@ -361,7 +361,7 @@ export const dict = {
   "config.extensions.install.unlockFailed": "The lock could not be removed safely.",
   "prompt.mobile.options": "Message options",
   "prompt.channel.label": "Session channel",
-  "prompt.channel.native": "OpenCode",
+  "prompt.channel.native": "Vertex",
   "prompt.channel.loadingAgents": "Loading ACP agents…",
   "prompt.channel.locked": "The channel is fixed after the session starts",
   "prompt.channel.quota.remaining": "{{value}} left",
@@ -984,7 +984,7 @@ export const dict = {
   "prompt.suggestion.hint.backgroundSubagent":
     "Send a running subagent to the background from its task card; it will report back automatically when finished.",
   "prompt.suggestion.hint.intervene":
-    "While OpenCode is working, type new guidance and use Send intervention to steer the task immediately.",
+    "While Vertex is working, type new guidance and use Send intervention to steer the task immediately.",
   "prompt.suggestion.hint.advisorIntervention":
     "Open a running Codex or Claude consultation and click Intervene to give the advisor follow-up instructions directly.",
   "prompt.suggestion.hint.scheduledTasks":
@@ -1006,7 +1006,7 @@ export const dict = {
   "prompt.suggestion.hint.configHub":
     "Configure providers, agents, skills, commands, plugins, and MCP servers together on the Config page.",
   "prompt.suggestion.hint.remoteAccess":
-    "Enable Remote access in Settings to use your computer's OpenCode from your phone's browser.",
+    "Enable Remote access in Settings to use your computer's Vertex from your phone's browser.",
   "prompt.suggestion.hint.quickAssistant":
     "Use Quick assistant for a separate conversation alongside your main session.",
   "prompt.suggestion.hint.sessionReferences":
@@ -1117,9 +1117,9 @@ export const dict = {
   "prompt.action.attachFile": "Add files",
   "prompt.action.expand": "Expand editor",
   "prompt.action.markdownAttachment": "Add temporary attachment",
-  "prompt.action.insertSession": "Reference an OpenCode session",
+  "prompt.action.insertSession": "Reference a Vertex session",
   "prompt.session.menuTitle": "Reference a session",
-  "prompt.session.empty": "No recent sessions yet. Open an OpenCode session and come back.",
+  "prompt.session.empty": "No recent sessions yet. Open a Vertex session and come back.",
   "prompt.session.search": "Search sessions, projects or IDs",
   "prompt.session.noResults": "No matching sessions",
   "prompt.session.loading": "Loading session context…",
