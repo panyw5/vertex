@@ -1637,14 +1637,14 @@ html[data-platform="desktop"][data-color-scheme="dark"] [data-component="collaps
   }
 }
 
-/* Review panel reveal. Runs once each time the panel content mounts
-   (i.e. every time the panel opens). Transform/opacity only so the animation
-   is compositor-driven; omits scale() so virtualized diff and scroll-target
-   getBoundingClientRect() measurements stay exact during the reveal. */
+/* Review panel spring pop-in. Runs once each time the panel content mounts
+   (i.e. every time the panel opens). Pure translateX + opacity keeps it
+   compositor-driven without scale() distortion of virtualized diff heights.
+   Not gated on prefers-reduced-motion to match the panel width slide. */
 @keyframes session-review-panel-spring-in {
   from {
     opacity: 0;
-    transform: translateX(24px);
+    transform: translateX(28px);
   }
   to {
     opacity: 1;
@@ -1653,13 +1653,22 @@ html[data-platform="desktop"][data-color-scheme="dark"] [data-component="collaps
 }
 
 #session-side-panel .session-review-panel-pop {
-  animation: session-review-panel-spring-in 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: session-review-panel-spring-in 420ms cubic-bezier(0.22, 1.32, 0.36, 1) both;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  #session-side-panel .session-review-panel-pop {
-    animation: none;
+@keyframes session-review-panel-spring-out {
+  from {
+    opacity: 1;
+    transform: none;
   }
+  to {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+}
+
+#session-side-panel .session-review-panel-closing {
+  animation: session-review-panel-spring-out 260ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 [data-component="browser-floating-overlay"] {

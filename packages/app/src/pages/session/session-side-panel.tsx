@@ -1,4 +1,4 @@
-import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, type JSX } from "solid-js"
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, untrack, type JSX } from "solid-js"
 import { createStore } from "solid-js/store"
 import { createMediaQuery } from "@solid-primitives/media"
 import { Tabs } from "@opencode-ai/ui/tabs"
@@ -90,59 +90,98 @@ export function SessionSidePanel(props: {
   })
   const treeWidth = createMemo(() => (fileOpen() ? `${layout.fileTree.width()}px` : "0px"))
 
-  // Stage heavy diff viewer mounting past the first painted frame when opening
-  // Review from a collapsed panel, so click -> visible panel shell stays fast
-  // and Pierre measures the final panel width directly. Switching files while
-  // already open or switching from another wide panel skips the paint yield.
+  // Wait for the 300ms panel width slide to settle before mounting heavy
+  // Pierre shadow-DOM viewers when opening from a collapsed panel, so the
+  // push-pull animation stays smooth and Pierre never measures a 0px/shrinking
+  // width. Switching files while already open or switching between wide panels
+  // mounts immediately with zero delay.
+  const PANEL_ANIMATION_MS = 320
+  let panelEl: HTMLElement | undefined
+  let widePanelEl: HTMLDivElement | undefined
+
+  const scheduleAfterPanelSlide = (onReady: () => void) => {
+    let settled = false
+    const finish = () => {
+      if (settled) return
+      settled = true
+      cleanup()
+      onReady()
+    }
+    const onTransitionEnd = (event: TransitionEvent) => {
+      if (event.target !== panelEl || event.propertyName !== "width") return
+      finish()
+    }
+    const timer = setTimeout(finish, PANEL_ANIMATION_MS)
+    panelEl?.addEventListener("transitionend", onTransitionEnd)
+    const cleanup = () => {
+      clearTimeout(timer)
+      panelEl?.removeEventListener("transitionend", onTransitionEnd)
+    }
+    return cleanup
+  }
+
+  const [reviewMounted, setReviewMounted] = createSignal(false)
+  const [reviewClosing, setReviewClosing] = createSignal(false)
+  const [reviewClosingWidth, setReviewClosingWidth] = createSignal<number | undefined>(undefined)
   const [reviewContentReady, setReviewContentReady] = createSignal(false)
   let prevWideOpenForReview = false
   createEffect(() => {
     const isReview = reviewOpen()
+    const isWide = wideOpen()
     const wasWide = prevWideOpenForReview
-    prevWideOpenForReview = wideOpen()
-    if (!isReview) {
+    prevWideOpenForReview = isWide
+    if (isReview) {
+      const wasMounted = untrack(reviewMounted)
+      setReviewClosing(false)
+      setReviewClosingWidth(undefined)
+      setReviewMounted(true)
+      if (wasWide || wasMounted) {
+        setReviewContentReady(true)
+        return
+      }
+      onCleanup(scheduleAfterPanelSlide(() => setReviewContentReady(true)))
+      return
+    }
+
+    // Switching directly to another wide panel unmounts review immediately;
+    // collapsing keeps the painted surface locked at its pre-close width so it
+    // slides and fades out smoothly with zero Pierre text reflow.
+    if (isWide || !untrack(reviewMounted)) {
+      setReviewMounted(false)
+      setReviewClosing(false)
+      setReviewClosingWidth(undefined)
       setReviewContentReady(false)
       return
     }
-    if (wasWide) {
-      setReviewContentReady(true)
-      return
-    }
-    let frame: number | undefined
-    let timer: ReturnType<typeof setTimeout> | undefined
-    frame = requestAnimationFrame(() => {
-      frame = undefined
-      timer = setTimeout(() => {
-        timer = undefined
-        setReviewContentReady(true)
-      }, 0)
-    })
-    onCleanup(() => {
-      if (frame !== undefined) cancelAnimationFrame(frame)
-      if (timer !== undefined) clearTimeout(timer)
-    })
+
+    const width = widePanelEl?.clientWidth || panelEl?.clientWidth || 0
+    setReviewClosingWidth(width > 0 ? width : undefined)
+    setReviewClosing(true)
+    onCleanup(
+      scheduleAfterPanelSlide(() => {
+        setReviewMounted(false)
+        setReviewClosing(false)
+        setReviewClosingWidth(undefined)
+        setReviewContentReady(false)
+      }),
+    )
   })
 
-  // Stage heavy code viewer mounting past the first painted frame on open.
   const [fileActive, setFileActive] = createSignal(false)
+  let prevWideOpenForFile = false
   createEffect(() => {
-    if (!filePreviewOpen()) {
+    const isPreview = filePreviewOpen()
+    const wasWide = prevWideOpenForFile
+    prevWideOpenForFile = wideOpen()
+    if (!isPreview) {
       setFileActive(false)
       return
     }
-    let frame: number | undefined
-    let timer: ReturnType<typeof setTimeout> | undefined
-    frame = requestAnimationFrame(() => {
-      frame = undefined
-      timer = setTimeout(() => {
-        timer = undefined
-        setFileActive(true)
-      }, 0)
-    })
-    onCleanup(() => {
-      if (frame !== undefined) cancelAnimationFrame(frame)
-      if (timer !== undefined) clearTimeout(timer)
-    })
+    if (wasWide) {
+      setFileActive(true)
+      return
+    }
+    onCleanup(scheduleAfterPanelSlide(() => setFileActive(true)))
   })
   const diffFiles = createMemo(() => {
     if (!fileOpen()) return []
@@ -329,6 +368,7 @@ export function SessionSidePanel(props: {
   return (
     <Show when={mounted()}>
       <aside
+        ref={panelEl}
         id="session-side-panel"
         aria-label={
           gitOpen()
@@ -344,14 +384,17 @@ export function SessionSidePanel(props: {
         class="relative min-w-0 h-full flex shrink-0 overflow-hidden bg-background-base"
         classList={{
           "pointer-events-none": !open(),
+          "will-change-[width]": !props.size.active(),
         }}
         style={{
           display: isDesktop() ? undefined : "none",
           width: panelWidth(),
+          transition: props.size.active() ? undefined : "width 300ms cubic-bezier(0.16, 1, 0.3, 1)",
         }}
       >
         <div class="size-full flex border-l border-border-weaker-base">
           <div
+            ref={widePanelEl}
             data-slot="session-wide-panel"
             aria-hidden={!wideOpen()}
             inert={!wideOpen()}
@@ -363,13 +406,21 @@ export function SessionSidePanel(props: {
             <Show when={isDesktop() && gitOpen() && sdk.directory} keyed>
               {(directory) => <SessionGitPanel directory={directory} />}
             </Show>
-            <Show when={reviewOpen()}>
+            <Show when={reviewMounted()}>
               {/* Plain surface outside Kobalte Tabs.Content to avoid solid-presence
                   animation checks, tabbable scans, and subtree MutationObservers
-                  during review open. Remounts on open so the reveal animation replays. */}
+                  during review open. Stays mounted at a locked pixel width during
+                  the 300ms collapse slide so content glides out without reflowing. */}
               <div
                 data-slot="session-review-surface"
-                class="session-review-panel-pop flex flex-col size-full overflow-hidden contain-strict"
+                aria-hidden={reviewClosing() || undefined}
+                inert={reviewClosing() || undefined}
+                class="flex flex-col size-full overflow-hidden contain-strict"
+                classList={{
+                  "session-review-panel-pop": !reviewClosing(),
+                  "session-review-panel-closing pointer-events-none": reviewClosing(),
+                }}
+                style={reviewClosing() && reviewClosingWidth() ? { width: `${reviewClosingWidth()}px` } : undefined}
               >
                 <Show when={props.canReview()} fallback={props.draftReviewPanel()}>
                   {props.reviewPanel(() => !reviewContentReady())}
@@ -378,7 +429,7 @@ export function SessionSidePanel(props: {
             </Show>
             <div
               class="size-full min-w-0 h-full bg-background-base"
-              classList={{ hidden: browserOpen() || gitOpen() || reviewOpen() }}
+              classList={{ hidden: browserOpen() || gitOpen() || reviewMounted() }}
             >
               <DragDropProvider
                 onDragStart={handleDragStart}

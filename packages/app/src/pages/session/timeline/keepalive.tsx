@@ -275,8 +275,10 @@ export function createSessionViews() {
               if (e.button === 0 && !e.defaultPrevented) focusCommandScope(e.currentTarget, e.target)
             }}
             class="@container relative shrink-0 flex flex-col min-h-0 h-full bg-background-stronger flex-1 md:flex-none outline-none"
+            classList={{ "will-change-[width]": !frame()?.resizing }}
             style={{
               width: frame()?.panelWidth,
+              transition: frame()?.resizing ? undefined : "width 300ms cubic-bezier(0.16, 1, 0.3, 1)",
               "--session-inset-left": `${frame()?.left ?? 0}px`,
               "--session-inset-right": `${frame()?.right ?? 0}px`,
             }}
