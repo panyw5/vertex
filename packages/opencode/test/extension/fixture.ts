@@ -20,6 +20,7 @@ export async function extensionPackage(
     composerActions?: Array<Record<string, unknown>>
     codeFences?: Array<Record<string, unknown>>
     completions?: Array<Record<string, unknown>>
+    menus?: Array<Record<string, unknown>>
     settings?: Record<string, unknown>
     webExport?: unknown | null
     serverEntry?: string
@@ -62,6 +63,7 @@ export async function extensionPackage(
   if (input.composerActions) contributes.composerActions = input.composerActions
   if (input.codeFences) contributes.codeFences = input.codeFences
   if (input.completions) contributes.completions = input.completions
+  if (input.menus) contributes.menus = input.menus
   if (input.settings) contributes.settings = input.settings
   await Bun.write(
     path.join(root, "package.json"),

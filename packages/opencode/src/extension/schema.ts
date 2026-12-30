@@ -85,6 +85,18 @@ export const CompletionContribution = Schema.Struct({
 }).annotate({ identifier: "ExtensionCompletionContribution" })
 export type CompletionContribution = Types.DeepMutable<Schema.Schema.Type<typeof CompletionContribution>>
 
+// Context-menu item. `targets` stays an open string list (not a literal
+// union) so a host that predates a target value still accepts the manifest;
+// manifest.ts warns about and the host ignores unknown values.
+export const MENU_TARGETS = ["file", "session"] as const
+export type MenuTarget = (typeof MENU_TARGETS)[number]
+
+export const MenuContribution = Schema.Struct({
+  ...ActionContribution.fields,
+  targets: Schema.Array(Schema.String).check(Schema.isLengthBetween(1, 4)),
+}).annotate({ identifier: "ExtensionMenuContribution" })
+export type MenuContribution = Types.DeepMutable<Schema.Schema.Type<typeof MenuContribution>>
+
 export const SettingDefinition = Schema.Struct({
   type: Schema.Literals(["string", "number", "boolean"]),
   title: Schema.String,
@@ -104,6 +116,7 @@ export const Contributes = Schema.Struct({
   composerActions: Schema.optional(Schema.Array(ComposerActionContribution)),
   codeFences: Schema.optional(Schema.Array(CodeFenceContribution)),
   completions: Schema.optional(Schema.Array(CompletionContribution)),
+  menus: Schema.optional(Schema.Array(MenuContribution).check(Schema.isMaxLength(16))),
   settings: Schema.optional(Schema.Record(SettingKey, SettingDefinition)),
 }).annotate({ identifier: "ExtensionContributes" })
 export type Contributes = Types.DeepMutable<Schema.Schema.Type<typeof Contributes>>

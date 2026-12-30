@@ -7,6 +7,7 @@ import {
   type ExtensionCodeFenceContribution,
   type ExtensionCompletionContribution,
   type ExtensionComposerActionContribution,
+  type ExtensionMenuContribution,
 } from "@opencode-ai/sdk/v2"
 import { Context } from "effect"
 import { ExtensionRegistry } from "../../src/extension/registry"
@@ -180,6 +181,48 @@ test("one extension transmits actions, code fences and completions together thro
   const detail = await client.extension.get({ id: "test.all-points" }, { throwOnError: true })
   expect(detail.data?.contributes).toEqual(expected)
   expect(detail.data?.activation).toEqual(["onCompletion:formula"])
+})
+
+test("extension list and detail transmit menus verbatim beside the other UI contributions", async () => {
+  await using tmp = await tmpdir()
+  const answerActions: ExtensionAnswerActionContribution[] = [{ id: "formula", title: "提取公式" }]
+  const composerActions: ExtensionComposerActionContribution[] = [{ id: "formula", title: "插入公式" }]
+  const codeFences: ExtensionCodeFenceContribution[] = [{ id: "formula", title: "公式预览", languages: ["latex"] }]
+  const completions: ExtensionCompletionContribution[] = [{ id: "formula", title: "LaTeX" }]
+  // Unknown targets stay in contributes verbatim; the host filters them and
+  // reports the stable warning code.
+  const menus: ExtensionMenuContribution[] = [
+    { id: "formula", title: "复制相对路径", icon: "copy", targets: ["file"] },
+    { id: "share", title: "分享", targets: ["session", "terminal"] },
+  ]
+  const root = await extensionPackage(tmp.path, {
+    id: "test.menus",
+    activation: ["onCompletion:formula"],
+    fileViewers: null,
+    answerActions,
+    composerActions,
+    codeFences,
+    completions,
+    menus,
+  })
+  const legacy = await extensionPackage(tmp.path, { id: "test.legacy-menus" })
+  await ExtensionRegistry.link(root)
+  await ExtensionRegistry.link(legacy)
+
+  const client = createOpencodeClient({
+    baseUrl: "http://localhost",
+    fetch: (input, init) =>
+      HttpApiApp.webHandler().handler(input instanceof Request ? input : new Request(input, init), context),
+  })
+  const expected = { answerActions, composerActions, codeFences, completions, menus }
+  const list = await client.extension.list(undefined, { throwOnError: true })
+  const item = list.data?.find((entry) => entry.id === "test.menus")
+  expect(item?.contributes).toEqual(expected)
+  expect(item?.warnings).toEqual(["menus.target:terminal"])
+  expect(list.data?.find((entry) => entry.id === "test.legacy-menus")?.contributes).not.toHaveProperty("menus")
+  const detail = await client.extension.get({ id: "test.menus" }, { throwOnError: true })
+  expect(detail.data?.contributes).toEqual(expected)
+  expect(detail.data?.warnings).toEqual(["menus.target:terminal"])
 })
 
 test("retry rejects unknown, disabled, mutating and blocked extensions", async () => {

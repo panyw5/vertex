@@ -220,6 +220,13 @@ export type ExtensionCompletionContribution = {
   title: string
 }
 
+export type ExtensionMenuContribution = {
+  id: string
+  title: string
+  icon?: string
+  targets: Array<string>
+}
+
 export type ExtensionSettingDefinition = {
   type: "string" | "number" | "boolean"
   title: string
@@ -238,6 +245,7 @@ export type ExtensionContributes = {
   composerActions?: Array<ExtensionComposerActionContribution>
   codeFences?: Array<ExtensionCodeFenceContribution>
   completions?: Array<ExtensionCompletionContribution>
+  menus?: Array<ExtensionMenuContribution>
   settings?: {
     [key: string]: unknown | ExtensionSettingDefinition
   }

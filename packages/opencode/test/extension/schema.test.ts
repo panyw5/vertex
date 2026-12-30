@@ -7,8 +7,10 @@ import {
   ComposerActionContribution,
   FileViewerContribution,
   Manifest,
+  MenuContribution,
   PERMISSIONS,
 } from "../../src/extension/schema"
+import { ConfigParse } from "../../src/config/parse"
 
 const viewer = { id: "hello", title: "Hello", extensions: ["hello"] }
 
@@ -92,6 +94,61 @@ describe("extension contribution coexistence", () => {
     expect(Schema.decodeUnknownSync(CompletionContribution)(contributes.completions[0])).toEqual(
       contributes.completions[0],
     )
+  })
+})
+
+describe("extension menu schema", () => {
+  const menu = { id: "copy-relative", title: "复制相对路径", icon: "copy", targets: ["file"] }
+  const decode = Schema.decodeUnknownSync(MenuContribution)
+  const decodeManifest = (contributes: unknown) =>
+    Schema.decodeUnknownSync(Manifest)({ manifestVersion: 1, id: "test.menus", displayName: "Menus", contributes })
+
+  test("retains menus in the complete extension manifest", () => {
+    const menus = [menu, { id: "pin", title: "固定会话", targets: ["session", "file"] }]
+    expect(decodeManifest({ menus }).contributes?.menus).toEqual(menus)
+  })
+
+  test("accepts unknown target strings so newer targets do not reject the manifest", () => {
+    expect(decode({ ...menu, targets: ["file", "terminal"] }).targets).toEqual(["file", "terminal"])
+  })
+
+  test("rejects malformed menu declarations", () => {
+    for (const invalid of [
+      { ...menu, targets: [] },
+      { ...menu, targets: ["file", "session", "a", "b", "c"] },
+      { ...menu, targets: "file" },
+      { ...menu, targets: [1] },
+      { id: menu.id, title: menu.title },
+      { ...menu, title: " " },
+      { ...menu, id: "Copy/Relative" },
+    ]) {
+      expect(() => decode(invalid)).toThrow()
+    }
+  })
+
+  test("caps menus at 16 entries per extension", () => {
+    const menus = Array.from({ length: 17 }, (_, index) => ({ ...menu, id: `menu-${index}` }))
+    expect(decodeManifest({ menus: menus.slice(0, 16) }).contributes?.menus).toHaveLength(16)
+    expect(() => decodeManifest({ menus })).toThrow()
+  })
+
+  test("manifest parsing drops unknown contributes keys instead of rejecting", () => {
+    // ConfigParse only rejects unknown top-level keys; nested structs strip
+    // excess properties. This is what a host without `menus` support does.
+    const manifest = ConfigParse.schema(
+      Manifest,
+      {
+        manifestVersion: 1,
+        id: "test.future",
+        displayName: "Future",
+        contributes: { futureKind: [{ id: "x" }], panels: [{ id: "p", title: "P" }] },
+      },
+      "package.json",
+    )
+    expect(manifest.contributes).toEqual({ panels: [{ id: "p", title: "P" }] })
+    expect(() =>
+      ConfigParse.schema(Manifest, { manifestVersion: 1, id: "test.future", displayName: "F", extra: 1 }, "x"),
+    ).toThrow()
   })
 })
 

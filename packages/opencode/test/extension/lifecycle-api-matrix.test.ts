@@ -129,6 +129,7 @@ const matrix = {
     composerActions: "frontend-realm",
     codeFences: "frontend-realm",
     completions: "frontend-realm",
+    menus: "frontend-realm",
     signal: "frontend-realm",
     host: "frontend-realm",
     storage: "handle",
@@ -154,6 +155,7 @@ test("lifecycle transfer decisions preserve mutable outputs, callbacks and realm
   expect(matrix.webContext.composerActions).toBe("frontend-realm")
   expect(matrix.webContext.codeFences).toBe("frontend-realm")
   expect(matrix.webContext.completions).toBe("frontend-realm")
+  expect(matrix.webContext.menus).toBe("frontend-realm")
 })
 
 // ── Behavioral matrix (T5.3): same semantics under inline and process ─────

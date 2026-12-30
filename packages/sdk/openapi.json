@@ -22954,6 +22954,32 @@
         "required": ["id", "title"],
         "additionalProperties": false
       },
+      "ExtensionMenuContribution": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]*$"
+          },
+          "title": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "icon": {
+            "type": "string"
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 4
+          }
+        },
+        "required": ["id", "title", "targets"],
+        "additionalProperties": false
+      },
       "ExtensionSettingDefinition": {
         "type": "object",
         "properties": {
@@ -23082,6 +23108,13 @@
             "items": {
               "$ref": "#/components/schemas/ExtensionCompletionContribution"
             }
+          },
+          "menus": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExtensionMenuContribution"
+            },
+            "maxItems": 16
           },
           "settings": {
             "type": "object",

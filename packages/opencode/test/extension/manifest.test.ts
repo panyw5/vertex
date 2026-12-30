@@ -164,6 +164,83 @@ describe("extension manifest", () => {
     await rejects(load(clash), /duplicate completion id: formula/)
   })
 
+  test("loads menus with IDs scoped to their own contribution kind", async () => {
+    await using tmp = await tmpdir()
+    const menus = [
+      { id: "hello", title: "复制相对路径", icon: "copy", targets: ["file"] },
+      { id: "pin", title: "固定", targets: ["session", "file"] },
+    ]
+    const root = await extensionPackage(tmp.path, {
+      answerActions: [{ id: "pin", title: "固定回答" }],
+      commands: [{ id: "pin", title: "Pin" }],
+      menus,
+    })
+
+    const manifest = await load(root)
+    expect(manifest.contributes.menus).toEqual(menus)
+    expect(manifest.warnings).toEqual([])
+  })
+
+  test("rejects duplicate menu IDs and duplicate targets", async () => {
+    await using tmp = await tmpdir()
+    const ids = await extensionPackage(tmp.path, {
+      id: "test.menu-ids",
+      menus: [
+        { id: "copy", title: "复制", targets: ["file"] },
+        { id: "copy", title: "再复制", targets: ["session"] },
+      ],
+    })
+    const targets = await extensionPackage(tmp.path, {
+      id: "test.menu-targets",
+      menus: [{ id: "copy", title: "复制", targets: ["file", "file"] }],
+    })
+    const unknownTargets = await extensionPackage(tmp.path, {
+      id: "test.menu-unknown-targets",
+      menus: [{ id: "copy", title: "复制", targets: ["terminal", "terminal"] }],
+    })
+
+    await rejects(load(ids), /duplicate menu id: copy/)
+    await rejects(load(targets), /menu copy has duplicate target: file/)
+    await rejects(load(unknownTargets), /menu copy has duplicate target: terminal/)
+  })
+
+  test("rejects empty target lists and more than 16 menus", async () => {
+    await using tmp = await tmpdir()
+    const empty = await extensionPackage(tmp.path, {
+      id: "test.menu-empty",
+      menus: [{ id: "copy", title: "复制", targets: [] }],
+    })
+    const many = await extensionPackage(tmp.path, {
+      id: "test.menu-many",
+      menus: Array.from({ length: 17 }, (_, index) => ({ id: `m${index}`, title: "M", targets: ["file"] })),
+    })
+
+    await expect(load(empty)).rejects.toThrow()
+    await expect(load(many)).rejects.toThrow()
+  })
+
+  test("warns on unknown menu targets without blocking load", async () => {
+    await using tmp = await tmpdir()
+    const warn = spyOn(Log.create({ service: "extension" }), "warn")
+    const unknown = () => warn.mock.calls.filter(([message]) => message === "extension menu declares an unknown target")
+    try {
+      const menus = [
+        { id: "copy", title: "复制", targets: ["file", "terminal"] },
+        { id: "share", title: "分享", targets: ["terminal", "session", "diff"] },
+      ]
+      const root = await extensionPackage(tmp.path, { id: "test.menu-future", menus })
+      const manifest = await load(root)
+      expect(manifest.contributes.menus).toEqual(menus)
+      expect(manifest.warnings).toEqual(["menus.target:terminal", "menus.target:diff"])
+      expect(unknown()).toEqual([
+        ["extension menu declares an unknown target", { extension: "test.menu-future", target: "terminal" }],
+        ["extension menu declares an unknown target", { extension: "test.menu-future", target: "diff" }],
+      ])
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   test("rejects ids, duplicate viewers, missing matchers and unknown activations", async () => {
     await using tmp = await tmpdir()
     const invalid = await extensionPackage(tmp.path, { id: "Invalid" })

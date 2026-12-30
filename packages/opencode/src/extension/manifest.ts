@@ -10,6 +10,7 @@ import { ConfigParse } from "@/config/parse"
 import { checkPluginCompatibility, extractExportValue, readPluginPackage, resolvePackageFile } from "@/plugin/shared"
 import {
   Manifest,
+  MENU_TARGETS,
   PERMISSIONS,
   SERVER_API_VERSION,
   WEB_API_VERSION,
@@ -103,6 +104,21 @@ function warnUnknownPermissions(manifest: Manifest) {
   }
 }
 
+const KNOWN_MENU_TARGETS: ReadonlySet<string> = new Set(MENU_TARGETS)
+
+// Same forward-compatibility rule as permissions: an unknown menu target is
+// tolerated so a newer manifest still loads on an older host. The host ignores
+// the value; the stable code `menus.target:<value>` reaches Info.warnings.
+function unknownMenuTargets(manifest: Manifest) {
+  const unknown = unique(
+    (manifest.contributes?.menus ?? []).flatMap((menu) =>
+      menu.targets.filter((target) => !KNOWN_MENU_TARGETS.has(target)),
+    ),
+  )
+  for (const target of unknown) log.warn("extension menu declares an unknown target", { extension: manifest.id, target })
+  return unknown.map((target) => `menus.target:${target}`)
+}
+
 async function contentFingerprint(root: string, files: string[]) {
   const parts = await Promise.all(
     files.map(async (file) => {
@@ -150,6 +166,17 @@ function validateContributions(manifest: Manifest) {
     for (const action of actions ?? []) {
       if (seen.has(action.id)) throw new Error(`Extension has duplicate ${kind} action id: ${action.id}`)
       seen.add(action.id)
+    }
+  }
+  // Menu ids are their own namespace, like answer/composer actions.
+  const menus = new Set<string>()
+  for (const menu of contributes.menus ?? []) {
+    if (menus.has(menu.id)) throw new Error(`Extension has duplicate menu id: ${menu.id}`)
+    menus.add(menu.id)
+    const targets = new Set<string>()
+    for (const target of menu.targets) {
+      if (targets.has(target)) throw new Error(`Extension menu ${menu.id} has duplicate target: ${target}`)
+      targets.add(target)
     }
   }
   const fences = new Set<string>()
@@ -249,7 +276,7 @@ export async function load(directory: string, options: { opencodeVersion?: strin
   // part — the server part stays usable and a stable warning code is reported
   // through Info.warnings. `manifestVersion` stays a hard reject via the
   // schema literal.
-  const warnings: string[] = []
+  const warnings: string[] = unknownMenuTargets(manifest)
   let webSkipped = false
   if (manifest.web && manifest.web.apiVersion !== WEB_API_VERSION) {
     webSkipped = true
