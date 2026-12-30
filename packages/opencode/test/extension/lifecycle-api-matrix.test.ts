@@ -214,6 +214,7 @@ export default {
         },
         "signal.check": async (input, ctx) => ({ aborted: ctx.signal.aborted }),
         "disposed.count": async () => ({ service: state.disposed, instance: state.instanceDisposed }),
+        "result.undefined": async () => ({ ok: true, pid: undefined, list: [1, undefined], nested: { gone: undefined } }),
       },
       dispose: () => {
         state.disposed++
@@ -520,6 +521,16 @@ for (const backend of backends) {
 
     test("unknown methods fail with not-found on both backends", async () => {
       await expect(rpc("missing.method")).rejects.toThrow(/Unknown extension RPC method/)
+    test("results with undefined fields follow JSON.stringify on both backends", async () => {
+      // Regression: the process backend rejected `{ pid: undefined }` as "result
+      // is not JSON" while the inline backend returned it with the field dropped.
+      expect(JSON.parse(JSON.stringify(await rpc("result.undefined")))).toEqual({
+        ok: true,
+        list: [1, null],
+        nested: {},
+      })
+    })
+
     })
 
     test("rpc context carries directory and the request signal", async () => {

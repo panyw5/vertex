@@ -481,9 +481,9 @@ export async function loadExtensionApplication(
   ): Promise<RpcResult> {
     const handler = handlers?.[method]
     if (!handler) return { status: "notFound" }
+    let value: unknown
     try {
-      const value = await handler(input, { directory, signal })
-      return { status: "ok", value: (value ?? null) as Schema.Json }
+      value = await handler(input, { directory, signal })
     } catch (cause) {
       const rpc = duckRpcError(cause)
       if (rpc) return { status: "error", code: rpc.code, message: rpc.message }
@@ -491,6 +491,18 @@ export async function loadExtensionApplication(
       // surfaces the same failure text the inline backend would (matrix parity:
       // `fail.raw` must still read "raw boom" under process isolation).
       return { status: "error", code: "extension_error", message: message(cause) }
+    }
+    // The inline backend answers over HTTP with JSON.stringify, which drops
+    // undefined fields and maps undefined array entries to null. The control
+    // protocol accepts only strict JSON, so normalize identically here; a
+    // handler returning `{ pid: x ?? undefined }` must not fail only under
+    // process isolation.
+    try {
+      const text = JSON.stringify(value ?? null)
+      return { status: "ok", value: (text === undefined ? null : JSON.parse(text)) as Schema.Json }
+    } catch (cause) {
+      stderr(`rpc-result-not-json method=${method} ${message(cause)}`)
+      return { status: "error", code: "extension_error", message: `RPC ${method} returned a value that is not JSON` }
     }
   }
 
