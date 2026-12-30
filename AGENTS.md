@@ -1,8 +1,12 @@
 # Repo
 
-push ONLY to my fork `panyw5/opencode`, except for extension releases to `panyw5/open-extensions` as permitted below.
+This is Vertex (`panyw5/vertex`). It was split from the OpenCode fork `panyw5/opencode` and is maintained separately.
 
-run github action only with my fork `panyw5/opencode`, except for extension releases to `panyw5/open-extensions` as permitted below.
+push ONLY to `panyw5/vertex` (remote `origin`), except for extension releases to `panyw5/open-extensions` as permitted below.
+
+run github action only with `panyw5/vertex`, except for extension releases to `panyw5/open-extensions` as permitted below.
+
+The `opencode` remote (`panyw5/opencode`) is fetch-only for pulling fixes. Never push to it from this repository.
 
 ## Extension release exception (panyw5/open-extensions)
 
@@ -10,7 +14,7 @@ run github action only with my fork `panyw5/opencode`, except for extension rele
 - For extension releases to `panyw5/open-extensions`, you may push extension source and release metadata (including `stable.json`), create tags and GitHub Releases, and upload extension packages (`.tgz`).
 - `script/extension-publish.ts <name>` automates this flow (build → sync source → pack → Release asset → `stable.json` → push).
 - You may run GitHub Actions in `panyw5/open-extensions` to build, test, or publish extensions.
-- This exception does not permit pushing the main OpenCode project to any repository other than `panyw5/opencode`, or publishing to any other extension repository.
+- This exception does not permit pushing the main Vertex project to any repository other than `panyw5/vertex`, or publishing to any other extension repository.
 
 # MANDATORY RULES
 
