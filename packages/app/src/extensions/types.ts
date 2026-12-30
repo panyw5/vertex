@@ -35,6 +35,13 @@ export type AnswerActionDeclaration = {
 
 export type ComposerActionDeclaration = AnswerActionDeclaration
 
+export type MenuDeclaration = {
+  id: string
+  title: string
+  icon?: string
+  targets: string[]
+}
+
 export type CodeFenceDeclaration = { id: string; title: string; languages: string[] }
 
 export type CompletionDeclaration = {
@@ -89,6 +96,7 @@ export type ExtensionInfo = {
     panels?: PanelDeclaration[]
     answerActions?: AnswerActionDeclaration[]
     composerActions?: ComposerActionDeclaration[]
+    menus?: MenuDeclaration[]
     codeFences?: CodeFenceDeclaration[]
     completions?: CompletionDeclaration[]
     settings?: Record<string, SettingDefinition>

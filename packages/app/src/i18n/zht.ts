@@ -105,6 +105,8 @@ export const dict = {
   "extensions.composer.failed": "插入失敗，請檢查輸入框後重試。",
   "extensions.composer.changed": "草稿或選取範圍已變更，請重新選擇插入位置。",
   "extensions.answer.unavailable": "請加寬視窗以開啟側欄面板。",
+  "extensions.menu.group": "擴充功能",
+  "extensions.menu.failed": "選單操作失敗，請重試。",
   "config.extensions.install.settings": "設定",
   "config.extensions.install.upgrade": "新版本",
   "config.extensions.install.downgrade": "降級：請確認較舊版本",

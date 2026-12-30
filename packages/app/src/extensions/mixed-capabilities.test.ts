@@ -12,6 +12,7 @@ import {
 } from "./completion-registry"
 import { createComposerActionManager } from "./composer-actions"
 import type { WebExtensionContext } from "./context"
+import { createMenuActionManager } from "./menu-actions"
 import type { ExtensionInfo } from "./types"
 
 const extensionID = "acme.mixed-suite"
@@ -31,6 +32,7 @@ const mixedManifest = (): ExtensionInfo => ({
     panels: [{ id: "formulas", title: "Formulas" }],
     answerActions: [{ id: "extract", title: "Extract formulas" }],
     composerActions: [{ id: "template", title: "Insert template" }],
+    menus: [{ id: "copy-path", title: "Copy relative path", icon: "copy", targets: ["file", "session"] }],
     codeFences: [{ id: "chart", title: "Chart preview", languages: ["chart"] }],
     completions: [{ id: "latex", title: "LaTeX completion" }],
   },
@@ -46,6 +48,7 @@ function setupMixedHost(activate: (ctx: WebExtensionContext) => unknown) {
   const manifest = mixedManifest()
   const answers = createAnswerActionManager()
   const composers = createComposerActionManager()
+  const menus = createMenuActionManager()
   const panels = new Map<string, () => boolean>()
   const reportedMissing: MissingContribution[][] = []
   const styleEvents: string[] = []
@@ -86,6 +89,7 @@ function setupMixedHost(activate: (ctx: WebExtensionContext) => unknown) {
       },
       registerAnswerAction: (item, action, valid) => answers.register(item.id, action, valid),
       registerComposerAction: (item, action, valid) => composers.register(item.id, action, valid),
+      registerMenuAction: (item, action, valid) => menus.register(item.id, action, valid),
       registerCodeFence: (item, contribution, valid) => {
         fenceEvents.push(`add:${contribution.id}`)
         const disposeFence = fences.register(item, contribution, valid)
@@ -104,6 +108,7 @@ function setupMixedHost(activate: (ctx: WebExtensionContext) => unknown) {
       onActivationFailed: (id) => {
         answers.activationFailed(id)
         composers.activationFailed(id)
+        menus.activationFailed(id)
       },
       onMissingContributions: (_manifest, missing) => reportedMissing.push(missing),
       callRpc: async () => undefined,
@@ -134,6 +139,10 @@ function setupMixedHost(activate: (ctx: WebExtensionContext) => unknown) {
       available,
       activate: () => activateByID(manifest.id),
     })
+    menus.define(manifest, {
+      available,
+      activate: () => activateByID(manifest.id),
+    })
     const placeholderCompletion = {
       extensionID: manifest.id,
       id: "latex",
@@ -152,6 +161,7 @@ function setupMixedHost(activate: (ctx: WebExtensionContext) => unknown) {
       disposed = true
       answers.remove(manifest.id)
       composers.remove(manifest.id)
+      menus.remove(manifest.id)
       fences.remove(manifest.id)
       await manager.deactivate(manifest.id)
       disposeCompletionPlaceholder()
@@ -162,6 +172,7 @@ function setupMixedHost(activate: (ctx: WebExtensionContext) => unknown) {
       manifest,
       answers,
       composers,
+      menus,
       fences,
       manager,
       importModule,
@@ -174,10 +185,11 @@ function setupMixedHost(activate: (ctx: WebExtensionContext) => unknown) {
 }
 
 describe("mixed extension capabilities integration", () => {
-  test("single extension combines completions, answerActions, composerActions and codeFences through activation and teardown", async () => {
+  test("single extension combines completions, answerActions, composerActions, menus and codeFences through activation and teardown", async () => {
     const cleaned = mock(() => {})
     const openedPanels: Array<{ id: string; key: string; state?: Record<string, string> }> = []
     const insertedTexts: string[] = []
+    const menuTargets: unknown[] = []
 
     const host = setupMixedHost((ctx) => {
       ctx.panels.register({ id: "formulas", component: () => null })
@@ -191,6 +203,12 @@ describe("mixed extension capabilities integration", () => {
         id: "template",
         async run({ composer }) {
           await composer.insertText("$$E=mc^2$$")
+        },
+      })
+      ctx.menus?.register({
+        id: "copy-path",
+        run({ target }) {
+          menuTargets.push(target)
         },
       })
       ctx.codeFences?.register({
@@ -223,6 +241,8 @@ describe("mixed extension capabilities integration", () => {
       expect(host.importModule).toHaveBeenCalledTimes(0)
       expect(host.answers.answerActions().map((item) => item.id)).toEqual(["extract"])
       expect(host.composers.composerActions().map((item) => item.id)).toEqual(["template"])
+      expect(host.menus.menuActions("file").map((item) => item.id)).toEqual(["copy-path"])
+      expect(host.menus.menuActions("session").map((item) => item.id)).toEqual(["copy-path"])
       if (!isServer) expect(host.fences.resolver.resolve("chart")).toBeDefined()
       expect(getCompletion(extensionID, "latex")).toBeDefined()
 
@@ -274,6 +294,17 @@ describe("mixed extension capabilities integration", () => {
       })
       expect(insertedTexts).toEqual(["$$E=mc^2$$"])
 
+      // 4b. Menu action reuses the activated extension and receives the frozen target snapshot.
+      await host.menus.runMenu({
+        scope,
+        extensionID,
+        id: "copy-path",
+        target: { kind: "file", directory: "/workspace", path: "src/app.ts", sessionID: "session-1" },
+        valid: () => true,
+      })
+      expect(host.importModule).toHaveBeenCalledTimes(1)
+      expect(menuTargets).toEqual([{ kind: "file", directory: "/workspace", path: "src/app.ts", sessionID: "session-1" }])
+
       // 5. Code fence registration is active and mounts cleanly in browser mode.
       expect(host.fenceEvents).toEqual(["add:chart"])
       if (!isServer && typeof document !== "undefined") {
@@ -293,6 +324,8 @@ describe("mixed extension capabilities integration", () => {
       expect(host.fenceEvents).toEqual(["add:chart", "remove:chart"])
       expect(host.answers.answerActions()).toEqual([])
       expect(host.composers.composerActions()).toEqual([])
+      expect(host.menus.menuActions("file")).toEqual([])
+      expect(host.menus.menuActions("session")).toEqual([])
       if (!isServer) expect(host.fences.resolver.resolve("chart")).toBeUndefined()
       expect(getCompletion(extensionID, "latex")).toBeUndefined()
       expect(
@@ -308,7 +341,7 @@ describe("mixed extension capabilities integration", () => {
     }
   })
 
-  test("missingContributions audits answerActions, composerActions, codeFences and completions together", () => {
+  test("missingContributions audits answerActions, composerActions, menus, codeFences and completions together", () => {
     const manifest = mixedManifest()
     const missing = missingContributions(manifest, {
       fileViewers: new Set(),
@@ -317,11 +350,13 @@ describe("mixed extension capabilities integration", () => {
       commands: new Set(),
       answerActions: new Set(),
       composerActions: new Set(["template"]),
+      menus: new Set(),
       codeFences: new Set(),
       completions: new Set(),
     })
     expect(missing).toEqual([
       { kind: "answerActions", id: "extract" },
+      { kind: "menus", id: "copy-path" },
       { kind: "codeFences", id: "chart" },
       { kind: "completions", id: "latex" },
     ])

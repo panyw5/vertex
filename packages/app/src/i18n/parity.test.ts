@@ -156,4 +156,14 @@ describe("i18n parity", () => {
       }
     }
   })
+
+  test("English, Simplified Chinese, and Traditional Chinese cover extension menu keys", () => {
+    const menuKeys = ["extensions.menu.group", "extensions.menu.failed"] as const
+    for (const locale of [en, zh, zht]) {
+      for (const key of menuKeys) expect(locale[key]?.trim()).toBeTruthy()
+    }
+    for (const locale of [zh, zht]) {
+      for (const key of menuKeys) expect(locale[key]).not.toBe(en[key])
+    }
+  })
 })

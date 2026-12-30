@@ -45,6 +45,7 @@ import { decode64 } from "@/utils/base64"
 import { ensureSessionProfile, startSessionProfile } from "@/utils/session-profile"
 import { sessionPermissionRequest } from "../session/composer/session-request-tree"
 import { working } from "@opencode-ai/ui/session-activity"
+import { ExtensionMenuSection, type ExtensionMenuSnapshot } from "@/extensions/menu-section"
 import {
   hasProjectPermissions,
   isScheduledSessionTitle,
@@ -1174,6 +1175,27 @@ export const SessionItem = (props: SessionItemProps): JSX.Element => {
   )
 
   const hasForks = createMemo(() => (props.forkCount ?? 0) > 0)
+  const [menuSnapshot, setMenuSnapshot] = createSignal<ExtensionMenuSnapshot | undefined>()
+  const captureMenuSnapshot = () => {
+    const url = globalSDK.url
+    const client = globalSDK.client
+    const directory = props.session.directory
+    const sessionID = props.session.id
+    console.debug(`[extension-menu] sidebar-session snapshot captured directory=${directory} session=${sessionID}`)
+    setMenuSnapshot({
+      scope: JSON.stringify(["sidebar-session", url, directory, sessionID]),
+      target: {
+        kind: "session",
+        directory,
+        sessionID,
+      },
+      valid: () => {
+        if (globalSDK.url !== url || globalSDK.client !== client) return false
+        const current = globalSync.session.info.get(directory, sessionID)
+        return Boolean(current && !current.time?.archived)
+      },
+    })
+  }
   const forkToggleLabel = createMemo(() =>
     language.t(props.forksExpanded ? "sidebar.session.forks.collapse" : "sidebar.session.forks.expand", {
       count: props.forkCount ?? 0,
@@ -1185,7 +1207,10 @@ export const SessionItem = (props: SessionItemProps): JSX.Element => {
       modal
       onOpenChange={(open) => {
         contextMenuOpen = open
-        if (open) closeHoverNow()
+        if (open) {
+          closeHoverNow()
+          captureMenuSnapshot()
+        }
       }}
     >
       <Popover
@@ -1514,6 +1539,7 @@ export const SessionItem = (props: SessionItemProps): JSX.Element => {
             </ContextMenu.Icon>
             <ContextMenu.ItemLabel>{language.t("common.archive")}</ContextMenu.ItemLabel>
           </ContextMenu.Item>
+          <ExtensionMenuSection kind="session" snapshot={menuSnapshot} />
         </ContextMenu.Content>
       </ContextMenu.Portal>
       <Show when={archiveConfirm.open}>

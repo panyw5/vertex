@@ -12,10 +12,10 @@ type RunInput = {
 }
 
 export function createComposerActionManager() {
-  const { define, remove, register, activationFailed, list, busy, cancel, run } = createActionManager<ComposerAction>(
-    "composerActions",
-    "Composer action",
-  )
+  const { define, remove, register, activationFailed, list, busy, cancel, run } = createActionManager<
+    ComposerAction,
+    "composerActions"
+  >("composerActions", "Composer action")
 
   function runComposer({ scope, extensionID, id, directory, sessionID, valid, insertText }: RunInput) {
     let used = false

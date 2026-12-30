@@ -2042,6 +2042,8 @@ export const dict = {
   "extensions.composer.failed": "Could not insert text. Check the editor and try again.",
   "extensions.composer.changed": "Your draft or selection changed. Choose an insertion point and try again.",
   "extensions.answer.unavailable": "Widen the window to open this panel.",
+  "extensions.menu.group": "Extensions",
+  "extensions.menu.failed": "Menu action failed. Try again.",
   "common.learnMore": "Learn more",
   "common.rename": "Rename",
   "common.reset": "Reset",

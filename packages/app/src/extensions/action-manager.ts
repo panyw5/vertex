@@ -1,25 +1,38 @@
 import { createSignal } from "solid-js"
 import { createStore } from "solid-js/store"
-import type { ExtensionInfo } from "./types"
+import type {
+  AnswerActionDeclaration,
+  ComposerActionDeclaration,
+  ExtensionInfo,
+  MenuDeclaration,
+} from "./types"
 
-type ActionEntry = { extensionID: string; id: string; title: string; icon?: string }
-type Target = { scope: string; extensionID: string; id: string; turnID?: string }
+type ContributionDeclarationMap = {
+  answerActions: AnswerActionDeclaration
+  composerActions: ComposerActionDeclaration
+  menus: MenuDeclaration
+}
+type ActionContribution = keyof ContributionDeclarationMap
+type Target = { scope: string; extensionID: string; id: string; key?: string }
 type Registration<A> = { action: A; valid: () => boolean; disposed: boolean }
 type Hooks = {
   available: () => boolean
   activate: () => Promise<void>
 }
 type Invocation = Target & {
-  key: string
+  invocationKey: string
   controller: AbortController
 }
 
-const busyKey = ({ scope, turnID, extensionID, id }: Target) => JSON.stringify([scope, turnID, extensionID, id])
+const busyKey = ({ scope, key, extensionID, id }: Target) => JSON.stringify([scope, key, extensionID, id])
 
-export function createActionManager<A extends { id: string; run: unknown }, H extends Hooks = Hooks>(
-  contribution: "answerActions" | "composerActions",
-  label: "Answer action" | "Composer action",
-) {
+export function createActionManager<
+  A extends { id: string; run: unknown },
+  C extends ActionContribution = ActionContribution,
+  H extends Hooks = Hooks,
+>(contribution: C, label: "Answer action" | "Composer action" | "Menu action") {
+  type Declaration = ContributionDeclarationMap[C]
+  type ActionEntry = Declaration & { extensionID: string }
   type Definition = { manifest: ExtensionInfo; registrations: Map<string, Registration<A>>; hooks: H }
   const name = label.toLowerCase()
   const abortError = () => new DOMException(`${label} is no longer current`, "AbortError")
@@ -28,11 +41,13 @@ export function createActionManager<A extends { id: string; run: unknown }, H ex
   const [revision, setRevision] = createSignal(0)
   const [busy, setBusy] = createStore<Record<string, true | undefined>>({})
   const changed = () => setRevision((value) => value + 1)
+  const declaredEntries = (manifest: ExtensionInfo): Declaration[] =>
+    (manifest.contributes[contribution] as Declaration[] | undefined) ?? []
 
   function finish(call: Invocation) {
-    if (invocations.get(call.key) !== call) return
-    invocations.delete(call.key)
-    setBusy(call.key, undefined)
+    if (invocations.get(call.invocationKey) !== call) return
+    invocations.delete(call.invocationKey)
+    setBusy(call.invocationKey, undefined)
   }
 
   function cancel(matches: (call: Target) => boolean) {
@@ -58,7 +73,7 @@ export function createActionManager<A extends { id: string; run: unknown }, H ex
   function register(extensionID: string, action: A, valid: () => boolean) {
     const definition = definitions.get(extensionID)
     const id = action.id
-    if (!definition?.manifest.contributes[contribution]?.some((entry) => entry.id === id)) {
+    if (!definition || !declaredEntries(definition.manifest).some((entry) => entry.id === id)) {
       throw new Error(`Extension registered undeclared ${name}: ${id}`)
     }
     const previous = definition.registrations.get(id)
@@ -84,16 +99,20 @@ export function createActionManager<A extends { id: string; run: unknown }, H ex
     changed()
   }
 
-  function list(): ActionEntry[] {
+  function listEntries(): Array<{ manifest: ExtensionInfo; entry: Declaration }> {
     revision()
     return [...definitions.keys()].sort().flatMap((extensionID) => {
       const definition = definitions.get(extensionID)!
       if (!definition.hooks.available()) return []
-      return (definition.manifest.contributes[contribution] ?? []).flatMap((entry) => {
+      return declaredEntries(definition.manifest).flatMap((entry) => {
         if (definition.registrations.get(entry.id)?.disposed) return []
-        return [{ ...entry, extensionID }]
+        return [{ manifest: definition.manifest, entry }]
       })
     })
+  }
+
+  function list(): ActionEntry[] {
+    return listEntries().map(({ manifest, entry }) => ({ ...entry, extensionID: manifest.id }))
   }
 
   async function run(
@@ -106,21 +125,21 @@ export function createActionManager<A extends { id: string; run: unknown }, H ex
       hooks: H
     }) => void | Promise<void>,
   ) {
-    const { scope, turnID, extensionID, id, valid } = target
-    const key = busyKey(target)
-    if (invocations.has(key)) return
+    const { scope, key, extensionID, id, valid } = target
+    const invocationKey = busyKey(target)
+    if (invocations.has(invocationKey)) return
     const definition = definitions.get(extensionID)
     if (!definition?.hooks.available() || !valid()) throw abortError()
-    if (!definition.manifest.contributes[contribution]?.some((entry) => entry.id === id)) {
+    if (!declaredEntries(definition.manifest).some((entry) => entry.id === id)) {
       throw new Error(`Undeclared ${name}: ${extensionID}/${id}`)
     }
     if (definition.registrations.get(id)?.disposed) throw abortError()
 
     const controller = new AbortController()
     const signal = controller.signal
-    const call = { key, scope, turnID, extensionID, id, controller }
+    const call: Invocation = { invocationKey, scope, key, extensionID, id, controller }
     const current = () =>
-      invocations.get(key) === call &&
+      invocations.get(invocationKey) === call &&
       definitions.get(extensionID) === definition &&
       definition.hooks.available() &&
       valid()
@@ -156,8 +175,8 @@ export function createActionManager<A extends { id: string; run: unknown }, H ex
     const { promise: aborted, reject } = Promise.withResolvers<never>()
     const onAbort = () => reject(signal.reason)
     signal.addEventListener("abort", onAbort, { once: true })
-    invocations.set(key, call)
-    setBusy(key, true)
+    invocations.set(invocationKey, call)
+    setBusy(invocationKey, true)
     try {
       await Promise.race([aborted, execute()])
       assertCurrent()
@@ -176,6 +195,7 @@ export function createActionManager<A extends { id: string; run: unknown }, H ex
     register,
     activationFailed,
     list,
+    listEntries,
     busy: (target: Target) => busy[busyKey(target)] === true,
     cancel,
     run,

@@ -49,10 +49,11 @@ import {
   importExtensionModule,
 } from "./activation"
 import { answerActionManager } from "./answer-actions"
+import { commandContextRegistry } from "./command-context"
 import { composerActionManager } from "./composer-actions"
 import { codeFenceErrorName, createCodeFences } from "./code-fences"
 import { extensionDefinition } from "./definition"
-import { createExtensionCommandHandler } from "./command"
+import { createExtensionCommandHandler, createExtensionCommandPlaceholder } from "./command"
 import { getCompletion, registerCompletion, type CompletionQuery } from "./completion-registry"
 import {
   declaredCommand,
@@ -62,7 +63,10 @@ import {
   declaredViewer,
   extensionCommandID,
   extensionViewerID,
+  type CommandContext,
+  type ExtensionCommandSource,
 } from "./context"
+import { menuActionManager } from "./menu-actions"
 import { installExtensionHostModules } from "./modules"
 import { extensionToolRendererNames } from "./id"
 import { extensionScopedMount, requestExtensionDisable } from "./mount"
@@ -262,6 +266,17 @@ export function ExtensionHostProvider(props: ParentProps) {
   // manifest are replaced by the real ones on activation and restored on
   // deactivation, mirroring registerTool's restore-previous semantics.
   const [commandOptions, setCommandOptions] = createSignal<ReadonlyMap<string, CommandOption>>(new Map())
+  type CommandRunner = (source?: ExtensionCommandSource, context?: CommandContext) => Promise<void>
+  const commandRunners = new Map<string, CommandRunner>()
+  const putCommandRunner = (id: string, runner: CommandRunner) => {
+    const previous = commandRunners.get(id)
+    commandRunners.set(id, runner)
+    return () => {
+      if (commandRunners.get(id) !== runner) return
+      if (previous) commandRunners.set(id, previous)
+      else commandRunners.delete(id)
+    }
+  }
   const putCommandOption = (id: string, option: CommandOption) => {
     const previous = commandOptions().get(id)
     setCommandOptions((current) => new Map(current).set(id, option))
@@ -429,29 +444,40 @@ export function ExtensionHostProvider(props: ParentProps) {
     },
     registerAnswerAction: (manifest, action, valid) => answerActionManager.register(manifest.id, action, valid),
     registerComposerAction: (manifest, action, valid) => composerActionManager.register(manifest.id, action, valid),
+    registerMenuAction: (manifest, action, valid) => menuActionManager.register(manifest.id, action, valid),
     registerCodeFence: (manifest, contribution, valid) => codeFences.register(manifest, contribution, valid),
     onActivationFailed(id) {
       answerActionManager.activationFailed(id)
       composerActionManager.activationFailed(id)
+      menuActionManager.activationFailed(id)
     },
     registerCommand(manifest, contribution) {
       const declared = declaredCommand(manifest, contribution.id)
       if (!declared) throw new Error(`Extension registered undeclared command: ${contribution.id}`)
       const id = extensionCommandID(manifest.id, contribution.id)
-      return putCommandOption(id, {
+      const runner = createExtensionCommandHandler({
+        extensionID: manifest.id,
+        commandID: contribution.id,
+        title: declared.title,
+        run: (source, context) => contribution.run(source, context),
+        toast: showToast,
+      })
+      const disposeRunner = putCommandRunner(id, runner)
+      const disposeOption = putCommandOption(id, {
         id,
         title: declared.title,
         category: declared.category,
         keybind: declared.keybind,
         slash: declared.slash,
-        onSelect: createExtensionCommandHandler({
-          extensionID: manifest.id,
-          commandID: contribution.id,
-          title: declared.title,
-          run: (source) => contribution.run(source),
-          toast: showToast,
-        }),
+        onSelect: (source) => {
+          const context = commandContextRegistry.snapshot()
+          return runner(source, context)
+        },
       })
+      return () => {
+        disposeRunner()
+        disposeOption()
+      }
     },
     registerCompletion(manifest, contribution) {
       const declared = declaredCompletion(manifest, contribution.id)
@@ -575,6 +601,7 @@ export function ExtensionHostProvider(props: ParentProps) {
   const removeActions = (id: string) => {
     answerActionManager.remove(id)
     composerActionManager.remove(id)
+    menuActionManager.remove(id)
   }
 
   const clearPlaceholders = (id: string) => {
@@ -611,7 +638,11 @@ export function ExtensionHostProvider(props: ParentProps) {
     if (!item.enabled || item.state !== "ready" || mode().disabled) return
     if (!item.web?.entry) return
     codeFences.define(item)
-    if (item.contributes.answerActions?.length || item.contributes.composerActions?.length) {
+    if (
+      item.contributes.answerActions?.length ||
+      item.contributes.composerActions?.length ||
+      item.contributes.menus?.length
+    ) {
       const url = globalSDK.url
       const client = globalSDK.client
       const available = () => !disposed && !mode().disabled && globalSDK.url === url && globalSDK.client === client
@@ -628,6 +659,7 @@ export function ExtensionHostProvider(props: ParentProps) {
         })
       }
       if (item.contributes.composerActions?.length) composerActionManager.define(item, hooks)
+      if (item.contributes.menus?.length) menuActionManager.define(item, hooks)
     }
     const viewerPlaceholders = (item.contributes.fileViewers ?? []).map((viewer) =>
       registerFileViewer({
@@ -686,12 +718,12 @@ export function ExtensionHostProvider(props: ParentProps) {
         category: declared.category,
         keybind: declared.keybind,
         slash: declared.slash,
-        onSelect: async (source) => {
-          await activate(item.id)
-          const live = commandOptions().get(id)
-          if (live && live !== option) await live.onSelect?.(source)
-          else console.warn(`[extension-host] command unavailable id=${id}`)
-        },
+        onSelect: createExtensionCommandPlaceholder({
+          id,
+          snapshot: () => commandContextRegistry.snapshot(),
+          activate: () => activate(item.id),
+          resolve: () => commandRunners.get(id),
+        }),
       }
       return putCommandOption(id, option)
     })
@@ -845,6 +877,7 @@ export function ExtensionHostProvider(props: ParentProps) {
       if (scope.disabled) {
         answerActionManager.cancelAll()
         composerActionManager.cancelAll()
+        menuActionManager.cancelAll()
       }
       await connectionCleanup
       if (isStale()) return stale()

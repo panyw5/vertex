@@ -61,7 +61,10 @@ import { usePlatform } from "@/context/platform"
 import { useSettings } from "@/context/settings"
 import { useSync } from "@/context/sync"
 import { useSDK } from "@/context/sdk"
+import { useGlobalSDK } from "@/context/global-sdk"
 import { useGlobalSync } from "@/context/global-sync"
+import { normalizeRelativeMenuPath } from "@/extensions/menu-actions"
+import { ExtensionMenuSection, type ExtensionMenuSnapshot } from "@/extensions/menu-section"
 import { markSessionProfile } from "@/utils/session-profile"
 import { useComponentMountProfile } from "@/utils/component-mount-profile"
 import { SessionSelectionToolbar } from "@/components/session-selection-toolbar"
@@ -281,6 +284,10 @@ const localFileSizes = new Map<string, number>()
 
 function TimelineDiffSummaryRow(props: {
   active: boolean
+  sessionID: string
+  userMessageID: string
+  isSessionActive: () => boolean
+  hasTurnDiff: (userMessageID: string, file: string) => boolean
   diffs: SummaryDiff[]
   onReviewDiff?: (file: string, event: MouseEvent) => void
   onReviewAll?: () => void
@@ -291,6 +298,8 @@ function TimelineDiffSummaryRow(props: {
 }) {
   const language = useLanguage()
   const sync = useSync()
+  const sdk = useSDK()
+  const globalSDK = useGlobalSDK()
   const platform = usePlatform()
   const [columns, setColumns] = createSignal(4)
   const capacity = createMemo(() => columns() * 2)
@@ -350,92 +359,133 @@ function TimelineDiffSummaryRow(props: {
       </div>
       <div ref={grid} data-component="session-turn-diffs-content">
         <For each={visible()}>
-          {(diff) => (
-            <ContextMenu modal>
-              <ContextMenu.Trigger
-                as="div"
-                data-slot="session-turn-diff-card-trigger"
-                data-file={diff.file}
-                class="flex min-w-0"
+          {(diff) => {
+            const [menuSnapshot, setMenuSnapshot] = createSignal<ExtensionMenuSnapshot | undefined>()
+            const captureMenuSnapshot = () => {
+              const directory = sdk.directory
+              const relativePath = normalizeRelativeMenuPath(directory, diff.file)
+              if (!relativePath) {
+                console.debug(`[extension-menu] turn-diff snapshot skipped file=${diff.file}`)
+                setMenuSnapshot(undefined)
+                return
+              }
+              const url = globalSDK.url
+              const client = globalSDK.client
+              const sessionID = props.sessionID
+              const turnID = props.userMessageID
+              const rawFile = diff.file
+              console.debug(
+                `[extension-menu] turn-diff snapshot captured directory=${directory} path=${relativePath} session=${sessionID} turn=${turnID}`,
+              )
+              setMenuSnapshot({
+                scope: JSON.stringify(["turn-diff", url, directory, sessionID, turnID]),
+                target: {
+                  kind: "file",
+                  directory,
+                  path: relativePath,
+                  sessionID,
+                },
+                valid: () =>
+                  globalSDK.url === url &&
+                  globalSDK.client === client &&
+                  props.isSessionActive() &&
+                  sdk.directory === directory &&
+                  props.hasTurnDiff(turnID, rawFile),
+              })
+            }
+            return (
+              <ContextMenu
+                modal
+                onOpenChange={(open) => {
+                  if (open) captureMenuSnapshot()
+                }}
               >
-                <button
-                  type="button"
-                  data-slot="session-turn-diff-card"
-                  aria-label={diff.file}
-                  title={diff.file}
-                  onClick={(event) => props.onReviewDiff?.(diff.file, event)}
+                <ContextMenu.Trigger
+                  as="div"
+                  data-slot="session-turn-diff-card-trigger"
+                  data-file={diff.file}
+                  class="flex min-w-0"
                 >
-                  <FileIcon node={{ path: diff.file, type: "file" }} class="size-8 shrink-0" />
-                  <span data-slot="session-turn-diff-details">
-                    <span data-slot="session-turn-diff-filename">{getFilename(diff.file)}</span>
-                    <span data-slot="session-turn-diff-meta">
-                      <Show when={diff.status === "added"}>
-                        <span data-slot="session-turn-diff-status" data-status="added">
-                          {language.t("ui.sessionReview.change.added")} +{diff.additions}
-                        </span>
-                      </Show>
-                      <Show when={diff.status === "deleted"}>
-                        <span data-slot="session-turn-diff-status" data-status="deleted">
-                          {language.t("ui.sessionReview.change.removed")}
-                        </span>
-                      </Show>
-                      <Show when={diff.status !== "added" && diff.status !== "deleted"}>
-                        <DiffChanges changes={diff} />
-                      </Show>
-                      <Show when={resolvedSize(diff) !== undefined}>
-                        <span data-slot="session-turn-diff-size">{formatFileSize(resolvedSize(diff)!)}</span>
-                      </Show>
+                  <button
+                    type="button"
+                    data-slot="session-turn-diff-card"
+                    aria-label={diff.file}
+                    title={diff.file}
+                    onClick={(event) => props.onReviewDiff?.(diff.file, event)}
+                  >
+                    <FileIcon node={{ path: diff.file, type: "file" }} class="size-8 shrink-0" />
+                    <span data-slot="session-turn-diff-details">
+                      <span data-slot="session-turn-diff-filename">{getFilename(diff.file)}</span>
+                      <span data-slot="session-turn-diff-meta">
+                        <Show when={diff.status === "added"}>
+                          <span data-slot="session-turn-diff-status" data-status="added">
+                            {language.t("ui.sessionReview.change.added")} +{diff.additions}
+                          </span>
+                        </Show>
+                        <Show when={diff.status === "deleted"}>
+                          <span data-slot="session-turn-diff-status" data-status="deleted">
+                            {language.t("ui.sessionReview.change.removed")}
+                          </span>
+                        </Show>
+                        <Show when={diff.status !== "added" && diff.status !== "deleted"}>
+                          <DiffChanges changes={diff} />
+                        </Show>
+                        <Show when={resolvedSize(diff) !== undefined}>
+                          <span data-slot="session-turn-diff-size">{formatFileSize(resolvedSize(diff)!)}</span>
+                        </Show>
+                      </span>
                     </span>
-                  </span>
-                  <Icon name="chevron-right" size="normal" />
-                </button>
-              </ContextMenu.Trigger>
-              <ContextMenu.Portal>
-                <ContextMenu.Content>
-                  <ContextMenu.Item
-                    data-action="session-turn-diff-preview-file"
-                    data-file={diff.file}
-                    // Deleted files no longer exist, so there is nothing to preview.
-                    disabled={diff.status === "deleted" || !props.onPreviewFile}
-                    onSelect={() => props.onPreviewFile?.(diff.file)}
-                  >
-                    <ContextMenu.Icon>
-                      <span class="flex shrink-0 text-icon-base">
-                        <Icon name="read" size="small" />
-                      </span>
-                    </ContextMenu.Icon>
-                    <ContextMenu.ItemLabel>{language.t("session.fileLink.preview")}</ContextMenu.ItemLabel>
-                  </ContextMenu.Item>
-                  <ContextMenu.Item
-                    data-action="session-turn-diff-reveal-file"
-                    data-file={diff.file}
-                    disabled={!props.onRevealFile || !(props.canRevealFile?.() ?? false)}
-                    onSelect={() => props.onRevealFile?.(diff.file)}
-                  >
-                    <ContextMenu.Icon>
-                      <span class="flex shrink-0 text-icon-base">
-                        <Icon name="folder" size="small" />
-                      </span>
-                    </ContextMenu.Icon>
-                    <ContextMenu.ItemLabel>{language.t("session.fileLink.openFolder")}</ContextMenu.ItemLabel>
-                  </ContextMenu.Item>
-                  <ContextMenu.Item
-                    data-action="session-turn-diff-copy-file-path"
-                    data-file={diff.file}
-                    disabled={!props.onCopyFilePath}
-                    onSelect={() => props.onCopyFilePath?.(diff.file)}
-                  >
-                    <ContextMenu.Icon>
-                      <span class="flex shrink-0 text-icon-base">
-                        <Icon name="copy" size="small" />
-                      </span>
-                    </ContextMenu.Icon>
-                    <ContextMenu.ItemLabel>{language.t("session.fileLink.copyPath")}</ContextMenu.ItemLabel>
-                  </ContextMenu.Item>
-                </ContextMenu.Content>
-              </ContextMenu.Portal>
-            </ContextMenu>
-          )}
+                    <Icon name="chevron-right" size="normal" />
+                  </button>
+                </ContextMenu.Trigger>
+                <ContextMenu.Portal>
+                  <ContextMenu.Content>
+                    <ContextMenu.Item
+                      data-action="session-turn-diff-preview-file"
+                      data-file={diff.file}
+                      // Deleted files no longer exist, so there is nothing to preview.
+                      disabled={diff.status === "deleted" || !props.onPreviewFile}
+                      onSelect={() => props.onPreviewFile?.(diff.file)}
+                    >
+                      <ContextMenu.Icon>
+                        <span class="flex shrink-0 text-icon-base">
+                          <Icon name="read" size="small" />
+                        </span>
+                      </ContextMenu.Icon>
+                      <ContextMenu.ItemLabel>{language.t("session.fileLink.preview")}</ContextMenu.ItemLabel>
+                    </ContextMenu.Item>
+                    <ContextMenu.Item
+                      data-action="session-turn-diff-reveal-file"
+                      data-file={diff.file}
+                      disabled={!props.onRevealFile || !(props.canRevealFile?.() ?? false)}
+                      onSelect={() => props.onRevealFile?.(diff.file)}
+                    >
+                      <ContextMenu.Icon>
+                        <span class="flex shrink-0 text-icon-base">
+                          <Icon name="folder" size="small" />
+                        </span>
+                      </ContextMenu.Icon>
+                      <ContextMenu.ItemLabel>{language.t("session.fileLink.openFolder")}</ContextMenu.ItemLabel>
+                    </ContextMenu.Item>
+                    <ContextMenu.Item
+                      data-action="session-turn-diff-copy-file-path"
+                      data-file={diff.file}
+                      disabled={!props.onCopyFilePath}
+                      onSelect={() => props.onCopyFilePath?.(diff.file)}
+                    >
+                      <ContextMenu.Icon>
+                        <span class="flex shrink-0 text-icon-base">
+                          <Icon name="copy" size="small" />
+                        </span>
+                      </ContextMenu.Icon>
+                      <ContextMenu.ItemLabel>{language.t("session.fileLink.copyPath")}</ContextMenu.ItemLabel>
+                    </ContextMenu.Item>
+                    <ExtensionMenuSection kind="file" snapshot={menuSnapshot} />
+                  </ContextMenu.Content>
+                </ContextMenu.Portal>
+              </ContextMenu>
+            )
+          }}
         </For>
         <Show when={overflow()}>
           <button type="button" data-slot="session-turn-diffs-more" onClick={() => props.onReviewAll?.()}>
@@ -524,8 +574,16 @@ export function MessageTimeline(props: {
   // `decideRowVisibility` only.
   const [prewarm, setPrewarm] = createStore<{ key?: string }>({})
   let mounted = true
+  const [mountedSignal, setMountedSignal] = createSignal(true)
+  onCleanup(() => setMountedSignal(false))
   let activation: object | undefined
   const active = () => mounted && props.active
+  const activeReactive = () => mountedSignal() && props.active
+  const hasTurnDiff = (turnID: string, file: string) => {
+    const user = props.userMessages.find((message) => message.id === turnID)
+    const diffs = user?.summary?.diffs
+    return Array.isArray(diffs) && diffs.some((entry) => entry && typeof entry.file === "string" && entry.file === file)
+  }
   const canLayout = () => active() && viewportReady()
 
   useComponentMountProfile(() => ({
@@ -2885,6 +2943,10 @@ export function MessageTimeline(props: {
             <div class="w-full px-4 md:px-5">
               <TimelineDiffSummaryRow
                 active={canLayout()}
+                sessionID={id}
+                userMessageID={item().userMessageID}
+                isSessionActive={activeReactive}
+                hasTurnDiff={hasTurnDiff}
                 diffs={item().diffs}
                 onReviewDiff={(file, event) =>
                   props.onReviewTurnDiff?.({ userMessageID: item().userMessageID, file, event })

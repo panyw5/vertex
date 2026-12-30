@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, on, onCleanup, onMount } from "solid-js"
+import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js"
 import { createStore } from "solid-js/store"
 import { Portal } from "solid-js/web"
 import type { PermissionRequest, Session } from "@opencode-ai/sdk/v2/client"
@@ -70,6 +70,8 @@ import { pickWarmDirectories, shouldFetchTabMeta } from "./session-tab-warm"
 import { useNewSessionWithReference } from "./use-new-session-with-reference"
 import { SessionShareDialog } from "./session-share-dialog"
 import { SessionInfoCard, cleanSessionTitle } from "./session-info-card"
+import { isSessionTargetCurrent } from "@/extensions/menu-actions"
+import { ExtensionMenuSection, type ExtensionMenuSnapshot } from "@/extensions/menu-section"
 
 const SESSION_TAB_PERMISSION_EXIT_MS = 160
 
@@ -1573,8 +1575,45 @@ function SessionTab(props: {
     ))
   }
 
+  const [menuSnapshot, setMenuSnapshot] = createSignal<ExtensionMenuSnapshot | undefined>()
+  const captureMenuSnapshot = () => {
+    const url = globalSDK.url
+    const client = globalSDK.client
+    const directory = props.tab.directory
+    const sessionID = props.tab.id
+    const tabKey = sessionBarKey(props.tab)
+    const hadSessionRecord = Boolean(globalSync.session.info.get(directory, sessionID))
+    console.debug(
+      `[extension-menu] session-tab snapshot captured directory=${directory} session=${sessionID} hadRecord=${String(hadSessionRecord)}`,
+    )
+    setMenuSnapshot({
+      scope: JSON.stringify(["session-tab", url, directory, sessionID]),
+      target: {
+        kind: "session",
+        directory,
+        sessionID,
+      },
+      valid: () => {
+        if (globalSDK.url !== url || globalSDK.client !== client) return false
+        if (!layout.sessionBar.all().some((item) => sessionBarKey(item) === tabKey)) return false
+        const [dirStore] = globalSync.child(directory, { bootstrap: false })
+        return isSessionTargetCurrent({
+          session: globalSync.session.info.get(directory, sessionID),
+          sessionsReady: dirStore.sessions === "ready",
+          hadSessionRecord,
+        })
+      },
+    })
+  }
+
   return (
-    <ContextMenu modal={false} onOpenChange={props.onMenuOpenChange}>
+    <ContextMenu
+      modal={false}
+      onOpenChange={(open) => {
+        if (open) captureMenuSnapshot()
+        props.onMenuOpenChange?.(open)
+      }}
+    >
       <ContextMenu.Trigger
         ref={(el: HTMLElement) => props.onTriggerRef?.(el)}
         as="div"
@@ -1782,6 +1821,7 @@ function SessionTab(props: {
             </ContextMenu.Icon>
             <ContextMenu.ItemLabel>{language.t("share.open")}</ContextMenu.ItemLabel>
           </ContextMenu.Item>
+          <ExtensionMenuSection kind="session" snapshot={menuSnapshot} />
         </ContextMenu.Content>
       </ContextMenu.Portal>
     </ContextMenu>

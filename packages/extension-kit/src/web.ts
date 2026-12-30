@@ -105,9 +105,54 @@ export type PanelContribution = {
   component: Component<PanelProps>
 }
 
+/**
+ * Frozen snapshot of where the user was when the command fired. Captured
+ * synchronously before lazy activation, so it never follows later navigation.
+ * Fields are absent outside a session page (home, settings).
+ */
+export type CommandContext = {
+  /** Absolute workspace directory. */
+  readonly directory?: string
+  readonly sessionID?: string
+  /** Active file tab, when the file preview shows one. `path` is relative to `directory`, `/`-separated. */
+  readonly file?: { readonly directory: string; readonly path: string }
+}
+
 export type CommandContribution = {
   id: string
-  run(source?: CommandSource): void | Promise<void>
+  /** `source: "menu"` means a host command menu, never an extension context menu (see `menus`). */
+  run(source?: CommandSource, context?: CommandContext): void | Promise<void>
+}
+
+/** Where a context-menu item was invoked. New kinds may be added; ignore unknown ones. */
+export type MenuTarget =
+  | {
+      readonly kind: "file"
+      /** Absolute workspace directory. */
+      readonly directory: string
+      /** Relative to `directory`, `/`-separated. Files outside the directory never reach extensions. */
+      readonly path: string
+      readonly sessionID?: string
+      /** 1-based, from file links that cite a line range. */
+      readonly line?: number
+      readonly endLine?: number
+    }
+  | {
+      readonly kind: "session"
+      /** Absolute directory the session belongs to. */
+      readonly directory: string
+      readonly sessionID: string
+    }
+
+export type MenuInvocation = {
+  readonly target: MenuTarget
+  /** Aborted when the extension is disabled or the target disappears. */
+  readonly signal: AbortSignal
+}
+
+export type MenuAction = {
+  id: string
+  run(input: MenuInvocation): void | Promise<void>
 }
 
 export type CodeFenceProps = {
@@ -245,6 +290,10 @@ export type ExtensionContext = {
   }
   readonly codeFences?: {
     register(contribution: CodeFenceContribution): Disposable
+  }
+  /** Context-menu items declared in `contributes.menus`. Absent on hosts without menu support. */
+  readonly menus?: {
+    register(action: MenuAction): Disposable
   }
   readonly composerActions?: {
     register(action: ComposerAction): Disposable

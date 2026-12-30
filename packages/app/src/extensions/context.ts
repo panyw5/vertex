@@ -37,9 +37,42 @@ export type CodeFenceProps = {
 }
 export type CodeFenceContribution = { id: string; component: Component<CodeFenceProps> }
 
+export type CommandContext = {
+  readonly directory?: string
+  readonly sessionID?: string
+  readonly file?: { readonly directory: string; readonly path: string }
+}
+
 export type CommandContribution = {
   id: string
-  run(source?: ExtensionCommandSource): void | Promise<void>
+  run(source?: ExtensionCommandSource, context?: CommandContext): void | Promise<void>
+}
+
+export type MenuTarget =
+  | {
+      readonly kind: "file"
+      readonly directory: string
+      readonly path: string
+      readonly sessionID?: string
+      readonly line?: number
+      readonly endLine?: number
+    }
+  | {
+      readonly kind: "session"
+      readonly directory: string
+      readonly sessionID: string
+    }
+
+export type MenuTargetKind = MenuTarget["kind"]
+
+export type MenuInvocation = {
+  readonly target: MenuTarget
+  readonly signal: AbortSignal
+}
+
+export type MenuAction = {
+  id: string
+  run(input: MenuInvocation): void | Promise<void>
 }
 
 // Mirrors extension-kit/src/web.ts, like the other host contribution types.
@@ -84,6 +117,7 @@ export type WebExtensionContext = Partial<ReturnType<import("./host-services").H
   readonly commands: { register(contribution: CommandContribution): Disposable }
   readonly answerActions?: { register(action: AnswerAction): Disposable }
   readonly composerActions?: { register(action: ComposerAction): Disposable }
+  readonly menus?: { register(action: MenuAction): Disposable }
   readonly codeFences?: { register(contribution: CodeFenceContribution): Disposable }
   readonly completions: { register(contribution: CompletionContribution): Disposable }
   readonly assets: { url(relativePath: string): string }
@@ -122,6 +156,7 @@ export type ContextDeps = {
   registerCommand(contribution: CommandContribution): () => void
   registerAnswerAction?: (action: AnswerAction) => () => void
   registerComposerAction?: (action: ComposerAction) => () => void
+  registerMenuAction?: (action: MenuAction) => () => void
   registerCodeFence?: (contribution: CodeFenceContribution) => () => void
   registerCompletion(contribution: CompletionContribution): () => void
   callRpc(input: {
@@ -162,6 +197,10 @@ export function declaredCommand(manifest: ExtensionInfo, id: string) {
 
 export function declaredAnswerAction(manifest: ExtensionInfo, id: string) {
   return manifest.contributes.answerActions?.find((action) => action.id === id)
+}
+
+export function declaredMenu(manifest: ExtensionInfo, id: string) {
+  return manifest.contributes.menus?.find((menu) => menu.id === id)
 }
 
 export function declaredCompletion(manifest: ExtensionInfo, id: string) {
@@ -238,6 +277,7 @@ export function makeExtensionContext(deps: ContextDeps): WebExtensionContext {
   }
   const registerAnswerAction = deps.registerAnswerAction
   const registerComposerAction = deps.registerComposerAction
+  const registerMenuAction = deps.registerMenuAction
   const registerCodeFence = deps.registerCodeFence
 
   return {
@@ -301,6 +341,16 @@ export function makeExtensionContext(deps: ContextDeps): WebExtensionContext {
           `Extension registered undeclared composer action: ${action.id}`,
           `Extension composer action registration failed: ${deps.manifest.id}`,
           () => registerComposerAction(action),
+        )
+      },
+    },
+    menus: registerMenuAction && {
+      register(action) {
+        return registerDeclared(
+          () => !!declaredMenu(deps.manifest, action.id),
+          `Extension registered undeclared menu action: ${action.id}`,
+          `Extension menu action registration failed: ${deps.manifest.id}`,
+          () => registerMenuAction(action),
         )
       },
     },

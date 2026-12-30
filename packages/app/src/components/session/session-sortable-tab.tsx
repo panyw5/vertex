@@ -1,4 +1,4 @@
-import { createMemo, Show } from "solid-js"
+import { createMemo, createSignal, Show } from "solid-js"
 import type { JSX } from "solid-js"
 import { createSortable } from "@thisbeyond/solid-dnd"
 import { FileIcon } from "@opencode-ai/ui/file-icon"
@@ -10,14 +10,20 @@ import { Icon } from "@opencode-ai/ui/icon"
 import { showToast } from "@opencode-ai/ui/toast"
 import { getFilename } from "@opencode-ai/core/util/path"
 import { useFile } from "@/context/file"
+import { parseTabPath } from "@/context/file/path"
+import { useGlobalSDK } from "@/context/global-sdk"
 import { useLanguage } from "@/context/language"
+import { useLayout } from "@/context/layout"
 import { useCommand } from "@/context/command"
 import { usePlatform } from "@/context/platform"
 import { useSDK } from "@/context/sdk"
 import { useServer } from "@/context/server"
 import { useComposerAttachments } from "@/components/prompt-input/use-composer-attachments"
+import { normalizeRelativeMenuPath } from "@/extensions/menu-actions"
+import { ExtensionMenuSection, type ExtensionMenuSnapshot } from "@/extensions/menu-section"
 import { ExtensionPanelVisual } from "@/extensions/panel-content"
 import { isExtensionPanelTab } from "@/extensions/panel-tab"
+import { useSessionLayout } from "@/pages/session/session-layout"
 
 export function FileVisual(props: { path: string; active?: boolean }): JSX.Element {
   return (
@@ -38,13 +44,17 @@ export function FileVisual(props: { path: string; active?: boolean }): JSX.Eleme
 
 export function SortableTab(props: { tab: string; onTabClose: (tab: string) => void }): JSX.Element {
   const file = useFile()
+  const globalSDK = useGlobalSDK()
   const language = useLanguage()
+  const layout = useLayout()
   const command = useCommand()
   const platform = usePlatform()
   const sdk = useSDK()
   const server = useServer()
   const attachments = useComposerAttachments()
+  const { params, sessionKey } = useSessionLayout()
   const sortable = createSortable(props.tab)
+  const [menuSnapshot, setMenuSnapshot] = createSignal<ExtensionMenuSnapshot | undefined>()
   const path = createMemo(() => file.pathFromTab(props.tab))
   const extension = createMemo(() => isExtensionPanelTab(props.tab))
   const content = createMemo(() => {
@@ -103,6 +113,48 @@ export function SortableTab(props: { tab: string; onTabClose: (tab: string) => v
     console.debug(`[file-preview] tab mention-file path=${value}`)
     attachments.add({ kind: "file", path: value }, { source: "file-tab-menu" })
   }
+  const captureMenuSnapshot = () => {
+    if (extension()) {
+      setMenuSnapshot(undefined)
+      return
+    }
+    const directory = sdk.directory
+    const raw = path()
+    const relativePath = raw ? normalizeRelativeMenuPath(directory, raw) : undefined
+    if (!relativePath) {
+      console.debug(`[extension-menu] file-tab snapshot skipped tab=${props.tab}`)
+      setMenuSnapshot(undefined)
+      return
+    }
+    const url = globalSDK.url
+    const client = globalSDK.client
+    const tab = props.tab
+    const capturedKey = sessionKey()
+    const sessionID = params.id || undefined
+    console.debug(
+      `[extension-menu] file-tab snapshot captured directory=${directory} path=${relativePath} session=${sessionID ?? "none"}`,
+    )
+    setMenuSnapshot({
+      scope: JSON.stringify(["file-tab", url, capturedKey, tab]),
+      target: {
+        kind: "file",
+        directory,
+        path: relativePath,
+        ...(sessionID ? { sessionID } : {}),
+      },
+      createValid() {
+        const tabStore = layout.tabs(capturedKey)
+        return () => {
+          if (globalSDK.url !== url || globalSDK.client !== client) return false
+          return tabStore.all().some((entry) => {
+            if (entry === tab) return true
+            const decoded = parseTabPath(entry)
+            return decoded !== undefined && normalizeRelativeMenuPath(directory, decoded) === relativePath
+          })
+        }
+      },
+    })
+  }
   // Register with the surrounding tabs collection, not the context menu's collection.
   const trigger = (
     <Tabs.Trigger
@@ -133,7 +185,11 @@ export function SortableTab(props: { tab: string; onTabClose: (tab: string) => v
   return (
     <div use:sortable class="h-full flex items-center" classList={{ "opacity-0": sortable.isActiveDraggable }}>
       <div class="relative h-full">
-        <ContextMenu>
+        <ContextMenu
+          onOpenChange={(open) => {
+            if (open) captureMenuSnapshot()
+          }}
+        >
           {/* The menu only holds file actions, which do not apply to extension panel tabs. */}
           <ContextMenu.Trigger as="div" class="h-full" disabled={extension()}>
             {trigger}
@@ -158,6 +214,7 @@ export function SortableTab(props: { tab: string; onTabClose: (tab: string) => v
                 </ContextMenu.Icon>
                 <ContextMenu.ItemLabel>{language.t("session.fileTab.mentionInSession")}</ContextMenu.ItemLabel>
               </ContextMenu.Item>
+              <ExtensionMenuSection kind="file" snapshot={menuSnapshot} />
             </ContextMenu.Content>
           </ContextMenu.Portal>
         </ContextMenu>

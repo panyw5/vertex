@@ -447,6 +447,7 @@ describe("extension host helpers", () => {
     const missing = missingContributions(item, {
       answerActions: new Set(),
       composerActions: new Set(),
+      menus: new Set(),
       codeFences: new Set(["registered"]),
       fileViewers: new Set(["hello"]),
       toolRenderers: new Set<string>(),

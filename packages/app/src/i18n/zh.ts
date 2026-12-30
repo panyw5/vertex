@@ -1915,6 +1915,8 @@ export const dict = {
   "extensions.composer.failed": "插入失败，请检查输入框后重试。",
   "extensions.composer.changed": "草稿或选区已变化，请重新选择插入位置。",
   "extensions.answer.unavailable": "请加宽窗口以打开侧栏面板。",
+  "extensions.menu.group": "扩展",
+  "extensions.menu.failed": "菜单操作失败，请重试。",
   "common.learnMore": "了解更多",
   "common.rename": "重命名",
   "common.reset": "重置",

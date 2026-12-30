@@ -1,7 +1,8 @@
 import { describe, expect, spyOn, test } from "bun:test"
 import { createExtensionCommandHandler } from "./command"
+import type { CommandContext } from "./context"
 
-function handler(run: (source?: "palette" | "keybind" | "slash" | "menu") => void | Promise<void>) {
+function handler(run: (source?: "palette" | "keybind" | "slash" | "menu", context?: CommandContext) => void | Promise<void>) {
   const toasts: Array<{ variant: "error"; title: string; description: string }> = []
   const onSelect = createExtensionCommandHandler({
     extensionID: "acme.demo",
@@ -14,18 +15,23 @@ function handler(run: (source?: "palette" | "keybind" | "slash" | "menu") => voi
 }
 
 describe("extension command error isolation", () => {
-  test("forwards the command source and waits for completion", async () => {
-    const sources: unknown[] = []
+  test("forwards the command source and context and waits for completion", async () => {
+    const calls: Array<{ source: unknown; context: unknown }> = []
     let release!: () => void
     const pending = new Promise<void>((resolve) => (release = resolve))
-    const { onSelect, toasts } = handler((source) => {
-      sources.push(source)
+    const { onSelect, toasts } = handler((source, context) => {
+      calls.push({ source, context })
       return pending
     })
     let completed = false
-    const result = onSelect("slash").then(() => (completed = true))
+    const snapshot: CommandContext = Object.freeze({
+      directory: "/workspace",
+      sessionID: "ses-1",
+      file: Object.freeze({ directory: "/workspace", path: "src/app.ts" }),
+    })
+    const result = onSelect("slash", snapshot).then(() => (completed = true))
     await Promise.resolve()
-    expect(sources).toEqual(["slash"])
+    expect(calls).toEqual([{ source: "slash", context: snapshot }])
     expect(completed).toBe(false)
     release()
     await result

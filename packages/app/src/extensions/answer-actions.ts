@@ -30,12 +30,13 @@ function panelOptions(options: OpenOptions): OpenOptions | undefined {
 export function createAnswerActionManager() {
   const { define, remove, register, activationFailed, list, busy, cancel, run } = createActionManager<
     AnswerAction,
+    "answerActions",
     { available: () => boolean; activate: () => Promise<void>; panelRegistered: (id: string) => boolean }
   >("answerActions", "Answer action")
 
   function runAnswer(input: RunInput) {
-    const { directory, sessionID, turnID, text, open } = input
-    return run(input, ({ action, signal, assertCurrent, manifest, hooks }) =>
+    const { scope, extensionID, id, directory, sessionID, turnID, text, valid, open } = input
+    return run({ scope, key: turnID, extensionID, id, valid }, ({ action, signal, assertCurrent, manifest, hooks }) =>
       action.run({
         directory,
         sessionID,
@@ -70,9 +71,9 @@ export function createAnswerActionManager() {
     activationFailed,
     answerActions: list,
     answerBusy: (scope: string, turnID: string, extensionID: string, id: string) =>
-      busy({ scope, turnID, extensionID, id }),
+      busy({ scope, key: turnID, extensionID, id }),
     cancelAnswers: (scope: string, turnID?: string) =>
-      cancel((call) => call.scope === scope && (turnID === undefined || call.turnID === turnID)),
+      cancel((call) => call.scope === scope && (turnID === undefined || call.key === turnID)),
     cancelAll: () => cancel(() => true),
     runAnswer,
   }

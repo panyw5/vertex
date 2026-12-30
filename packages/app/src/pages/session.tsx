@@ -152,6 +152,10 @@ import { compareMessages, resolveMessage, sortMessages } from "@/utils/message-o
 import { commandInvocationFromParts, extractPromptFromParts, injectionPreviewFromParts } from "@/utils/prompt"
 import { same } from "@/utils/same"
 import { formatServerError } from "@/utils/server-errors"
+import { commandContextRegistry } from "@/extensions/command-context"
+import { normalizeLineNumber, normalizeRelativeMenuPath } from "@/extensions/menu-actions"
+import { ExtensionMenuSection, type ExtensionMenuSnapshot } from "@/extensions/menu-section"
+import { isExtensionPanelTab } from "@/extensions/panel-tab"
 import type { Session } from "@opencode-ai/sdk/v2/client"
 
 const emptyUserMessages: UserMessage[] = []
@@ -356,6 +360,38 @@ export default function Page() {
   const openedTabs = tabState.openedTabs
   const activeTab = tabState.activeTab
   const activeFileTab = tabState.activeFileTab
+  const [pageMounted, setPageMounted] = createSignal(true)
+  onCleanup(() => setPageMounted(false))
+  const [fileLinkMenuSnapshot, setFileLinkMenuSnapshot] = createSignal<ExtensionMenuSnapshot | undefined>()
+  const releaseCommandContext = commandContextRegistry.register({
+    active: () => {
+      if (!pageMounted()) return false
+      const root = views.root
+      if (!root) return true
+      if (!root.isConnected || root.style.display === "none") return false
+      if (root.closest("[inert], [hidden], [aria-hidden='true']")) return false
+      return true
+    },
+    read: () => {
+      const directory = sdk.directory
+      const sessionID = params.id || undefined
+      let fileContext: { directory: string; path: string } | undefined
+      if (isDesktop() && view().filePreview.opened()) {
+        const tab = activeFileTab()
+        if (tab && !isExtensionPanelTab(tab)) {
+          const raw = file.pathFromTab(tab)
+          const path = raw ? normalizeRelativeMenuPath(directory, raw) : undefined
+          if (path) fileContext = { directory, path }
+        }
+      }
+      return {
+        directory,
+        ...(sessionID ? { sessionID } : {}),
+        ...(fileContext ? { file: fileContext } : {}),
+      }
+    },
+  })
+  onCleanup(releaseCommandContext)
   const revertMessageID = createMemo(() => info()?.revert?.messageID)
   const explicitMessageLimit = createMemo(() => {
     const id = params.id
@@ -2153,6 +2189,40 @@ export default function Page() {
       x: event.clientX,
       y: event.clientY,
     })
+    const directory = sdk.directory
+    const sessionID = params.id || undefined
+    const relativePath = normalizeRelativeMenuPath(directory, entry.path)
+    if (!relativePath) {
+      console.debug(
+        `[extension-menu] file-link snapshot skipped reason=outside-directory raw=${entry.raw} path=${entry.path}`,
+      )
+      setFileLinkMenuSnapshot(undefined)
+    } else {
+      const url = globalSDK.url
+      const client = globalSDK.client
+      const line = normalizeLineNumber(entry.line)
+      const endLine = normalizeLineNumber(entry.endLine)
+      console.debug(
+        `[extension-menu] file-link snapshot captured directory=${directory} path=${relativePath} session=${sessionID ?? "none"} line=${String(line ?? 0)} endLine=${String(endLine ?? 0)}`,
+      )
+      setFileLinkMenuSnapshot({
+        scope: JSON.stringify(["file-link", url, directory, sessionID ?? ""]),
+        target: {
+          kind: "file",
+          directory,
+          path: relativePath,
+          ...(sessionID ? { sessionID } : {}),
+          ...(line !== undefined ? { line } : {}),
+          ...(endLine !== undefined ? { endLine } : {}),
+        },
+        valid: () =>
+          pageMounted() &&
+          globalSDK.url === url &&
+          globalSDK.client === client &&
+          sdk.directory === directory &&
+          (params.id || undefined) === sessionID,
+      })
+    }
     console.debug(
       `[file-link] context-menu session=${params.id ?? "none"} root=${sdk.directory} raw=${entry.raw} path=${entry.path} x=${event.clientX} y=${event.clientY}`,
     )
@@ -4124,6 +4194,7 @@ export default function Page() {
               </DropdownMenu.Icon>
               <DropdownMenu.ItemLabel>{language.t("session.fileLink.copyPath")}</DropdownMenu.ItemLabel>
             </DropdownMenu.Item>
+            <ExtensionMenuSection kind="file" variant="dropdown" snapshot={fileLinkMenuSnapshot} />
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu>
