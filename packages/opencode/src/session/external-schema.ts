@@ -16,6 +16,7 @@ export const Advisor = Schema.Literals([
   "vibe",
   "codebuddy",
   "copilot",
+  "opencode",
 ])
 export type Advisor = typeof Advisor.Type
 

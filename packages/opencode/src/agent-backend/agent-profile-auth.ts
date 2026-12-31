@@ -226,7 +226,8 @@ function hostRuntime(
   }
   try {
     const resolved = resolveExternalCli(advisor, info?.external_agents?.[advisor])
-    return { binary: resolved.binary, home: resolved.home }
+    const sameHome = Object.hasOwn(resolved.env, accountAdapter(advisor).homeEnv)
+    return { binary: resolved.binary, home: sameHome ? resolved.home : defaultHostConfigDir(advisor) }
   } catch (error) {
     return { home: defaultHostConfigDir(advisor), error: error instanceof Error ? error.message : String(error) }
   }

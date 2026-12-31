@@ -17,6 +17,7 @@ export const CONSULT_MENTION_IDS = [
   "vibe",
   "codebuddy",
   "copilot",
+  "opencode",
   "gpt-pro",
 ] as const satisfies readonly (CliAgentID | "gpt-pro")[]
 
@@ -81,6 +82,7 @@ export async function loadReadyConsultMentions(
     "vibe",
     "codebuddy",
     "copilot",
+    "opencode",
   ] as const) {
     const backend = configuration?.agent_backends?.[id]
     if (backend?.type !== "acp" || !backend.command[0]?.trim()) continue
@@ -108,6 +110,7 @@ export async function loadReadyConsultMentions(
       vibe: "Mistral Vibe",
       codebuddy: "CodeBuddy Code",
       copilot: "GitHub Copilot",
+      opencode: "OpenCode",
     }
     ready.push({ id, name: id, display: `${labels[id]} (ACP)` })
   }

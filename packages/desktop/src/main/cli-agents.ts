@@ -30,6 +30,7 @@ import { getKiroInfo, KIRO_SOURCE_URL, testKiroConfig } from "./kiro-status"
 import { getVibeInfo, testVibeConfig, VIBE_SOURCE_URL } from "./vibe-status"
 import { CODEBUDDY_SOURCE_URL, getCodebuddyInfo, testCodebuddyConfig } from "./codebuddy-status"
 import { COPILOT_SOURCE_URL, getCopilotInfo, testCopilotConfig } from "./copilot-status"
+import { OPENCODE_SOURCE_URL, getOpencodeInfo, testOpencodeConfig } from "./opencode-status"
 import { parseDshConsultDefaults } from "@opencode-ai/util/dsh-config"
 
 type CliAgentDefinition = {
@@ -205,6 +206,18 @@ const cliAgents: Record<CliAgentID, CliAgentDefinition> = {
     },
     getInfo: getCopilotInfo,
     test: testCopilotConfig,
+  },
+  opencode: {
+    descriptor: {
+      id: "opencode",
+      label: "OpenCode",
+      command: "opencode",
+      sourceUrl: OPENCODE_SOURCE_URL,
+      configHomeLabel: "OPENCODE_CONFIG_DIR",
+      configHomePlaceholder: "~/.config/opencode",
+    },
+    getInfo: getOpencodeInfo,
+    test: testOpencodeConfig,
   },
 }
 

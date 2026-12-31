@@ -13,7 +13,13 @@ import {
   type ScheduledExecutionFields,
 } from "@/utils/scheduled-execution"
 import { ScheduledModelSelect } from "./scheduled-model-select"
-import { CHANNEL_LABELS, ChannelIcon, loadLocalAgentToggles, readyChannels } from "./session-channel-picker"
+import {
+  CHANNEL_LABELS,
+  ChannelIcon,
+  loadLocalAgentToggles,
+  NATIVE_CHANNEL_ID,
+  readyChannels,
+} from "./session-channel-picker"
 
 type Target = { id: string; label: string }
 
@@ -40,7 +46,7 @@ export function ScheduledExecutionSelect(props: {
     return readyChannels(config?.agent_backends ? config : sync.data.config, local.latest)
   })
   const targets = createMemo(() => {
-    const options: Target[] = [{ id: "opencode", label: language.t("prompt.channel.native") }, ...channels()]
+    const options: Target[] = [{ id: NATIVE_CHANNEL_ID, label: language.t("prompt.channel.native") }, ...channels()]
     const id = props.value.acpAdvisor
     if (id && !options.some((item) => item.id === id)) options.push({ id, label: CHANNEL_LABELS[id] ?? id })
     return options
@@ -93,13 +99,13 @@ export function ScheduledExecutionSelect(props: {
             "--select-list-max-height": "calc(var(--kb-popper-content-available-height, 100dvh) - 16px)",
           }}
           options={targets()}
-          current={targets().find((item) => item.id === (props.value.acpAdvisor || "opencode"))}
+          current={targets().find((item) => item.id === (props.value.acpAdvisor || NATIVE_CHANNEL_ID))}
           value={(item) => item.id}
           label={(item) => item.label}
           renderValue={renderTarget}
           onSelect={(item) => {
             if (!item) return
-            const id = item.id === "opencode" ? "" : item.id
+            const id = item.id === NATIVE_CHANNEL_ID ? "" : item.id
             if (id !== props.value.acpAdvisor) props.onChange({ acpAdvisor: id, acpModelID: "" })
           }}
         >

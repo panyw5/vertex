@@ -17,6 +17,7 @@ export type ConsultMentionID =
   | "vibe"
   | "codebuddy"
   | "copilot"
+  | "opencode"
   | "gpt-pro"
 
 export type ConsultMentionTool =
@@ -34,6 +35,7 @@ export type ConsultMentionTool =
   | "vibe_consult"
   | "codebuddy_consult"
   | "copilot_consult"
+  | "opencode_consult"
   | "gpt_pro_consult"
 
 export const CONSULT_MENTION_IDS = [
@@ -51,6 +53,7 @@ export const CONSULT_MENTION_IDS = [
   "vibe",
   "codebuddy",
   "copilot",
+  "opencode",
   "gpt-pro",
 ] as const satisfies readonly ConsultMentionID[]
 
@@ -69,6 +72,7 @@ export const CONSULT_MENTIONS: Record<ConsultMentionID, { tool: ConsultMentionTo
   vibe: { tool: "vibe_consult", label: "Mistral Vibe" },
   codebuddy: { tool: "codebuddy_consult", label: "CodeBuddy Code" },
   copilot: { tool: "copilot_consult", label: "GitHub Copilot" },
+  opencode: { tool: "opencode_consult", label: "OpenCode" },
   "gpt-pro": { tool: "gpt_pro_consult", label: "GPT-6 Pro (Chat)" },
 }
 
@@ -129,6 +133,7 @@ export function isConsultTool(tool: string): tool is ConsultMentionTool {
     tool === "vibe_consult" ||
     tool === "codebuddy_consult" ||
     tool === "copilot_consult" ||
+    tool === "opencode_consult" ||
     tool === "gpt_pro_consult"
   )
 }

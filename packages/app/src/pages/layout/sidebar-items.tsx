@@ -39,7 +39,7 @@ import { useNotification } from "@/context/notification"
 import { usePermission } from "@/context/permission"
 import { sessionTabsTargetHref, useSessionTabs } from "@/context/session-tabs"
 import { useNewSessionWithReference } from "@/components/session/use-new-session-with-reference"
-import { CHANNEL_LABELS, ChannelIcon } from "@/components/session-channel-picker"
+import { CHANNEL_LABELS, ChannelIcon, NATIVE_CHANNEL_ID } from "@/components/session-channel-picker"
 import { messageAgentColor } from "@/utils/agent"
 import { decode64 } from "@/utils/base64"
 import { ensureSessionProfile, startSessionProfile } from "@/utils/session-profile"
@@ -491,9 +491,11 @@ const SessionRow = (props: {
   )
   const shimmering = createMemo(() => props.shimmer())
   const language = useLanguage()
-  const channelID = createMemo(() => props.session.channel?.advisor ?? "opencode")
+  const channelID = createMemo(() => props.session.channel?.advisor ?? NATIVE_CHANNEL_ID)
   const channelLabel = createMemo(() =>
-    channelID() === "opencode" ? language.t("prompt.channel.native") : (CHANNEL_LABELS[channelID()] ?? channelID()),
+    channelID() === NATIVE_CHANNEL_ID
+      ? language.t("prompt.channel.native")
+      : (CHANNEL_LABELS[channelID()] ?? channelID()),
   )
   let titleEl: HTMLSpanElement | undefined
 

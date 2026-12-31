@@ -50,6 +50,7 @@ import { KiroConsultTool } from "./kiro_consult"
 import { VibeConsultTool } from "./vibe_consult"
 import { CodebuddyConsultTool } from "./codebuddy_consult"
 import { CopilotConsultTool } from "./copilot_consult"
+import { OpencodeConsultTool } from "./opencode_consult"
 import { GptProConsultTool } from "./gpt_pro_consult"
 import { RepoCloneTool } from "./repo_clone"
 import { RepoOverviewTool } from "./repo_overview"
@@ -201,6 +202,7 @@ const BUILTINS = {
   vibe_consult: VibeConsultTool,
   codebuddy_consult: CodebuddyConsultTool,
   copilot_consult: CopilotConsultTool,
+  opencode_consult: OpencodeConsultTool,
   gpt_pro_consult: GptProConsultTool,
   skill: SkillTool,
   apply_patch: ApplyPatchTool,
@@ -479,6 +481,7 @@ export const layer: Layer.Layer<
           "vibe_consult",
           "codebuddy_consult",
           "copilot_consult",
+          "opencode_consult",
         ] as const) {
           const advisor = id.replace("_consult", "") as Advisor
           defs[id] = external.wrap(routeAgentBackend(advisor, defs[id], config)) as (typeof defs)[typeof id]

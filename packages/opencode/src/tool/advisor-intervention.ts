@@ -18,6 +18,7 @@ export type AdvisorKind =
   | "vibe"
   | "codebuddy"
   | "copilot"
+  | "opencode"
 
 export type AdvisorInterventionSnapshot = {
   available: true

@@ -145,6 +145,7 @@ export type CliAgentID =
   | "vibe"
   | "codebuddy"
   | "copilot"
+  | "opencode"
 
 export type CliAgentConfig = {
   enabled: boolean

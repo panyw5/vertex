@@ -738,6 +738,12 @@ export function getToolInfo(tool: string, input: any = {}, metadata: any = {}): 
         title: i18n.t("ui.tool.copilot"),
         subtitle: text(metadata.preview) ?? text(input.prompt) ?? text(metadata.session_id),
       }
+    case "opencode_consult":
+      return {
+        icon: "brain",
+        title: i18n.t("ui.tool.opencode"),
+        subtitle: text(metadata.preview) ?? text(input.prompt) ?? text(metadata.session_id),
+      }
     case "bash":
     case "hook":
     case "exec":
@@ -4256,7 +4262,8 @@ for (const advisor of externalConsultAdvisors) {
         advisor === "antigravity" ||
         advisor === "vibe" ||
         advisor === "codebuddy" ||
-        advisor === "copilot"
+        advisor === "copilot" ||
+        advisor === "opencode"
           ? "codex"
           : advisor
       const [requesting, setRequesting] = createSignal(false)

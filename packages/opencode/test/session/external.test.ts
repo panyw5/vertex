@@ -469,6 +469,7 @@ describe("external CLI child sessions", () => {
     "vibe_consult",
     "codebuddy_consult",
     "copilot_consult",
+    "opencode_consult",
   ]) {
     it.instance(`projects ${name} through the shared session interface`, () =>
       Effect.gen(function* () {

@@ -61,6 +61,7 @@ const InputObject = Schema.StructWithRest(
     vibe_consult: Schema.optional(Action),
     codebuddy_consult: Schema.optional(Action),
     copilot_consult: Schema.optional(Action),
+    opencode_consult: Schema.optional(Action),
     gpt_pro_consult: Schema.optional(Action),
     repo_clone: Schema.optional(Rule),
     repo_overview: Schema.optional(Rule),

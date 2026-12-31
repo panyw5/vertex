@@ -12,6 +12,7 @@ const commands: Partial<Record<string, readonly (readonly [string, ...string[]])
   vibe: [["vibe-acp"]],
   codebuddy: [["codebuddy", "--acp"]],
   copilot: [["copilot", "--acp"]],
+  opencode: [["opencode", "acp"]],
 }
 
 export function acpCommands(advisor: string) {

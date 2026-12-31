@@ -50,6 +50,7 @@ export const AgentBackends = Schema.Struct({
   vibe: Schema.optional(BackendConfig),
   codebuddy: Schema.optional(BackendConfig),
   copilot: Schema.optional(BackendConfig),
+  opencode: Schema.optional(BackendConfig),
 })
 
 export const AgentChannels = Schema.Struct({

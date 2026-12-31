@@ -65,6 +65,8 @@ import type { CliAgents } from "@/context/platform"
 import { advisorEnabled, type AgentToggleConfig, type LocalAgentToggles } from "@opencode-ai/util/cli-capabilities"
 import "./session-channel-picker.css"
 
+export const NATIVE_CHANNEL_ID = "native"
+
 export const CHANNEL_IDS = [
   "codex",
   "claude",
@@ -80,6 +82,7 @@ export const CHANNEL_IDS = [
   "vibe",
   "codebuddy",
   "copilot",
+  "opencode",
 ] as const
 export type ChannelID = (typeof CHANNEL_IDS)[number]
 export const CHANNEL_LABELS: Record<string, string> = {
@@ -97,6 +100,7 @@ export const CHANNEL_LABELS: Record<string, string> = {
   vibe: "Mistral Vibe",
   codebuddy: "CodeBuddy Code",
   copilot: "GitHub Copilot",
+  opencode: "OpenCode",
 }
 
 const CHANNEL_ICONS: Record<string, string> = {
@@ -125,7 +129,7 @@ export function ChannelIcon(props: { id: string; class?: string }) {
   const cls = () => props.class ?? "size-[22px] shrink-0"
   // Official marks from the vendors' own sites.
   // The native channel is Vertex itself.
-  if (props.id === "opencode") return <Mark class={cls()} />
+  if (props.id === NATIVE_CHANNEL_ID) return <Mark class={cls()} />
   if (props.id === "pi")
     return (
       <svg viewBox="0 0 800 800" class={cls()} aria-hidden="true">
@@ -202,7 +206,7 @@ export function ChannelToggles(props: {
 }) {
   const language = useLanguage()
   const choices = createMemo((): SessionChoice[] => [
-    { id: "opencode", label: language.t("prompt.channel.native"), kind: "acp" },
+    { id: NATIVE_CHANNEL_ID, label: language.t("prompt.channel.native"), kind: "acp" },
     ...props.options,
   ])
   const quotas = useChannelQuotas(() =>
@@ -270,16 +274,16 @@ export function ChannelToggles(props: {
           <For each={choices()}>
             {(item) => {
               const active = () =>
-                item.id === "opencode"
+                item.id === NATIVE_CHANNEL_ID
                   ? !props.current
                   : item.id === props.current && (props.kind ?? "acp") === item.kind
               const label = () => `${item.label}${item.kind === "cli" ? " · CLI" : ""}`
               const profileID = () =>
                 item.id === props.current && isMultiAccountAdvisor(item.id) ? props.profileID : undefined
               const quota = () =>
-                item.id === "opencode" || item.kind === "cli" ? undefined : quotas.quota(item.id, profileID())
+                item.id === NATIVE_CHANNEL_ID || item.kind === "cli" ? undefined : quotas.quota(item.id, profileID())
               const loading = () =>
-                item.id === "opencode" || item.kind === "cli" ? false : quotas.loading(item.id, profileID())
+                item.id === NATIVE_CHANNEL_ID || item.kind === "cli" ? false : quotas.loading(item.id, profileID())
               const hasQuota = () => Boolean(quota()?.available)
               const showTooltip = () => hasQuota() || iconOnly()
               return (
@@ -301,10 +305,10 @@ export function ChannelToggles(props: {
                     aria-pressed={active()}
                     aria-label={label()}
                     data-channel-id={item.id}
-                    data-channel-kind={item.id === "opencode" ? undefined : item.kind}
+                    data-channel-kind={item.id === NATIVE_CHANNEL_ID ? undefined : item.kind}
                     title={showTooltip() ? undefined : language.t("prompt.channel.label")}
                     onClick={() =>
-                      props.onSelect(item.id === "opencode" || active() ? undefined : item.id, item.kind)
+                      props.onSelect(item.id === NATIVE_CHANNEL_ID || active() ? undefined : item.id, item.kind)
                     }
                   >
                     <ChannelIcon id={item.id} class="size-[17px] shrink-0" />

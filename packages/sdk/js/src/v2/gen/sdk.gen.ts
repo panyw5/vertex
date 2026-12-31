@@ -1520,6 +1520,7 @@ export class AgentBackend extends HeyApiClient {
         | "vibe"
         | "codebuddy"
         | "copilot"
+        | "opencode"
       config?:
         | {
             type: "cli-json"
@@ -1596,6 +1597,7 @@ export class AgentBackend extends HeyApiClient {
         | "vibe"
         | "codebuddy"
         | "copilot"
+        | "opencode"
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -1649,6 +1651,7 @@ export class AgentBackend extends HeyApiClient {
         | "vibe"
         | "codebuddy"
         | "copilot"
+        | "opencode"
       config?:
         | {
             type: "cli-json"
@@ -1725,6 +1728,7 @@ export class AgentBackend extends HeyApiClient {
         | "vibe"
         | "codebuddy"
         | "copilot"
+        | "opencode"
       profileID?: string
       force?: boolean
     },
@@ -1778,6 +1782,7 @@ export class AgentBackend extends HeyApiClient {
         | "vibe"
         | "codebuddy"
         | "copilot"
+        | "opencode"
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -1831,6 +1836,7 @@ export class AgentBackend extends HeyApiClient {
         | "vibe"
         | "codebuddy"
         | "copilot"
+        | "opencode"
       sessionID?: string
     },
     options?: Options<never, ThrowOnError>,
@@ -1914,6 +1920,7 @@ export class AgentBackend extends HeyApiClient {
         | "vibe"
         | "codebuddy"
         | "copilot"
+        | "opencode"
       sessionID?: string
       depth?: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
     },
@@ -1971,6 +1978,7 @@ export class AgentBackend extends HeyApiClient {
         | "vibe"
         | "codebuddy"
         | "copilot"
+        | "opencode"
       sessionID?: string
       depth?: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
       connection?: string
@@ -5694,6 +5702,7 @@ export class Session2 extends HeyApiClient {
           | "vibe"
           | "codebuddy"
           | "copilot"
+          | "opencode"
         model?: string
         mode?: string
       }
@@ -6809,6 +6818,7 @@ export class Session2 extends HeyApiClient {
           | "vibe"
           | "codebuddy"
           | "copilot"
+          | "opencode"
         model?: string
         mode?: string
       }

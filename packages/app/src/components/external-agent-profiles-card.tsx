@@ -11,7 +11,18 @@ import { AgentSettingsCard, AgentSettingsField, AgentSettingsGrid } from "./agen
 import { getRawOpencodeClient, type AntigravityAuthStatus } from "./antigravity-auth-card"
 import { invalidateAgentProfilesSummary } from "@/context/channel-options-cache"
 
-export const MANAGED_PROFILE_ADVISORS = ["codex", "claude", "grok", "qoder", "cline", "pi", "dsh", "vibe", "codebuddy"] as const
+export const MANAGED_PROFILE_ADVISORS = [
+  "codex",
+  "claude",
+  "grok",
+  "qoder",
+  "cline",
+  "pi",
+  "dsh",
+  "vibe",
+  "codebuddy",
+  "opencode",
+] as const
 export type ManagedProfileAdvisor = (typeof MANAGED_PROFILE_ADVISORS)[number]
 export type MultiAccountAdvisor = "antigravity" | ManagedProfileAdvisor
 
@@ -155,6 +166,7 @@ const profileIdentityFallback: Record<
   dsh: { label: "DeepSeek Harness", homeEnv: "DSH_HOME", hostFolder: "~/.dsh" },
   vibe: { label: "Mistral Vibe", homeEnv: "VIBE_HOME", hostFolder: "~/.vibe" },
   codebuddy: { label: "CodeBuddy Code", homeEnv: "CODEBUDDY_CONFIG_DIR", hostFolder: "~/.codebuddy" },
+  opencode: { label: "OpenCode", homeEnv: "XDG_DATA_HOME", hostFolder: "~/.local/share" },
 }
 
 // Preserve the existing Codex and Claude field copy without special-casing their capabilities.

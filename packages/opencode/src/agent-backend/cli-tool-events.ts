@@ -69,6 +69,15 @@ export function createCliToolEvents(advisor: CliAdvisor) {
         update(data.toolCallId, undefined, undefined, data.success === false ? "error" : "completed", row(data.result).content ?? row(data.error).message)
       return
     }
+    if (advisor === "opencode") {
+      if (type !== "tool_use") return
+      const part = row(event.part)
+      const state = row(part.state)
+      const id = part.id ?? part.partID
+      const status = state.status === "error" ? "error" : state.status === "completed" ? "completed" : "running"
+      update(id, part.tool, state.input, status, state.status === "error" ? state.error : state.output)
+      return
+    }
     if (advisor === "pi") {
       if (type === "tool_execution_start") update(event.toolCallId, event.toolName, event.args, "running")
       if (type === "tool_execution_update") update(event.toolCallId, event.toolName, event.args, "running", row(event.partialResult).content)

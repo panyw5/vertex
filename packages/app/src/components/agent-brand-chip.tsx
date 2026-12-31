@@ -18,6 +18,7 @@ const brands: Record<ConsultMentionID, Pick<ProviderChipProps, "icon" | "tone">>
   vibe: { icon: () => <ExtraAgentBrandIcon id="vibe" />, tone: "vibe" },
   codebuddy: { icon: () => <ExtraAgentBrandIcon id="codebuddy" />, tone: "codebuddy" },
   copilot: { icon: "github-copilot", tone: "copilot" },
+  opencode: { icon: "opencode", tone: "opencode" },
 }
 
 export function AgentBrandChip(props: { name: string; label: string; compact?: boolean }) {

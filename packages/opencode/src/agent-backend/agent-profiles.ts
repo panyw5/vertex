@@ -579,15 +579,17 @@ export function withAccount<T extends { home: string; env: NodeJS.ProcessEnv }>(
   runtime: T,
   profileID: string | undefined,
 ): T & { profile: AgentProfileConfig; isolated: boolean } {
+  const adapter = accountAdapter(advisor)
+  const sameHome = Object.hasOwn(runtime.env, adapter.homeEnv)
   const account = resolveAgentProfileRuntimeSync({
     advisor,
     profileID,
-    fallbackHome: runtime.home,
+    fallbackHome: sameHome ? runtime.home : undefined,
     strict: Boolean(profileID?.trim()),
   })
   return {
     ...runtime,
-    home: account.home,
+    home: sameHome ? account.home : runtime.home,
     env: { ...runtime.env, ...account.env },
     profile: account.profile,
     isolated: account.isolated,
@@ -608,6 +610,7 @@ export function detectManagedAcpAdvisor(
   const joined = config.command.join(" ").toLowerCase()
   if (joined.includes("codex-acp") || /(^|[/\\])codex(\.exe)?(\s|$)/.test(joined)) return "codex"
   if (joined.includes("claude-agent-acp") || /(^|[/\\])claude(\.exe)?(\s|$)/.test(joined)) return "claude"
+  if (/(^|[/\\])opencode(\.exe)?\s+acp(\s|$)/.test(joined)) return "opencode"
   return undefined
 }
 

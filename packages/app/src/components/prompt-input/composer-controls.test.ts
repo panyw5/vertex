@@ -25,6 +25,7 @@ describe("responsive composer controls", () => {
       "vibe",
       "codebuddy",
       "copilot",
+      "opencode",
     ]) {
       for (const width of [320, 759, 760, 1440]) {
         const draft = composerControls({ width, advisor })

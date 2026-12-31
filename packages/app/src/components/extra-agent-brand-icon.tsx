@@ -13,6 +13,7 @@ export function ExtraAgentBrandIcon(props: { id: string }) {
     return <img src={mistralIcon} alt="" aria-hidden="true" class="size-[18px] shrink-0 object-contain" />
   if (props.id === "codebuddy") return <ProviderIcon id="codebuddy" class={vector} aria-hidden="true" />
   if (props.id === "copilot") return <ProviderIcon id="github-copilot" class={vector} aria-hidden="true" />
+  if (props.id === "opencode") return <ProviderIcon id="opencode" class={vector} aria-hidden="true" />
   if (props.id === "openclaw") return <Icon name="openclaw" size="medium" />
   // Official NousResearch nous-girl mark; black line art needs the light tile variant.
   if (props.id === "hermes")

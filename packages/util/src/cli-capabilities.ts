@@ -23,6 +23,7 @@ export const cliCapabilities = {
   vibe: { ...text, tools: "disabled", modes: ["restricted", "workspace-write", "vendor-default", "full-access"] },
   codebuddy: { ...text, tools: "disabled", modes: ["restricted", "workspace-write", "vendor-default", "full-access"] },
   copilot: { ...text, tools: "disabled", modes: ["restricted", "workspace-write", "vendor-default", "full-access"] },
+  opencode: { ...text, tools: "disabled", modes: ["restricted", "workspace-write", "vendor-default", "full-access"] },
 } as const
 
 type Advisor = keyof typeof cliCapabilities

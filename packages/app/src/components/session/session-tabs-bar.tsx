@@ -50,7 +50,7 @@ import { useServer } from "@/context/server"
 import { sessionTabOnServer } from "@/context/session-tab-owner"
 import { displaySessionTitle, firstUserMessageText } from "@/utils/session-display-title"
 import { pendingSessionSubmissions } from "@/components/prompt-input/pending-session"
-import { ChannelIcon } from "@/components/session-channel-picker"
+import { ChannelIcon, NATIVE_CHANNEL_ID } from "@/components/session-channel-picker"
 import { isConfigRoute } from "@/pages/config-navigation"
 import { closeFocusedBrowserTab } from "@/browser/close-tab"
 import { dict as enDict } from "@/i18n/en"
@@ -1024,7 +1024,7 @@ function SessionTabBrand(props: { directory: string; advisor?: string }) {
     <Show
       when={!props.advisor && extra()}
       fallback={
-        <Show when={props.advisor ?? "opencode"} keyed>
+        <Show when={props.advisor ?? NATIVE_CHANNEL_ID} keyed>
           {(id) => <ChannelIcon id={id} class="size-4 shrink-0" />}
         </Show>
       }

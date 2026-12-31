@@ -8,7 +8,13 @@ import {
   invalidateProfileKeychainCache,
   prepareAccountDir,
 } from "@/agent-backend/account-adapters"
-import { createAgentProfile, deleteAgentProfile, listAgentProfilesPublic } from "@/agent-backend/agent-profiles"
+import {
+  applyAccountToAcpConfig,
+  createAgentProfile,
+  deleteAgentProfile,
+  listAgentProfilesPublic,
+  withAccount,
+} from "@/agent-backend/agent-profiles"
 import { tmpdir } from "../fixture/fixture"
 
 function fakeJwt(payload: Record<string, unknown>) {
@@ -314,6 +320,9 @@ describe("account-adapters", () => {
       expect(accountTerminalCommand("pi", trickyDir)).toBe(
         "PI_CODING_AGENT_DIR='/tmp/my agent'\\''s dir' pi auth login <provider>",
       )
+      expect(accountTerminalCommand("opencode", trickyDir)).toBe(
+        "XDG_DATA_HOME='/tmp/my agent'\\''s dir' opencode --standalone auth login",
+      )
 
       // Safe paths remain unquoted, and non-terminal adapters return undefined.
       expect(accountTerminalCommand("cline", "/tmp/clean-dir")).toBe("CLINE_DIR=/tmp/clean-dir cline auth")
@@ -357,6 +366,64 @@ describe("account-adapters", () => {
         apiKeyLabel: "CodeBuddy API key",
         baseUrl: false,
       })
+
+      expect(accountCapabilities("opencode")).toEqual({
+        label: "OpenCode",
+        methods: ["terminal"],
+        homeEnv: "XDG_DATA_HOME",
+        hostFolder: "~/.local/share",
+        isolation: "directory",
+        apiKeyLabel: null,
+        baseUrl: false,
+      })
+    })
+  })
+
+  describe("opencode adapter credentials and email", () => {
+    test("detects auth.json under opencode/ and masks JWT email", async () => {
+      await using tmp = await tmpdir()
+      expect(await ACCOUNT_ADAPTERS.opencode.hasCredentials(emptyCheck(tmp.path))).toBe(false)
+      expect(await ACCOUNT_ADAPTERS.opencode.accountEmail?.({ dir: tmp.path, isolated: true })).toBeUndefined()
+
+      await fs.mkdir(path.join(tmp.path, "opencode"), { recursive: true })
+      await fs.writeFile(path.join(tmp.path, "opencode", "auth.json"), JSON.stringify({}))
+      expect(await ACCOUNT_ADAPTERS.opencode.hasCredentials(emptyCheck(tmp.path))).toBe(false)
+
+      await fs.writeFile(
+        path.join(tmp.path, "opencode", "auth.json"),
+        JSON.stringify({ openai: { type: "oauth", access: fakeJwt({ email: "alice@example.com" }) } }),
+      )
+      expect(await ACCOUNT_ADAPTERS.opencode.hasCredentials(emptyCheck(tmp.path))).toBe(true)
+      expect(await ACCOUNT_ADAPTERS.opencode.accountEmail?.({ dir: tmp.path, isolated: true })).toBe(
+        "al***ce@example.com",
+      )
+    })
+
+    test("preserves OPENCODE_CONFIG_DIR while isolating XDG_DATA_HOME per profile", async () => {
+      const created = await createAgentProfile("opencode", { displayName: "Test Isolated", isolated: true })
+      try {
+        const base = { home: "/tmp/custom-opencode-config", env: { OPENCODE_CONFIG_DIR: "/tmp/custom-opencode-config" } }
+        const def = withAccount("opencode", base, "default")
+        expect(def.home).toBe("/tmp/custom-opencode-config")
+        expect(def.env.OPENCODE_CONFIG_DIR).toBe("/tmp/custom-opencode-config")
+        expect(def.env.XDG_DATA_HOME).not.toBe("/tmp/custom-opencode-config")
+
+        const iso = withAccount("opencode", base, created.id)
+        expect(iso.isolated).toBe(true)
+        expect(iso.home).toBe("/tmp/custom-opencode-config")
+        expect(iso.env.OPENCODE_CONFIG_DIR).toBe("/tmp/custom-opencode-config")
+        expect(iso.env.XDG_DATA_HOME).toContain(path.join("agent-backends", "opencode", "profiles"))
+
+        const acp = await applyAccountToAcpConfig(
+          { type: "acp", command: ["opencode", "acp"] },
+          { advisor: "opencode", profileID: created.id },
+        )
+        expect(acp.isolated).toBe(true)
+        expect(acp.profileID).toBe(created.id)
+        expect(acp.env.XDG_DATA_HOME).toBe(iso.env.XDG_DATA_HOME)
+      } finally {
+        await deleteAgentProfile("opencode", created.id)
+      }
     })
   })
 })

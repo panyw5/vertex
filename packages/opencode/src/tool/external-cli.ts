@@ -20,6 +20,7 @@ export type ExternalCliID =
   | "vibe"
   | "codebuddy"
   | "copilot"
+  | "opencode"
 export type ExternalCliConfig = {
   enabled?: boolean
   binaryPath?: string
@@ -45,6 +46,7 @@ const homes = {
   vibe: ["VIBE_HOME", ".vibe"],
   codebuddy: ["CODEBUDDY_CONFIG_DIR", ".codebuddy"],
   copilot: ["COPILOT_HOME", ".copilot"],
+  opencode: ["OPENCODE_CONFIG_DIR", ".config/opencode"],
 } as const
 
 export function resolveExternalAgentConfig(

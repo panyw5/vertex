@@ -15,6 +15,7 @@ export const externalConsultAdvisors = [
   "vibe",
   "codebuddy",
   "copilot",
+  "opencode",
 ] as const
 
 const externalConsultTools = new Set<string>(externalConsultAdvisors.map((advisor) => `${advisor}_consult`))

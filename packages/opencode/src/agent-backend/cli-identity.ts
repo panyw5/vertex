@@ -12,6 +12,7 @@ import { NotFoundError, type Storage } from "@/storage/storage"
 import { resolveAdvisorConfig, resolveExternalCli } from "@/tool/external-cli"
 import { which } from "@/util/which"
 import { cliAdvisors, validID, type CliAdvisor } from "./cli-protocol"
+import { accountAdapter } from "./account-adapters"
 import { isManagedProfileAdvisor, resolveAgentProfileRuntimeSync } from "./agent-profiles"
 import { verifyDroid } from "./cli-droid"
 import { ensureKiroAgent, kiroHome, verifyKiro } from "./cli-kiro"
@@ -74,16 +75,18 @@ function resolve(advisor: CliAdvisor, info: Config.Info, profileID?: string) {
   }
   if (!isManagedProfileAdvisor(advisor)) return local
   // The account service owns the home directory and credentials of every advisor with accounts.
+  const sameHome = Object.hasOwn(local.env, accountAdapter(advisor).homeEnv)
   const runtime = resolveAgentProfileRuntimeSync({
     advisor,
     profileID,
-    fallbackHome: local.home,
+    fallbackHome: sameHome ? local.home : undefined,
     strict: profileID?.trim() ? "id" : undefined,
   })
-  // Accounts that share the host directory differ only by key, so the binding must name the account.
-  // Directory accounts are already distinguished by `home`; leaving them out keeps existing bindings valid.
-  const account = runtime.isolated && runtime.home === path.resolve(local.home) ? runtime.profile.id : undefined
-  return { ...local, home: runtime.home, env: runtime.env, account }
+  // Accounts that share the host directory (or isolate a separate data dir like XDG_DATA_HOME)
+  // must name the account in the binding signature so isolated profiles cannot collide.
+  const account =
+    runtime.isolated && (!sameHome || runtime.home === path.resolve(local.home)) ? runtime.profile.id : undefined
+  return { ...local, home: sameHome ? runtime.home : local.home, env: { ...local.env, ...runtime.env }, account }
 }
 
 // Pi's --session accepts prefix matches. Resolve the exact header before sending

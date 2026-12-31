@@ -3,7 +3,7 @@
 The external advisor tools (`codex_consult`, `claude_consult`, `grok_consult`,
 `dsh_consult`, `pi_consult`, `cline_consult`, `droid_consult`, `qoder_consult`,
 `antigravity_consult`, `devin_consult`, `kiro_consult`, `vibe_consult`, `codebuddy_consult`,
-`copilot_consult`) share one boundary:
+`copilot_consult`, `opencode_consult`) share one boundary:
 
 ```text
 Session / UI
@@ -73,6 +73,7 @@ then choose **Save and enable backend**. The connection test does not send a mod
 | Mistral Vibe  | `["vibe-acp"]`                                | `vibe --setup` or `MISTRAL_API_KEY` in the backend environment                                         |
 | CodeBuddy     | `["codebuddy", "--acp"]`                      | Run `codebuddy` and sign in with `/login` on the backend machine                                       |
 | Copilot       | `["copilot", "--acp"]`                        | `copilot login` or `COPILOT_GITHUB_TOKEN` in the backend environment                                   |
+| OpenCode      | `["opencode", "acp"]`                         | `opencode auth login` or provider API keys in the backend environment                                  |
 
 The executable must be on the backend's `PATH`, or you can provide an absolute path.
 An unauthenticated Droid may return an authentication error before advertising any login methods;

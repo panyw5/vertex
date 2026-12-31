@@ -35,6 +35,7 @@ import {
   VIBE_CONFIG_KEY,
   CODEBUDDY_CONFIG_KEY,
   COPILOT_CONFIG_KEY,
+  OPENCODE_CONFIG_KEY,
   OPENCLAW_CONFIG_KEY,
   PI_CONFIG_KEY,
   QODER_CONFIG_KEY,
@@ -432,6 +433,7 @@ const cliAgentConfigKeys: Record<CliAgentID, string> = {
   vibe: VIBE_CONFIG_KEY,
   codebuddy: CODEBUDDY_CONFIG_KEY,
   copilot: COPILOT_CONFIG_KEY,
+  opencode: OPENCODE_CONFIG_KEY,
 }
 
 export function getCliAgentConfig(id: CliAgentID): CliAgentConfig {

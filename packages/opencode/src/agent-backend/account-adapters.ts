@@ -393,7 +393,52 @@ const codebuddy: AccountAdapter = {
     apiKey.trim().length > 0 || (!isolated && filled(env.CODEBUDDY_API_KEY)),
 }
 
-export const ACCOUNT_ADVISORS = ["codex", "claude", "grok", "qoder", "cline", "pi", "dsh", "vibe", "codebuddy"] as const
+// OpenCode stores auth.json and opencode.db under $XDG_DATA_HOME/opencode, while reading
+// shared configuration from OPENCODE_CONFIG_DIR (~/.config/opencode). Isolating XDG_DATA_HOME
+// separates credentials and sessions per profile without colliding with the host login or service.
+const opencode: AccountAdapter = {
+  label: "OpenCode",
+  homeEnv: "XDG_DATA_HOME",
+  hostFolder: ".local/share",
+  isolation: "directory",
+  removedEnv: [
+    "XDG_DATA_HOME",
+    "OPENCODE_API_KEY",
+    "OPENCODE_SERVER_PASSWORD",
+    "OPENCODE_CONFIG_CONTENT",
+    "OPENCODE_EXTERNAL_AGENTS",
+    ...LAUNCH_ENV,
+  ],
+  methods: ["terminal"],
+  authHosts: [],
+  terminalCommand: "$HOME_ENV=$DIR opencode --standalone auth login",
+  logout: { files: ["opencode/auth.json"] },
+  hasCredentials: async ({ dir }) =>
+    Object.keys(record(await readJson(path.join(dir, "opencode", "auth.json"))) ?? {}).length > 0,
+  accountEmail: async ({ dir }) => {
+    const auth = record(await readJson(path.join(dir, "opencode", "auth.json")))
+    for (const entry of Object.values(auth ?? {})) {
+      const item = record(entry)
+      const email =
+        (filled(item?.email) ? (item!.email as string).trim() : undefined) ?? decodeJwtEmail(item?.access)
+      if (email) return maskAccountEmail(email)
+    }
+    return undefined
+  },
+}
+
+export const ACCOUNT_ADVISORS = [
+  "codex",
+  "claude",
+  "grok",
+  "qoder",
+  "cline",
+  "pi",
+  "dsh",
+  "vibe",
+  "codebuddy",
+  "opencode",
+] as const
 export type AccountAdvisor = (typeof ACCOUNT_ADVISORS)[number]
 
 export const ACCOUNT_ADAPTERS: Record<AccountAdvisor, AccountAdapter> = {
@@ -406,6 +451,7 @@ export const ACCOUNT_ADAPTERS: Record<AccountAdvisor, AccountAdapter> = {
   dsh,
   vibe,
   codebuddy,
+  opencode,
 }
 
 /** Capabilities the settings UI renders an account card from. */
