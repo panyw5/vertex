@@ -18,7 +18,9 @@ import { Binary } from "@opencode-ai/core/util/binary"
 export function SessionProjectTaskMount(props: {
   /** Compact icon trigger (header) vs full row for status panel. */
   variant?: "icon" | "panel"
+  sessionID?: string
   onOpenTask?: () => void
+  onOpenChange?: (open: boolean) => void
 }) {
   const variant = () => props.variant ?? "icon"
   // Directory-bound client so project-task APIs resolve the same project as the session.
@@ -29,21 +31,37 @@ export function SessionProjectTaskMount(props: {
   const { params } = useSessionLayout()
   const [state, setState] = createStore({
     open: false,
+    loaded: false,
     loading: false,
     pending: false,
-    tasks: [] as ProjectTask[],
+    allTasks: [] as ProjectTask[],
     error: "",
   })
   const [triggerWidth, setTriggerWidth] = createSignal(0)
   let triggerEl: HTMLButtonElement | undefined
   let taskRequest = 0
+  let inFlight: Promise<void> | undefined
+  let queuedRefresh = false
+  let refreshTimer: ReturnType<typeof setTimeout> | undefined
+  let disposed = false
+
+  const setOpen = (open: boolean) => {
+    setState("open", open)
+    props.onOpenChange?.(open)
+  }
+
+  onCleanup(() => {
+    disposed = true
+    if (refreshTimer !== undefined) clearTimeout(refreshTimer)
+    props.onOpenChange?.(false)
+  })
 
   const measureTrigger = () => {
     if (!triggerEl) return
     setTriggerWidth(Math.round(triggerEl.getBoundingClientRect().width))
   }
 
-  const sessionID = createMemo(() => params.id)
+  const sessionID = createMemo(() => props.sessionID ?? params.id)
   const directory = createMemo(() => sdk.directory)
   const session = createMemo(() => {
     const id = sessionID()
@@ -53,18 +71,38 @@ export function SessionProjectTaskMount(props: {
   // Existing session: server state. New session: local pending selection.
   const pending = createMemo(() => pendingProjectTaskMount(directory()))
   const mountedID = createMemo(() => session()?.mountedTaskID ?? pending().taskID)
-  const mountedTitle = createMemo(() => {
+  const availableTasks = createMemo(() => state.allTasks.filter((task) => task.status !== "archived"))
+  const mountedTask = createMemo(() => {
     const id = mountedID()
     if (!id) return undefined
-    return state.tasks.find((task) => task.id === id)?.title
+    return state.allTasks.find((task) => task.id === id)
   })
+  const mountedTitle = createMemo(() => mountedTask()?.title)
+  const triggerLabel = createMemo(() => {
+    const title = mountedTitle()
+    if (title) return title
+    const id = mountedID()
+    if (!id) return language.t("projectTask.mount.none")
+    return state.loaded ? id : language.t("projectTask.loading")
+  })
+  const statusLabel = (status: ProjectTask["status"]) => {
+    if (status === "in_progress") return language.t("projectTask.status.inProgress")
+    if (status === "done") return language.t("projectTask.status.done")
+    if (status === "archived") return language.t("projectTask.status.archived")
+    return language.t("projectTask.status.open")
+  }
+  const statusBadgeClass = (status: ProjectTask["status"]) => {
+    if (status === "in_progress") return "bg-surface-success-base/15 text-text-success-base"
+    if (status === "archived") return "bg-surface-raised-base-hover text-text-weaker"
+    return "bg-surface-raised-base-hover text-text-weak"
+  }
 
   function openMountedTask() {
     const taskID = mountedID()
     if (!taskID) return
     const id = sessionID() ?? ""
     console.debug(`[project-task-mount] open-detail task=${taskID} session=${id} directory=${directory()}`)
-    setState("open", false)
+    setOpen(false)
     props.onOpenTask?.()
     openPresentedTask({ sessionID: id, kind: "project_task", taskID })
   }
@@ -83,28 +121,60 @@ export function SessionProjectTaskMount(props: {
   }
 
   async function loadTasks(options?: { silent?: boolean }) {
-    const current = ++taskRequest
-    if (!options?.silent) setState({ loading: true, error: "" })
-    try {
-      const result = await sdk.client.projectTask.list({})
-      if (current !== taskRequest) return
-      setState({
-        tasks: (result.data ?? []).filter((task) => task.status !== "archived"),
-        error: "",
-      })
-    } catch (error) {
-      if (current !== taskRequest) return
-      setState("error", error instanceof Error ? error.message : String(error))
-    } finally {
-      if (current !== taskRequest) return
-      setState("loading", false)
+    if (disposed) return
+    const targetDir = directory()
+    if (inFlight) {
+      queuedRefresh = true
+      if (!options?.silent && !state.loaded) setState({ loading: true, error: "" })
+      console.debug(`[project-task-mount] load-coalesced directory=${targetDir}`)
+      return inFlight
     }
+    const current = ++taskRequest
+    if (!options?.silent && !state.loaded) setState({ loading: true, error: "" })
+    console.debug(
+      `[project-task-mount] load-start request=${current} silent=${Boolean(options?.silent)} directory=${targetDir}`,
+    )
+    let run: Promise<void> | undefined
+    run = (async () => {
+      try {
+        const result = await sdk.client.projectTask.list({ includeArchived: "true" })
+        if (disposed || targetDir !== directory()) return
+        const next = result.data ?? []
+        setState({
+          allTasks: next,
+          loaded: true,
+          error: "",
+        })
+        console.debug(
+          `[project-task-mount] load-end request=${current} total=${next.length} mounted=${mountedID() ?? "none"}`,
+        )
+      } catch (error) {
+        if (disposed || targetDir !== directory()) return
+        const message = error instanceof Error ? error.message : String(error)
+        console.warn(`[project-task-mount] load-failed request=${current} error=${message}`)
+        setState({ loaded: true, error: message })
+      } finally {
+        if (!disposed) setState("loading", false)
+        if (inFlight === run) inFlight = undefined
+        if (queuedRefresh && !disposed) {
+          queuedRefresh = false
+          if (refreshTimer !== undefined) clearTimeout(refreshTimer)
+          refreshTimer = setTimeout(() => {
+            refreshTimer = undefined
+            void loadTasks({ silent: true })
+          }, 250)
+        }
+      }
+    })()
+    inFlight = run
+    return run
   }
 
-  // Keep list warm so dashboard create/update is visible without reopening.
+  // Keep list warm when switching session, workspace, or mounted task.
   createEffect(() => {
     sessionID()
     directory()
+    mountedID()
     void loadTasks({ silent: true })
   })
 
@@ -115,19 +185,14 @@ export function SessionProjectTaskMount(props: {
 
   const stop = globalSDK.listenAll((event) => {
     const type = event.details.type
+    if (!type.startsWith("project-task.")) return
     const properties =
       "properties" in event.details
-        ? (event.details.properties as { projectID?: string; info?: { id?: string } } | undefined)
+        ? (event.details.properties as { projectID?: string } | undefined)
         : undefined
     const sameProject = !properties?.projectID || properties.projectID === session()?.projectID
-    const sameSession = !properties?.info?.id || properties.info.id === sessionID()
-    if (
-      (type.startsWith("project-task.") && sameProject) ||
-      (type === "session.updated" && sameSession) ||
-      type === "sync"
-    ) {
-      void loadTasks({ silent: true })
-    }
+    if (!sameProject) return
+    void loadTasks({ silent: true })
   })
   onCleanup(stop)
 
@@ -136,7 +201,7 @@ export function SessionProjectTaskMount(props: {
     if (!id) {
       setPendingProjectTaskMount(directory(), { taskID, inject: true })
       console.log(`[project-task-mount] pending select task=${taskID} inject=true directory=${directory()}`)
-      setState("open", false)
+      setOpen(false)
       return
     }
     setState({ pending: true, error: "" })
@@ -148,7 +213,8 @@ export function SessionProjectTaskMount(props: {
       // Mount enables context injection server-side.
       patchSession(id, { mountedTaskID: taskID, injectTaskContext: true })
       console.log(`[project-task-mount] mounted task=${taskID} session=${id} inject=true`)
-      setState("open", false)
+      setOpen(false)
+      void loadTasks({ silent: true })
     } catch (error) {
       showToast({
         variant: "error",
@@ -165,14 +231,16 @@ export function SessionProjectTaskMount(props: {
     if (!id) {
       setPendingProjectTaskMount(directory(), { taskID: undefined })
       console.log(`[project-task-mount] pending clear directory=${directory()}`)
-      setState("open", false)
+      setOpen(false)
       return
     }
     setState({ pending: true, error: "" })
     try {
       await sdk.client.projectTask.unmount({ sessionID: id })
       patchSession(id, { mountedTaskID: undefined })
-      setState("open", false)
+      console.log(`[project-task-mount] unmounted session=${id}`)
+      setOpen(false)
+      void loadTasks({ silent: true })
     } catch (error) {
       showToast({
         variant: "error",
@@ -189,13 +257,13 @@ export function SessionProjectTaskMount(props: {
       gutter={4}
       placement="bottom-start"
       // Non-modal: a modal menu locks <body> pointer-events, so clicks inside
-      // the surrounding popover (todo float panel) retarget to <html> and the
-      // popover dismisses them as "outside" — closing the whole panel.
+      // the surrounding popover retarget to <html> and the popover dismisses
+      // them as "outside" — closing the whole panel.
       modal={false}
       open={state.open}
       onOpenChange={(open) => {
         if (open) measureTrigger()
-        setState("open", open)
+        setOpen(open)
       }}
     >
       <DropdownMenu.Trigger
@@ -207,12 +275,13 @@ export function SessionProjectTaskMount(props: {
         }}
         class={
           variant() === "panel"
-            ? "inset-control flex h-10 w-full items-center justify-between gap-2 rounded-lg border border-border-weak-base bg-background-base px-3 py-2 text-left text-13-regular text-text-strong transition-colors hover:bg-surface-base-hover"
+            ? "inset-control flex h-10 w-full items-center justify-between gap-2 rounded-lg border border-border-weak-base bg-background-base px-3 py-2 text-left text-[14px] leading-5 text-text-strong transition-colors hover:bg-surface-base-hover"
             : "inline-flex items-center gap-1 rounded-md border border-border-weak-base bg-surface-raised-base px-2 py-1 text-12-medium text-text-strong transition-colors hover:bg-surface-raised-base-hover data-[expanded]:bg-surface-raised-base-active"
         }
         classList={{
           "border-border-brand-base": !!mountedID(),
         }}
+        title={mountedTitle() ?? mountedID()}
         aria-label={
           mountedTitle()
             ? language.t("projectTask.mount.mounted", { title: mountedTitle()! })
@@ -221,13 +290,20 @@ export function SessionProjectTaskMount(props: {
       >
         <span class="flex min-w-0 items-center gap-2">
           <Icon name="checklist" size="small" class={mountedID() ? "text-icon-brand-base" : "text-icon-weak"} />
-          <span class="min-w-0 truncate">{mountedTitle() ?? language.t("projectTask.mount.none")}</span>
+          <span
+            class="min-w-0 truncate"
+            classList={{
+              "text-text-weaker": !mountedID(),
+            }}
+          >
+            {triggerLabel()}
+          </span>
         </span>
         <Icon name="chevron-down" size="small" class="shrink-0 text-icon-weak" />
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content
-          class="box-border max-w-none"
+          class="box-border max-w-none max-h-[min(320px,calc(100dvh-280px))] overflow-y-auto no-scrollbar"
           style={{
             width: triggerWidth() > 0 ? `${triggerWidth()}px` : undefined,
             "min-width": triggerWidth() > 0 ? `${triggerWidth()}px` : "14rem",
@@ -246,10 +322,10 @@ export function SessionProjectTaskMount(props: {
             <Show when={state.error}>
               <div class="px-2 py-2 text-12-regular text-text-danger">{state.error}</div>
             </Show>
-            <Show when={!state.loading && state.tasks.length === 0}>
+            <Show when={!state.loading && availableTasks().length === 0}>
               <div class="px-2 py-2 text-12-regular text-text-weak">{language.t("projectTask.mount.empty")}</div>
             </Show>
-            <For each={state.tasks}>
+            <For each={availableTasks()}>
               {(task) => (
                 <DropdownMenu.Item disabled={state.pending} class="gap-2" onSelect={() => void mount(task.id)}>
                   <Icon
@@ -258,6 +334,9 @@ export function SessionProjectTaskMount(props: {
                     class={mountedID() === task.id ? "text-icon-brand-base" : "text-icon-weak"}
                   />
                   <DropdownMenu.ItemLabel class="min-w-0 flex-1 truncate">{task.title}</DropdownMenu.ItemLabel>
+                  <span class="shrink-0 text-[12px] leading-4 text-text-weaker tabular-nums">
+                    {task.progress.total > 0 ? `${task.progress.completed}/${task.progress.total}` : statusLabel(task.status)}
+                  </span>
                 </DropdownMenu.Item>
               )}
             </For>
@@ -276,8 +355,23 @@ export function SessionProjectTaskMount(props: {
 
   return (
     <Show when={variant() === "panel"} fallback={menu}>
-      <div data-component="session-project-task-mount" class="flex flex-col gap-2 px-3 py-3">
-        <div class="text-13-medium text-text-strong">{language.t("projectTask.mount.sectionTitle")}</div>
+      <div data-component="session-project-task-mount" class="flex flex-col gap-2 px-3.5 py-3">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[14px] font-medium leading-5 text-text-weak">
+            {language.t("projectTask.mount.sectionTitle")}
+          </span>
+          <Show when={mountedTask()}>
+            {(task) => (
+              <span
+                data-slot="session-project-task-status"
+                data-status={task().status}
+                class={`inline-flex h-5 shrink-0 items-center rounded-full px-2 text-[12px] font-medium leading-4 ${statusBadgeClass(task().status)}`}
+              >
+                {statusLabel(task().status)}
+              </span>
+            )}
+          </Show>
+        </div>
         <div class="flex items-center gap-2">
           <div class="min-w-0 flex-1">{menu}</div>
           <Show when={mountedID()}>
@@ -294,6 +388,40 @@ export function SessionProjectTaskMount(props: {
             />
           </Show>
         </div>
+        <Show when={mountedTask()}>
+          {(task) => (
+            <div
+              data-slot="session-project-task-meta"
+              class="flex items-center justify-between gap-2 text-[13px] leading-4 text-text-weak"
+            >
+              <span class="truncate">
+                {language.t("projectTask.sessions.count", { count: task().sessionCount })}
+              </span>
+              <Show when={task().progress.total > 0}>
+                <span class="flex shrink-0 items-center gap-1.5 tabular-nums">
+                  <span
+                    class="inline-block h-1.5 w-14 overflow-hidden rounded-full bg-surface-raised-base-hover"
+                    aria-hidden="true"
+                  >
+                    <span
+                      class="block h-full rounded-full"
+                      classList={{
+                        "bg-text-success-base": task().progress.completed >= task().progress.total,
+                        "bg-icon-brand-base": task().progress.completed < task().progress.total,
+                      }}
+                      style={{
+                        width: `${Math.min(100, Math.max(0, (task().progress.completed / task().progress.total) * 100))}%`,
+                      }}
+                    />
+                  </span>
+                  <span>
+                    {task().progress.completed}/{task().progress.total}
+                  </span>
+                </span>
+              </Show>
+            </div>
+          )}
+        </Show>
       </div>
     </Show>
   )

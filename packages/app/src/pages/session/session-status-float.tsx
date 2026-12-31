@@ -6,6 +6,7 @@ import type { SnapshotFileDiff } from "@opencode-ai/sdk/v2"
 import type { Part } from "@opencode-ai/sdk/v2/client"
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup } from "solid-js"
 import { SessionContextUsage } from "@/components/session-context-usage"
+import { SessionProjectTaskMount } from "@/components/session/session-project-task-mount"
 import { useFile } from "@/context/file"
 import { useLanguage } from "@/context/language"
 import { useGlobalSync } from "@/context/global-sync"
@@ -60,6 +61,7 @@ export function SessionStatusFloat(props: {
   }))
   const [shown, setShown] = createSignal(false)
   const [reviewOpen, setReviewOpen] = createSignal(false)
+  const [taskMenuOpen, setTaskMenuOpen] = createSignal(false)
   const [childDiffs, setChildDiffs] = createSignal<SnapshotFileDiff[]>([])
   const [reportedFileChanges, setReportedFileChanges] = createSignal<SessionFileChange[]>([])
   const historyLoads = new Map<
@@ -315,12 +317,19 @@ export function SessionStatusFloat(props: {
       const target = event.target as Node | null
       if (!target) return
       if (rootEl?.contains(target)) return
-      if (target instanceof Element && target.closest('[data-component="tooltip"]')) return
+      if (
+        target instanceof Element &&
+        target.closest(
+          '[data-component="tooltip"], [data-component="dropdown-menu-content"], [data-component="dropdown-menu-sub-content"]',
+        )
+      )
+        return
       console.debug("[session-status] collapse via outside pointerdown")
       closePanel()
     }
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return
+      if (taskMenuOpen() || document.querySelector('[data-component="dropdown-menu-content"][data-expanded]')) return
       event.stopPropagation()
       console.debug("[session-status] collapse via Escape")
       closePanel()
@@ -541,6 +550,15 @@ export function SessionStatusFloat(props: {
                   </Collapsible.Content>
                 </Show>
               </Collapsible>
+            </div>
+
+            <div class="border-t border-border-weaker-base">
+              <SessionProjectTaskMount
+                variant="panel"
+                sessionID={props.sessionID}
+                onOpenTask={() => closePanel(true)}
+                onOpenChange={setTaskMenuOpen}
+              />
             </div>
 
             <div class="border-t border-border-weaker-base px-3.5 py-3">
