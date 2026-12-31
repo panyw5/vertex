@@ -416,7 +416,17 @@ export const layer: Layer.Layer<
           const namespace = path.basename(match, path.extname(match))
           // `match` is an absolute filesystem path from `Glob.scanSync(..., { absolute: true })`.
           // Import it as `file://` so Node on Windows accepts the dynamic import.
-          const mod = yield* Effect.promise(() => import(pathToFileURL(match).href))
+          log.info("custom tool loading", { file: match })
+          const mod: Record<string, unknown> | undefined = yield* Effect.tryPromise(
+            () => import(pathToFileURL(match).href),
+          ).pipe(
+            Effect.catch((error) => {
+              log.error("custom tool load failed", { file: match, error })
+              return Effect.succeed(undefined)
+            }),
+          )
+          if (!mod) continue
+          log.info("custom tool loaded", { file: match, exports: Object.keys(mod) })
           for (const [id, def] of Object.entries(mod)) {
             if (!isPluginTool(def)) continue
             const toolID = id === "default" ? namespace : `${namespace}_${id}`
