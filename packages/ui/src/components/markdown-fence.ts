@@ -231,7 +231,8 @@ export function createMarkdownFences(
         toggle.dataset.slot = "markdown-fence-toggle"
         const mount = { ...candidate, toggle }
         mounts.set(host, mount)
-        wrapper.append(toggle, host)
+        wrapper.appendChild(toggle)
+        wrapper.appendChild(host)
         toggle.onclick = () => {
           if (!mounts.has(host) || host.hasAttribute("data-error")) return
           host.dataset.view = host.dataset.view === "preview" ? "source" : "preview"
