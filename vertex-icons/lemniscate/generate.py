@@ -65,6 +65,6 @@ def write(name, title, bg, line, ring, accent, pad, petal):
 '''
     (out / name).write_text(body)
 
-write("vertex-lemniscate-app.svg", "Vertex — Lemniscate (app icon)", True, "#2a2b31", "#f7f7f9", "#f45f13", 14, "url(#petal-dark)")
+write("vertex-lemniscate-app.svg", "Vertex — Lemniscate (app icon)", True, "#2a2b31", "#f7f7f9", "#f45f13", 10, "url(#petal-dark)")
 write("vertex-lemniscate-mark-light.svg", "Vertex — Lemniscate (mark, light bg)", False, "#2a2b31", "#f7f7f9", "#f45f13", 6, "url(#petal-dark)")
 write("vertex-lemniscate-mark-dark.svg", "Vertex — Lemniscate (mark, dark bg)", False, "#f7f7f9", "#18191d", "#f45f13", 6, "url(#petal-light)")
