@@ -34,6 +34,29 @@ describe("activity island sessions", () => {
     expect(activitySessions([item], () => true).map((row) => row.id)).toEqual(["c"])
   })
 
+  test("excludes subagent sessions (parentID) and agent-initiated ACP delegations (external)", () => {
+    const item = source("local")
+    item.state.session.push(
+      { id: "sub", title: "Subagent", time: { created: 1, updated: 5 }, parentID: "a" },
+      {
+        id: "acp",
+        title: "Delegated Codex",
+        time: { created: 1, updated: 6 },
+        external: {
+          advisor: "codex",
+          sourceMessageID: "m1",
+          sourcePartID: "p1",
+          callID: "c1",
+          historical: false,
+        },
+      },
+    )
+    item.state.session_status.sub = { type: "busy" }
+    item.state.session_status.acp = { type: "busy" }
+    const ids = activitySessions([item], () => false).map((row) => row.id)
+    expect(ids).toEqual(["b", "a"])
+  })
+
   test("extracts ordered pending requests prioritizing permissions over questions", () => {
     const rows = activitySessions([source("local"), source("remote")], (_, dir) => dir === "/local")
     const reqs = activityRequests(rows)

@@ -2,7 +2,7 @@ import type { PermissionRequest, QuestionRequest } from "@opencode-ai/sdk/v2/cli
 import type { State } from "@/context/global-sync/types"
 
 type Source = Pick<State, "permission" | "question" | "session_status"> & {
-  session: Pick<State["session"][number], "id" | "title" | "time">[]
+  session: Pick<State["session"][number], "id" | "title" | "time" | "parentID" | "external">[]
 }
 
 export function activitySessions(
@@ -24,7 +24,8 @@ export function activitySessions(
       const request = permission ?? question
       if (!request && status !== "busy" && status !== "retry") return []
       const session = state.session.find((item) => item.id === id)
-      if (session?.time.archived) return []
+      // Exclude archived sessions, subagents (parentID), and agent-initiated external ACP delegations (external).
+      if (session?.time.archived || session?.parentID || session?.external) return []
       return [
         {
           key: JSON.stringify([scope, id]),
