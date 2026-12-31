@@ -4,15 +4,21 @@
 # the orange centroid. Band: the soft level set
 #     sum_j w_j exp(-|z - c_j|^2 / SIGMA^2) = T
 # of Gaussian bumps on the two upper dots and the centroid. The centre weight is tuned so
-# every dot gets the same clearance, and T is set so that clearance is exactly PAD.
+# every dot gets the same clearance PAD. The band is then smoothly intersected with the
+# petal shrunk inward by OFFSET, so its upper edge runs parallel to the petal:
+#     band = { smin(d_petal - OFFSET, d_blob + GROW) > 0 }
+# with d_* signed distances (positive inside) and smin a soft minimum of width BLEND.
 # Both closed curves are traced, resampled by arc length and drawn as Catmull-Rom cubics.
-# Usage: python3 generate.py [RHO=0.85 SIGMA=0.5 PAD=0.09 OUT=dir]
+# Usage: python3 generate.py [RHO=0.85 SIGMA=0.5 PAD=0.09 OFFSET=0.17 GROW=0.12 OUT=dir]
 import cmath, math, pathlib, sys
 
 K = 1.35
 RHO = 0.85
 SIGMA = 0.5
 PAD = 0.09
+OFFSET = 0.17
+GROW = 0.12
+BLEND = 0.05
 R_DOT, R_CENTRE, R_RING, R_RING_DOT = 0.1326, 0.1848, 0.17, 0.0714  # math units
 out = pathlib.Path(__file__).parent
 for arg in sys.argv[1:]:
@@ -108,9 +114,20 @@ def resample(pts, n):
     return res
 
 
+def signed(poly, inside):
+    return lambda z: (1 if inside(z) else -1) * min(abs(z - q) for q in poly)
+
+
+def smin(a, b, k):
+    return -k * math.log(math.exp(-a / k) + math.exp(-b / k))
+
+
 petal = resample(petal_points(), 120)
 wc, T = tune()
-band = resample(trace(lambda z: T - bumps(z, wc), -1.4, 1.4, -0.9, 1.9, 420), 72)
+blob = resample(trace(lambda z: T - bumps(z, wc), -1.4, 1.4, -0.9, 1.9, 280), 160)
+d_petal = signed(resample(petal_points(), 360), lambda z: abs(z ** 3 - 1j) < K)
+d_blob = signed(blob, lambda z: bumps(z, wc) > T)
+band = resample(trace(lambda z: -smin(d_petal(z) - OFFSET, d_blob(z) + GROW, BLEND), -1.3, 1.3, -0.6, 1.4, 200), 72)
 ys = [p.imag for p in petal]
 cy = (max(ys) + min(ys)) / 2
 span = max(max(p.real for p in petal) - min(p.real for p in petal), max(ys) - min(ys))
@@ -118,8 +135,8 @@ span = max(max(p.real for p in petal) - min(p.real for p in petal), max(ys) - mi
 # Report: clearance between each dot and the band edge, and the gap from band to petal edge.
 clear = [min(abs(b - c) for b in band) - r for c, r in held]
 gap = min(abs(b - p) for b in band for p in resample(petal_points(), 1440))
-print("RHO=%g SIGMA=%g PAD=%g wc=%.3f T=%.4f clearance=%s petal-gap=%.3f" % (
-    RHO, SIGMA, PAD, wc, T, ",".join("%.3f" % c for c in clear), gap))
+print("RHO=%g SIGMA=%g PAD=%g OFFSET=%g GROW=%g wc=%.3f T=%.4f clearance=%s petal-gap=%.3f" % (
+    RHO, SIGMA, PAD, OFFSET, GROW, wc, T, ",".join("%.3f" % c for c in clear), gap))
 
 
 def svg(pad):
