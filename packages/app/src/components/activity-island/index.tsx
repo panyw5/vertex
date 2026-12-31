@@ -1,4 +1,5 @@
 import { getFilename } from "@opencode-ai/core/util/path"
+import { Mark } from "@opencode-ai/ui/logo"
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import { createStore } from "solid-js/store"
 import { delegateEvents } from "solid-js/web"
@@ -137,14 +138,16 @@ function IslandPanel(props: { host: NonNullable<Platform["activityIsland"]>; ses
     const win = props.host.open()
     if (win) {
       console.debug("[activity-island] panel opened")
+      // Only reopen if the native window actually closed; about:blank initial navigation fires unload while still open.
       const onUnexpectedClose = () => {
-        if (disposed) return
-        if (popup() !== win) return
-        console.warn("[activity-island] panel closed unexpectedly, reopening")
-        setPopup(undefined)
-        scheduleOpen(true, 150)
+        setTimeout(() => {
+          if (disposed || popup() !== win || !win.closed) return
+          console.warn("[activity-island] panel closed unexpectedly, reopening")
+          setPopup(undefined)
+          scheduleOpen(true, 150)
+        }, 50)
       }
-      win.addEventListener("unload", onUnexpectedClose, { once: true })
+      win.addEventListener("unload", onUnexpectedClose)
       setPopup(win)
       return
     }
@@ -658,14 +661,7 @@ function IslandContent(props: {
               >
                 <span class="wing wing-left">
                   <span class="brand-mark" aria-hidden="true">
-                    <svg width="15" height="13" viewBox="0 0 19 16" fill="none">
-                      <path
-                        d="M2 2L9.5 14L17 2M7 2L9.5 6L12 2"
-                        stroke="currentColor"
-                        stroke-width="2.4"
-                        stroke-linejoin="round"
-                      />
-                    </svg>
+                    <Mark class="brand-logo" />
                   </span>
                   <Show when={leadRequestKind() === "permission"}>
                     <span class="type-icon type-permission" aria-hidden="true">
@@ -719,14 +715,7 @@ function IslandContent(props: {
               <header class="panel-header">
                 <button type="button" class="header-brand" onClick={() => collapse("header-click")}>
                   <span class="brand-mark" aria-hidden="true">
-                    <svg width="16" height="14" viewBox="0 0 19 16" fill="none">
-                      <path
-                        d="M2 2L9.5 14L17 2M7 2L9.5 6L12 2"
-                        stroke="currentColor"
-                        stroke-width="2.4"
-                        stroke-linejoin="round"
-                      />
-                    </svg>
+                    <Mark class="brand-logo" />
                   </span>
                   <span class="brand-name">Vertex</span>
                   <Show when={pendingCount() > 0} fallback={<span class="live-dot" aria-hidden="true" />}>

@@ -166,8 +166,13 @@ button:disabled {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--mint);
   flex: none;
+}
+
+.brand-logo {
+  display: block;
+  width: 19px;
+  height: 19px;
 }
 
 .type-icon {
