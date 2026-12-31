@@ -24,6 +24,7 @@ import {
   NOTE_DURATION_MS,
   PointerVelocity,
   REQUEST_HOLD_MS,
+  sameActivitySessions,
   type ActivitySession,
 } from "./sessions"
 
@@ -102,14 +103,18 @@ export function ActivityIsland() {
       })
   })
 
-  const sessions = createMemo(() => {
-    const sources = interactions.loaded().flatMap((directory) => {
-      const scope = interactions.identity(directory)
-      const state = interactions.pending(directory)
-      return scope && state ? [{ scope, directory, state }] : []
-    })
-    return activitySessions(sources, permission.autoResponds)
-  })
+  const sessions = createMemo(
+    () => {
+      const sources = interactions.loaded().flatMap((directory) => {
+        const scope = interactions.identity(directory)
+        const state = interactions.pending(directory)
+        return scope && state ? [{ scope, directory, state }] : []
+      })
+      return activitySessions(sources, permission.autoResponds)
+    },
+    undefined,
+    { equals: sameActivitySessions },
+  )
 
   return (
     <Show when={permission.ready() && sessions().length > 0}>
@@ -232,8 +237,17 @@ function IslandContent(props: {
   })
 
   const [now, setNow] = createSignal(Date.now())
+  // Keeps drawer mounted through the 300ms collapse morph so height animates smoothly from 1fr to 0fr.
+  const [drawerMounted, setDrawerMounted] = createSignal(false)
+  const sessionMap = createMemo(() => new Map(props.sessions.map((session) => [session.key, session])))
+  const sessionKeys = createMemo(
+    () => props.sessions.map((session) => session.key),
+    undefined,
+    { equals: (a, b) => a.length === b.length && a.every((key, i) => key === b[i]) },
+  )
   const requests = createMemo(() => activityRequests(props.sessions))
   const currentRequest = createMemo(() => requests()[0])
+  const currentRequestKey = createMemo(() => currentRequest()?.key)
   const runningCount = createMemo(() => props.sessions.filter((s) => !s.requestID).length)
   const pendingCount = createMemo(() => requests().length)
   const showRequestFocus = createMemo(() => Boolean(state.note || (currentRequest() && state.view === "request")))
@@ -245,6 +259,7 @@ function IslandContent(props: {
   let digitHandler: ((digit: number) => boolean) | undefined
 
   let islandEl: HTMLElement | undefined
+  let drawerInnerEl: HTMLElement | undefined
   let pointerInside = false
   let mainFocused = document.hasFocus()
   let mouseIgnored = true
@@ -254,6 +269,8 @@ function IslandContent(props: {
   let holdTimer: ReturnType<typeof setTimeout> | undefined
   let noteTimer: ReturnType<typeof setTimeout> | undefined
   let shrinkTimer: ReturnType<typeof setTimeout> | undefined
+  let unmountDrawerTimer: ReturnType<typeof setTimeout> | undefined
+  let expandRaf: number | undefined
   let tickTimer: ReturnType<typeof setInterval> | undefined
 
   const setMouseIgnored = (ignore: boolean) => {
@@ -282,10 +299,13 @@ function IslandContent(props: {
   }
 
   const computeTargetWindowSize = (expanded: boolean) => {
-    const rect = islandEl?.getBoundingClientRect()
     if (expanded) {
-      const h = Math.max(120, rect?.height ?? 240) + OPEN_MARGIN_BOTTOM
-      return { width: STAGE_WIDTH, height: h }
+      // Measure full settled drawer height (scrollHeight) instead of intermediate 60fps animation frames,
+      // so the native NSPanel resizes once instead of 20 times during the 300ms morph.
+      const drawerHeight = drawerInnerEl?.scrollHeight ?? 0
+      const islandHeight =
+        drawerHeight > 0 ? bandHeight() + drawerHeight : Math.max(120, islandEl?.getBoundingClientRect().height ?? 240)
+      return { width: STAGE_WIDTH, height: Math.max(120, islandHeight) + OPEN_MARGIN_BOTTOM }
     }
     // Collapsed height sits strictly flush with the notch / menu bar band (zero protrusion onto content).
     return { width: STAGE_WIDTH, height: bandHeight() }
@@ -321,11 +341,10 @@ function IslandContent(props: {
 
     if (needsShrink) {
       // Defer shrinking until CSS morph animation settles.
-      const reduced = popup.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches
       shrinkTimer = setTimeout(() => {
         shrinkTimer = undefined
         syncWindowBounds(state.expanded, true)
-      }, reduced ? 160 : SHRINK_DELAY_MS)
+      }, SHRINK_DELAY_MS)
     }
   }
 
@@ -341,6 +360,12 @@ function IslandContent(props: {
     tickTimer = undefined
   }
 
+  // Only tick the 1s timer while a request card is visible (for live wait duration).
+  createEffect(() => {
+    if (state.expanded && showRequestFocus() && !state.note) startTick()
+    else stopTick()
+  })
+
   const expand = (opener: Opener, view?: ViewMode) => {
     if (leaveTimer) {
       clearTimeout(leaveTimer)
@@ -350,6 +375,10 @@ function IslandContent(props: {
       clearTimeout(hoverTimer)
       hoverTimer = undefined
     }
+    if (unmountDrawerTimer) {
+      clearTimeout(unmountDrawerTimer)
+      unmountDrawerTimer = undefined
+    }
     const targetView = view ?? (requests().length > 0 || state.note ? "request" : "sessions")
     if (state.expanded) {
       if (opener === "click" || (opener === "request" && state.opener === "hover")) {
@@ -358,14 +387,27 @@ function IslandContent(props: {
       if (view) setState("view", view)
       return
     }
-    // Pre-expand window height envelope before toggling CSS expanded state so shadow & animation never clip.
-    const envelopeH = Math.max(panelSize.height, 260 + OPEN_MARGIN_BOTTOM)
-    sendResize(STAGE_WIDTH, envelopeH)
-    setState({ expanded: true, opener, view: targetView })
-    startTick()
-    console.debug(
-      `[activity-island] expanded opener=${opener} view=${targetView} sessions=${props.sessions.length} pending=${pendingCount()}`,
-    )
+    const wasMounted = drawerMounted()
+    setDrawerMounted(true)
+    setState({ opener, view: targetView })
+    const commitExpand = () => {
+      expandRaf = undefined
+      // Size the native panel once to the exact settled height before triggering the CSS morph.
+      syncWindowBounds(true, false)
+      setState("expanded", true)
+      console.debug(
+        `[activity-island] expanded opener=${opener} view=${targetView} sessions=${props.sessions.length} pending=${pendingCount()}`,
+      )
+    }
+    if (wasMounted) {
+      commitExpand()
+    } else {
+      // Let browser paint 0fr initial frame first so CSS grid-template-rows transitions smoothly to 1fr.
+      if (expandRaf != null) popup.cancelAnimationFrame(expandRaf)
+      expandRaf = popup.requestAnimationFrame(() => {
+        expandRaf = popup.requestAnimationFrame(commitExpand)
+      })
+    }
   }
 
   const collapse = (reason = "user") => {
@@ -377,10 +419,22 @@ function IslandContent(props: {
       clearTimeout(leaveTimer)
       leaveTimer = undefined
     }
-    if (!state.expanded) return
+    if (expandRaf != null) {
+      popup.cancelAnimationFrame(expandRaf)
+      expandRaf = undefined
+    }
+    if (!state.expanded) {
+      if (drawerMounted()) setDrawerMounted(false)
+      return
+    }
     console.debug(`[activity-island] collapse reason=${reason}`)
     setState({ expanded: false, opener: "hover", holding: false })
     stopTick()
+    if (unmountDrawerTimer) clearTimeout(unmountDrawerTimer)
+    unmountDrawerTimer = setTimeout(() => {
+      unmountDrawerTimer = undefined
+      if (!state.expanded) setDrawerMounted(false)
+    }, SHRINK_DELAY_MS)
     syncWindowBounds(false, false)
   }
 
@@ -584,8 +638,8 @@ function IslandContent(props: {
   popup.addEventListener("keydown", onKeyDown)
 
   const observer = new doc.defaultView!.ResizeObserver(([entry]) => {
-    if (!entry || popup.closed) return
-    syncWindowBounds(state.expanded, false)
+    if (!entry || popup.closed || !state.expanded) return
+    syncWindowBounds(true, false)
   })
 
   onCleanup(() => {
@@ -612,6 +666,8 @@ function IslandContent(props: {
     if (holdTimer) clearTimeout(holdTimer)
     if (noteTimer) clearTimeout(noteTimer)
     if (shrinkTimer) clearTimeout(shrinkTimer)
+    if (unmountDrawerTimer) clearTimeout(unmountDrawerTimer)
+    if (expandRaf != null) popup.cancelAnimationFrame(expandRaf)
     stopTick()
   })
 
@@ -627,8 +683,16 @@ function IslandContent(props: {
     islandEl = el
     queueMicrotask(() => {
       if (el.isConnected) {
-        observer.observe(el)
         syncWindowBounds(state.expanded, true)
+      }
+    })
+  }
+
+  const bindDrawerInnerRef = (el: HTMLElement) => {
+    drawerInnerEl = el
+    queueMicrotask(() => {
+      if (el.isConnected) {
+        observer.observe(el)
       }
     })
   }
@@ -711,171 +775,186 @@ function IslandContent(props: {
               </button>
             }
           >
-            <div class="panel-shell">
-              <header class="panel-header">
-                <button type="button" class="header-brand" onClick={() => collapse("header-click")}>
-                  <span class="brand-mark" aria-hidden="true">
-                    <Mark class="brand-logo" />
-                  </span>
-                  <span class="brand-name">Vertex</span>
-                  <Show when={pendingCount() > 0} fallback={<span class="live-dot" aria-hidden="true" />}>
-                    <span class="warn-dot" aria-hidden="true" />
-                  </Show>
-                </button>
-
-                <Show when={hasNotch()}>
-                  <span class="notch-spacer" aria-hidden="true" />
+            <header class="panel-header">
+              <button type="button" class="header-brand" onClick={() => collapse("header-click")}>
+                <span class="brand-mark" aria-hidden="true">
+                  <Mark class="brand-logo" />
+                </span>
+                <span class="brand-name">Vertex</span>
+                <Show when={pendingCount() > 0} fallback={<span class="live-dot" aria-hidden="true" />}>
+                  <span class="warn-dot" aria-hidden="true" />
                 </Show>
+              </button>
 
-                <div class="header-pills">
-                  <Show when={pendingCount() > 0}>
-                    <button
-                      type="button"
-                      class="hdr-pill hdr-amber"
-                      data-active={state.view === "request"}
-                      onClick={() => {
-                        lockOpenerOnInteract()
-                        setState("view", "request")
-                      }}
-                    >
-                      <span class="pill-dot" aria-hidden="true" />
-                      <span>
-                        {language.t("island.pending")} {pendingCount()}
-                      </span>
-                    </button>
-                  </Show>
-                  <Show when={!hasNotch() && (runningCount() > 0 || (pendingCount() > 0 && state.view === "request"))}>
-                    <button
-                      type="button"
-                      class="hdr-pill hdr-neutral"
-                      data-active={state.view === "sessions"}
-                      onClick={() => {
-                        lockOpenerOnInteract()
-                        setState("view", state.view === "sessions" && pendingCount() > 0 ? "request" : "sessions")
-                      }}
-                    >
-                      <span>
-                        {state.view === "request" && pendingCount() > 0
-                          ? `${language.t("island.viewSessions")} ${props.sessions.length}`
-                          : `${language.t("agentBackend.working")} ${runningCount()}`}
-                      </span>
-                    </button>
-                  </Show>
-                  <Show when={hasNotch() && pendingCount() === 0 && runningCount() > 0}>
-                    <button
-                      type="button"
-                      class="hdr-pill hdr-neutral"
-                      data-active={state.view === "sessions"}
-                      onClick={() => {
-                        lockOpenerOnInteract()
-                        setState("view", "sessions")
-                      }}
-                    >
-                      <span>
-                        {language.t("agentBackend.working")} {runningCount()}
-                      </span>
-                    </button>
-                  </Show>
-                </div>
-              </header>
+              <Show when={hasNotch()}>
+                <span class="notch-spacer" aria-hidden="true" />
+              </Show>
 
-              <div class="panel-divider" />
-
-              <div class="panel-body">
-                <Show
-                  when={showRequestFocus()}
-                  fallback={
-                    <div class="session-list" data-compact={props.sessions.length > 4}>
-                      <For each={props.sessions}>
-                        {(row) => (
-                          <button
-                            type="button"
-                            class="session-row"
-                            data-waiting={Boolean(row.requestID)}
-                            title={row.directory}
-                            onClick={() => {
-                              if (row.requestID) {
-                                lockOpenerOnInteract()
-                                setState("view", "request")
-                              } else {
-                                openSession(row)
-                              }
-                            }}
-                          >
-                            <div class="row-top">
-                              <span class="row-title">{row.title}</span>
-                              <span class="project-pill">{getFilename(row.directory) || row.directory}</span>
-                              <span class="row-spacer" />
-                              <span class="row-open-hint">{language.t("island.open")} ↗</span>
-                              <span
-                                class="row-indicator"
-                                data-kind={row.requestID ? "waiting" : row.status === "retry" ? "retry" : "running"}
-                                aria-hidden="true"
-                              />
-                            </div>
-                            <Show when={props.sessions.length <= 4}>
-                              <div class="row-sub">
-                                <span
-                                  class="row-status-text"
-                                  data-kind={row.requestID ? "waiting" : row.status === "retry" ? "retry" : "running"}
-                                >
-                                  {statusLabel(row)}
-                                </span>
-                              </div>
-                            </Show>
-                          </button>
-                        )}
-                      </For>
-
-                      <div class="panel-footer">
-                        <Show when={pendingCount() > 0}>
-                          <button
-                            type="button"
-                            class="footer-btn footer-primary"
-                            onClick={() => {
-                              lockOpenerOnInteract()
-                              setState("view", "request")
-                            }}
-                          >
-                            {language.t("island.backToRequest")} ({pendingCount()})
-                          </button>
-                        </Show>
-                        <span class="row-spacer" />
-                        <button type="button" class="footer-btn" onClick={openMainApp}>
-                          {language.t("island.openInApp")} ↗
-                        </button>
-                      </div>
-                    </div>
-                  }
-                >
-                  <Show
-                    when={state.note}
-                    fallback={
-                      <Show when={currentRequest()} keyed>
-                        {(item) => (
-                          <IslandRequestCard
-                            item={item}
-                            moreCount={Math.max(0, pendingCount() - 1)}
-                            holding={state.holding}
-                            askedAt={requestSeenAt.get(item.key) ?? Date.now()}
-                            now={now()}
-                            onOpenSession={openSession}
-                            onInteract={lockOpenerOnInteract}
-                            onResult={showNote}
-                            registerDigitAction={(fn) => {
-                              digitHandler = fn
-                            }}
-                          />
-                        )}
-                      </Show>
-                    }
+              <div class="header-pills">
+                <Show when={pendingCount() > 0}>
+                  <button
+                    type="button"
+                    class="hdr-pill hdr-amber"
+                    data-active={state.view === "request"}
+                    onClick={() => {
+                      lockOpenerOnInteract()
+                      setState("view", "request")
+                    }}
                   >
-                    {(note) => <IslandNoteView note={note()} />}
-                  </Show>
+                    <span class="pill-dot" aria-hidden="true" />
+                    <span>
+                      {language.t("island.pending")} {pendingCount()}
+                    </span>
+                  </button>
+                </Show>
+                <Show when={!hasNotch() && (runningCount() > 0 || (pendingCount() > 0 && state.view === "request"))}>
+                  <button
+                    type="button"
+                    class="hdr-pill hdr-neutral"
+                    data-active={state.view === "sessions"}
+                    onClick={() => {
+                      lockOpenerOnInteract()
+                      setState("view", state.view === "sessions" && pendingCount() > 0 ? "request" : "sessions")
+                    }}
+                  >
+                    <span>
+                      {state.view === "request" && pendingCount() > 0
+                        ? `${language.t("island.viewSessions")} ${props.sessions.length}`
+                        : `${language.t("agentBackend.working")} ${runningCount()}`}
+                    </span>
+                  </button>
+                </Show>
+                <Show when={hasNotch() && pendingCount() === 0 && runningCount() > 0}>
+                  <button
+                    type="button"
+                    class="hdr-pill hdr-neutral"
+                    data-active={state.view === "sessions"}
+                    onClick={() => {
+                      lockOpenerOnInteract()
+                      setState("view", "sessions")
+                    }}
+                  >
+                    <span>
+                      {language.t("agentBackend.working")} {runningCount()}
+                    </span>
+                  </button>
                 </Show>
               </div>
-            </div>
+            </header>
           </Show>
+
+          <div class="island-drawer" aria-hidden={!state.expanded}>
+            <div class="island-drawer-inner" ref={bindDrawerInnerRef}>
+              <Show when={drawerMounted()}>
+                <div class="panel-divider" />
+                <div class="panel-body">
+                  <Show
+                    when={showRequestFocus()}
+                    fallback={
+                      <div class="session-list" data-compact={props.sessions.length > 4}>
+                        <For each={sessionKeys()}>
+                          {(key) => {
+                            const row = () => sessionMap().get(key)
+                            return (
+                              <Show when={row()}>
+                                {(item) => (
+                                  <button
+                                    type="button"
+                                    class="session-row"
+                                    data-waiting={Boolean(item().requestID)}
+                                    title={item().directory}
+                                    onClick={() => {
+                                      const current = item()
+                                      if (current.requestID) {
+                                        lockOpenerOnInteract()
+                                        setState("view", "request")
+                                      } else {
+                                        openSession(current)
+                                      }
+                                    }}
+                                  >
+                                    <div class="row-top">
+                                      <span class="row-title">{item().title}</span>
+                                      <span class="project-pill">{getFilename(item().directory) || item().directory}</span>
+                                      <span class="row-spacer" />
+                                      <span class="row-open-hint">{language.t("island.open")} ↗</span>
+                                      <span
+                                        class="row-indicator"
+                                        data-kind={item().requestID ? "waiting" : item().status === "retry" ? "retry" : "running"}
+                                        aria-hidden="true"
+                                      />
+                                    </div>
+                                    <Show when={props.sessions.length <= 4}>
+                                      <div class="row-sub">
+                                        <span
+                                          class="row-status-text"
+                                          data-kind={item().requestID ? "waiting" : item().status === "retry" ? "retry" : "running"}
+                                        >
+                                          {statusLabel(item())}
+                                        </span>
+                                      </div>
+                                    </Show>
+                                  </button>
+                                )}
+                              </Show>
+                            )
+                          }}
+                        </For>
+
+                        <div class="panel-footer">
+                          <Show when={pendingCount() > 0}>
+                            <button
+                              type="button"
+                              class="footer-btn footer-primary"
+                              onClick={() => {
+                                lockOpenerOnInteract()
+                                setState("view", "request")
+                              }}
+                            >
+                              {language.t("island.backToRequest")} ({pendingCount()})
+                            </button>
+                          </Show>
+                          <span class="row-spacer" />
+                          <button type="button" class="footer-btn" onClick={openMainApp}>
+                            {language.t("island.openInApp")} ↗
+                          </button>
+                        </div>
+                      </div>
+                    }
+                  >
+                    <Show
+                      when={state.note}
+                      fallback={
+                        <Show when={currentRequestKey()} keyed>
+                          {(_key) => (
+                            <Show when={currentRequest()}>
+                              {(item) => (
+                                <IslandRequestCard
+                                  item={item()}
+                                  moreCount={Math.max(0, pendingCount() - 1)}
+                                  holding={state.holding}
+                                  askedAt={requestSeenAt.get(item().key) ?? Date.now()}
+                                  now={now()}
+                                  onOpenSession={openSession}
+                                  onInteract={lockOpenerOnInteract}
+                                  onResult={showNote}
+                                  registerDigitAction={(fn) => {
+                                    digitHandler = fn
+                                  }}
+                                />
+                              )}
+                            </Show>
+                          )}
+                        </Show>
+                      }
+                    >
+                      {(note) => <IslandNoteView note={note()} />}
+                    </Show>
+                  </Show>
+                </div>
+              </Show>
+            </div>
+          </div>
         </section>
       </div>
     </PopupPortal>

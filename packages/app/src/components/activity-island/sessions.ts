@@ -46,6 +46,29 @@ export function activitySessions(
 
 export type ActivitySession = ReturnType<typeof activitySessions>[number]
 
+/** Structural equality for ActivitySession lists so streaming updates with unchanged visible fields do not re-render. */
+export function sameActivitySessions(a: readonly ActivitySession[], b: readonly ActivitySession[]): boolean {
+  if (a === b) return true
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i]!
+    const y = b[i]!
+    if (
+      x.key !== y.key ||
+      x.directory !== y.directory ||
+      x.id !== y.id ||
+      x.title !== y.title ||
+      x.status !== y.status ||
+      x.requestID !== y.requestID ||
+      x.permission?.id !== y.permission?.id ||
+      x.question?.id !== y.question?.id
+    ) {
+      return false
+    }
+  }
+  return true
+}
+
 export type IslandRequestItem =
   | {
       key: string

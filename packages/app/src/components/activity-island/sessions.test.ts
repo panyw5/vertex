@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { activityRequests, activitySessions, formatElapsed, PointerVelocity } from "./sessions"
+import { activityRequests, activitySessions, formatElapsed, PointerVelocity, sameActivitySessions } from "./sessions"
 
 const source = (scope: string): Parameters<typeof activitySessions>[0][number] => ({
   scope,
@@ -84,5 +84,18 @@ describe("activity island sessions", () => {
     expect(formatElapsed(12_400)).toBe("12s")
     expect(formatElapsed(125_000)).toBe("2m")
     expect(formatElapsed(3_720_000)).toBe("1h 2m")
+  })
+
+  test("treats session lists with identical visible fields as equal even if updated timestamp changes", () => {
+    const s1 = source("local")
+    const s2 = source("local")
+    s2.state.session[0]!.time.updated = 999
+    const a = activitySessions([s1], () => false)
+    const b = activitySessions([s2], () => false)
+    expect(sameActivitySessions(a, b)).toBe(true)
+
+    s2.state.session[0]!.title = "Renamed"
+    const c = activitySessions([s2], () => false)
+    expect(sameActivitySessions(a, c)).toBe(false)
   })
 })

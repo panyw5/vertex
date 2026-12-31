@@ -222,12 +222,27 @@ button:disabled {
   color: var(--amber);
 }
 
-/* ---- Expanded Panel Shell ---- */
-.panel-shell {
-  display: flex;
-  flex-direction: column;
+/* ---- Expanded Panel Drawer (Smooth 0fr <-> 1fr Height Morph) ---- */
+.island-drawer {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 280ms var(--spring),
+    opacity 130ms ease;
+}
+
+.island[data-expanded="true"] .island-drawer {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition:
+    grid-template-rows 300ms var(--spring),
+    opacity 180ms ease 70ms;
+}
+
+.island-drawer-inner {
   overflow: hidden;
-  border-radius: inherit;
+  min-height: 0;
 }
 
 .panel-header {
@@ -828,38 +843,31 @@ button:disabled {
   background: rgba(255, 224, 194, 0.14);
 }
 
-/* ---- Motion (Kettu swap & pulse) ---- */
-@media (prefers-reduced-motion: no-preference) {
-  .capsule {
-    animation: island-fade-in 140ms ease-out both;
-  }
-  .panel-shell {
-    animation: island-content-in 180ms ease-out 70ms both;
-  }
-  .card-title {
-    animation: island-title-in 200ms ease-out both;
-  }
-  .note-card {
-    animation: island-content-in 160ms ease-out both;
-  }
-  .live-dot,
-  .row-indicator[data-kind="running"] {
-    animation: island-pulse 1.5s ease-in-out infinite alternate;
-  }
-  .warn-dot,
-  .row-indicator[data-kind="waiting"] {
-    animation: island-warn-pulse 1.2s ease-in-out infinite alternate;
-  }
+/* ---- Motion (Critically damped morph & gentle content swap) ---- */
+.capsule {
+  animation: island-fade-in 150ms ease-out both;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .island {
-    transition: opacity 150ms ease;
-  }
-  .panel-shell,
-  .note-card {
-    animation: island-fade-in 150ms ease-out both;
-  }
+.panel-header {
+  animation: island-fade-in 160ms ease-out 40ms both;
+}
+
+.card-title {
+  animation: island-title-in 200ms ease-out both;
+}
+
+.note-card {
+  animation: island-content-in 160ms ease-out both;
+}
+
+.live-dot,
+.row-indicator[data-kind="running"] {
+  animation: island-pulse 1.5s ease-in-out infinite alternate;
+}
+
+.warn-dot,
+.row-indicator[data-kind="waiting"] {
+  animation: island-warn-pulse 1.2s ease-in-out infinite alternate;
 }
 
 @keyframes island-content-in {
