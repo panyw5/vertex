@@ -62,10 +62,10 @@ function basename(name: string) {
 }
 
 async function main() {
-  const repository = "panyw5/opencode"
+  const repository = "panyw5/vertex"
   assert(
     (process.env.GITHUB_REPOSITORY ?? process.env.RELEASE_REPOSITORY) === repository,
-    "Release preparation is restricted to panyw5/opencode",
+    "Release preparation is restricted to panyw5/vertex",
   )
   const commit = (process.env.RELEASE_COMMIT ?? process.env.GITHUB_SHA ?? "").trim()
   assert(/^[a-f0-9]{40}$/.test(commit), "Missing/invalid GITHUB_SHA")
@@ -137,7 +137,7 @@ async function main() {
     assert(run.path === `.github/workflows/${source.workflow}`, "Unexpected build workflow path")
     assert(run.head_sha === commit, "All builds must match release workflow GITHUB_SHA")
     assert(Number.isSafeInteger(run.run_attempt) && run.run_attempt > 0, "Invalid run attempt")
-    const artifactName = `opencode-desktop-${source.platform}-${source.arch}`
+    const artifactName = `vertex-desktop-${source.platform}-${source.arch}`
     const artifacts = await gh([
       "api",
       "--paginate",
@@ -248,7 +248,7 @@ async function main() {
     commit,
     ...(existing ? ["--verify-tag"] : []),
     "--title",
-    `OpenCode ${tag}`,
+    `Vertex ${tag}`,
     "--notes",
     `Desktop builds verified against ${commit}. See provenance.json for source runs.`,
     ...assets.map((asset) => path.join(output, asset)),

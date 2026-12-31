@@ -73,11 +73,11 @@ export function filenames(contract: Contract) {
   const { platform, arch, version } = contract
   return platform === "macos"
     ? [
-        `OpenCode_${version}_${arch === "arm64" ? "aarch64" : "x64"}.dmg`,
-        `opencode-desktop-mac-${arch}.zip`,
+        `Vertex_${version}_${arch === "arm64" ? "aarch64" : "x64"}.dmg`,
+        `vertex-desktop-mac-${arch}.zip`,
         `latest-mac-${arch}.yml`,
       ]
-    : [`OpenCode_${version}_x64-setup.exe`, "latest.yml"]
+    : [`Vertex_${version}_x64-setup.exe`, "latest.yml"]
 }
 
 export function manifestName(contract: Contract) {
@@ -158,8 +158,8 @@ function makeMetadata(contract: Contract, files: ArtifactFile[]) {
     (file) =>
       file.basename ===
       (contract.platform === "macos"
-        ? `opencode-desktop-mac-${contract.arch}.zip`
-        : `OpenCode_${contract.version}_x64-setup.exe`),
+        ? `vertex-desktop-mac-${contract.arch}.zip`
+        : `Vertex_${contract.version}_x64-setup.exe`),
   )!
   return {
     version: contract.version,
@@ -182,7 +182,7 @@ export async function createManifest(directory: string, contract: Contract): Pro
   const name = names.at(-1)!
   const input = await loadMetadata(directory, name)
   if (contract.platform === "macos") {
-    const oldDmg = `opencode-desktop-mac-${contract.arch}.dmg`
+    const oldDmg = `vertex-desktop-mac-${contract.arch}.dmg`
     metadata(input, contract, binaries, oldDmg)
     await writeFile(join(directory, name), yaml.dump(makeMetadata(contract, binaries)))
   } else metadata(input, contract, binaries)

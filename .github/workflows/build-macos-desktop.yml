@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.repository == 'panyw5/opencode'
+    if: github.repository == 'panyw5/vertex'
     runs-on: ${{ inputs.arch == 'x64' && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 180
     env:
@@ -34,7 +34,7 @@ jobs:
       RUST_TARGET: ${{ inputs.arch == 'x64' && 'x86_64-apple-darwin' || 'aarch64-apple-darwin' }}
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
       CSC_NAME: "Yiwen Pan (8L95FJ9774)"
-      NOTARY_PROFILE: opencode-notary-ci
+      NOTARY_PROFILE: vertex-notary-ci
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
@@ -80,15 +80,15 @@ jobs:
           mkdir -p "$STAGING"
           DMG_ARCH=x64
           if [ "$ARCH" = arm64 ]; then DMG_ARCH=aarch64; fi
-          cp "packages/desktop/dist/OpenCode_${OPENCODE_VERSION}_${DMG_ARCH}.dmg" "$STAGING/"
-          cp "packages/desktop/dist/opencode-desktop-mac-${ARCH}.zip" "$STAGING/"
+          cp "packages/desktop/dist/Vertex_${OPENCODE_VERSION}_${DMG_ARCH}.dmg" "$STAGING/"
+          cp "packages/desktop/dist/vertex-desktop-mac-${ARCH}.zip" "$STAGING/"
           cp "packages/desktop/dist/latest-mac-${ARCH}.yml" "$STAGING/"
           bun script/desktop-artifacts.ts create --platform macos --arch "$ARCH" --directory "$STAGING"
 
       - name: Upload verified macOS artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: opencode-desktop-macos-${{ inputs.arch }}
+          name: vertex-desktop-macos-${{ inputs.arch }}
           path: ${{ runner.temp }}/desktop-artifacts/*
           retention-days: 14
           compression-level: 0

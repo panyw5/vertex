@@ -1,16 +1,25 @@
 # Desktop release operations
 
-The default is a **verified, unpublished draft** in `panyw5/opencode`. Build Windows x64 and macOS x64 on GitHub Actions while building macOS arm64 on a local Apple Silicon Mac. Validate and assemble all three **locally**: a hosted workflow cannot read local files.
+The default is a **verified, unpublished draft** in `panyw5/vertex`. Build Windows x64 and macOS x64 on GitHub Actions while building macOS arm64 on a local Apple Silicon Mac. Validate and assemble all three **locally**: a hosted workflow cannot read local files.
+
+Releases come only from `panyw5/vertex` (remote `origin`, branch `main`). The `opencode` remote (`panyw5/opencode`) is fetch-only; never push to it or dispatch workflows there. The release scripts and workflows refuse to run in any other repository.
+
+## 0. One-time repository setup
+
+The hosted macOS x64 build signs and notarizes with these **repository secrets** in `panyw5/vertex`: `MACOS_CERTIFICATE_P12_BASE64`, `MACOS_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID`. The signing identity is pinned in [build-macos-desktop.yml](../.github/workflows/build-macos-desktop.yml) as `CSC_NAME`. Confirm they exist with `gh secret list -R panyw5/vertex` before the first build.
+
+Windows signing uses Azure Artifact Signing through [sign-windows.ps1](../script/sign-windows.ps1) and reads `AZURE_TRUSTED_SIGNING_ENDPOINT`, `AZURE_TRUSTED_SIGNING_ACCOUNT_NAME` and `AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE`. When they are absent the job still succeeds and the installer is **unsigned**.
 
 ## 1. Pin the source
 
-Check both URLs for `fork` before fetching or pushing. For a build from current `fork/dev`, use the remote commit, not a potentially different local HEAD. Keep unrelated changes in place. If a version change is authorized, run `bun run version:sync X.Y.Z`, review the package and extension changes, commit only the intended files and push only the approved commits to `fork/dev` first.
+Check the `origin` URL is `https://github.com/panyw5/vertex.git` before fetching or pushing. For a build from current `main`, use the remote commit, not a potentially different local HEAD. Keep unrelated changes in place. If a version change is authorized, run `bun run version:sync X.Y.Z`, review the package and extension changes, commit only the intended files and push only the approved commits to `origin/main` first. The root `VERSION` file is the source of truth.
 
 Run the examples in one Bash session, starting in the repository root. Stop on any failure. Set `VERSION` to the requested semver without `v`.
 
 ```bash
 set -euo pipefail
-git fetch fork dev
+test "$(git remote get-url origin)" = https://github.com/panyw5/vertex.git
+git fetch origin main
 BUILD_SHA=$(git rev-parse 'FETCH_HEAD^{commit}')
 test "$(git --no-pager show "$BUILD_SHA:VERSION")" = "${VERSION:?set VERSION first}"
 BUILD_REF="pre-release-${VERSION}-${BUILD_SHA:0:10}-$(date -u +%Y%m%d%H%M%S)"
@@ -22,45 +31,53 @@ git worktree add --detach "$WT" "$BUILD_SHA"
 Check authenticated release listings for `v$VERSION` (including drafts) and inspect any existing tag. Stop for a published release or a tag resolving to another commit. For a rebuild, record the old draft ID, target and assets. **Keep it until the replacement passes validation.**
 
 ```bash
-gh api --paginate repos/panyw5/opencode/releases \
+gh api --paginate repos/panyw5/vertex/releases \
   --jq ".[] | select(.tag_name == \"v$VERSION\") | {id,draft,target_commitish,html_url,assets:[.assets[].name]}"
-git ls-remote --tags fork "refs/tags/v$VERSION" "refs/tags/v$VERSION^{}"
+git ls-remote --tags origin "refs/tags/v$VERSION" "refs/tags/v$VERSION^{}"
 ```
 
 ## 2. Check local signing and pin the dispatch branch
 
-Use native arm64 Node and the Bun version in the pinned root `package.json`. Install Xcode command line tools. Keep the Developer ID Application certificate and private key in Keychain. Set `CSC_NAME` to the certificate name including `(TEAM_ID)` without the `Developer ID Application: ` prefix. For initial setup use `xcrun notarytool store-credentials opencode-notary-local` interactively with the same Keychain. Keep credentials out of source, logs and shell history.
+Use native arm64 Node and the Bun version in the pinned root `package.json`. Install Xcode command line tools. Keep the Developer ID Application certificate and private key in Keychain. Set `CSC_NAME` to the certificate name including `(TEAM_ID)` without the `Developer ID Application: ` prefix. For initial setup, store the notary profile interactively in the **login keychain**. Pass `--keychain` explicitly: without it, recent macOS saves the profile to the data-protection keychain, and the script's `--keychain` lookup cannot find it. Keep credentials out of source, logs and shell history.
+
+```bash
+xcrun notarytool store-credentials vertex-notary-local \
+  --apple-id "<Apple ID>" --team-id "<TEAM_ID>" \
+  --keychain "$HOME/Library/Keychains/login.keychain-db"
+```
 
 ```bash
 test "$(uname -m)" = arm64
 test "$(node -p process.arch)" = arm64
 export CSC_NAME="${CSC_NAME:?set CSC_NAME first}"
 export CSC_KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
-export APPLE_KEYCHAIN="$CSC_KEYCHAIN" APPLE_KEYCHAIN_PROFILE=opencode-notary-local
+export APPLE_KEYCHAIN="$CSC_KEYCHAIN" APPLE_KEYCHAIN_PROFILE=vertex-notary-local
 export ARCH=arm64 RUST_TARGET=aarch64-apple-darwin OPENCODE_CHANNEL=prod OPENCODE_VERSION="$VERSION"
 RUNNER_TEMP=$(mktemp -d "$BASE/runner.XXXXXX")
 export RUNNER_TEMP
 bash "$WT/script/desktop-macos.sh" import-local
 ```
 
+`OPENCODE_CHANNEL=prod` selects the stable `Vertex` identity (`io.github.panyw5.vertex`, protocol `vertex`) from [identity.ts](../packages/desktop/src/main/identity.ts). The `OPENCODE_*` variable names are inherited from upstream and are still what the build reads.
+
 Create a new branch only. Use this block for either build route. Never force-push, dispatch a raw SHA or create a validation tag. Keep the branch fixed through draft verification; removal requires separate approval.
 
 ```bash
 ref="refs/heads/$BUILD_REF"
-existing=$(git ls-remote --heads fork "$ref")
+existing=$(git ls-remote --heads origin "$ref")
 test -z "$existing"
-git push fork "${BUILD_SHA}:${ref}"
-test "$(git ls-remote --heads fork "$ref" | cut -f1)" = "$BUILD_SHA"
+git push origin "${BUILD_SHA}:${ref}"
+test "$(git ls-remote --heads origin "$ref" | cut -f1)" = "$BUILD_SHA"
 ```
 
 ## 3. Build in parallel
 
 ```bash
-gh workflow run build-windows-desktop.yml -R panyw5/opencode --ref "$BUILD_REF" -f version="$VERSION"
-gh workflow run build-macos-x64.yml -R panyw5/opencode --ref "$BUILD_REF" -f version="$VERSION"
+gh workflow run build-windows-desktop.yml -R panyw5/vertex --ref "$BUILD_REF" -f version="$VERSION"
+gh workflow run build-macos-x64.yml -R panyw5/vertex --ref "$BUILD_REF" -f version="$VERSION"
 ```
 
-Record the returned numeric **run IDs** as `WIN_RUN_ID` and `X64_RUN_ID`. If missing, require a unique match by workflow, ref, dispatch time, event and SHA. Monitor each with `gh run watch <ID> -R panyw5/opencode --exit-status`. Check the actual run conclusion, not the exit code of a wrapper that prints a final message. Inspect failed jobs before retrying. Leave queued runs alone.
+Record the returned numeric **run IDs** as `WIN_RUN_ID` and `X64_RUN_ID`. If missing, require a unique match by workflow, ref, dispatch time, event and SHA. Monitor each with `gh run watch <ID> -R panyw5/vertex --exit-status`. Check the actual run conclusion, not the exit code of a wrapper that prints a final message. Inspect failed jobs before retrying. Leave queued runs alone.
 
 ### Local macOS arm64 build
 
@@ -77,26 +94,26 @@ Record the returned numeric **run IDs** as `WIN_RUN_ID` and `X64_RUN_ID`. If mis
 )
 STAGING=$(mktemp -d "$BASE/arm64.XXXXXX")
 DIST="$WT/packages/desktop/dist"
-cp "$DIST/OpenCode_${VERSION}_aarch64.dmg" "$DIST/opencode-desktop-mac-arm64.zip" \
+cp "$DIST/Vertex_${VERSION}_aarch64.dmg" "$DIST/vertex-desktop-mac-arm64.zip" \
   "$DIST/latest-mac-arm64.yml" "$STAGING/"
 bun "$WT/script/desktop-artifacts.ts" create --source local --platform macos --arch arm64 \
-  --repo panyw5/opencode --commit "$BUILD_SHA" --version "$VERSION" --directory "$STAGING"
+  --repo panyw5/vertex --commit "$BUILD_SHA" --version "$VERSION" --directory "$STAGING"
 ```
 
-The [macOS script](../script/desktop-macos.sh) runs `bun run build` including prebuild, embeds updater metadata before signing, notarizes and staples the App, then generates the final ZIP and DMG and notarizes and staples the DMG. Keep the local manifest beside the three staged files. It records `source: local` without GitHub run IDs. The manifest verifies bytes, not notarization; retain the verification logs.
+The [macOS script](../script/desktop-macos.sh) runs `bun run build` including prebuild, embeds updater metadata before signing, notarizes and staples `Vertex.app`, then generates the final ZIP and DMG and notarizes and staples the DMG. Keep the local manifest beside the three staged files. It records `source: local` without GitHub run IDs. The manifest verifies bytes, not notarization; retain the verification logs.
 
 ### Acceptance checks
 
-- **Both Macs:** verify the App and ZIP-contained App, main executable and sidecar architecture (`arm64` or `x86_64`), versions, deep signature, Gatekeeper, stapled tickets, safe ZIP paths and final DMG integrity.
-- **Windows:** check `package:win`, NSIS installation, restart and installed CLI version. If Azure Artifact Signing was skipped, report **unsigned** even when the job succeeded.
-- **All targets:** require frozen installation, the packaged or installed sidecar's `--version` equal to `VERSION`, and updater owner/repo `panyw5/opencode`. Verify hosted runs completed successfully at `BUILD_SHA`. If source changes, rebuild all targets.
+- **Both Macs:** verify `Vertex.app` and the ZIP-contained `Vertex.app`, main executable and sidecar (`opencode-cli-<target>`) architecture (`arm64` or `x86_64`), versions, deep signature, Gatekeeper, stapled tickets, safe ZIP paths and final DMG integrity.
+- **Windows:** check `package:win`, NSIS installation of `Vertex.exe`, restart with the database at `~/.local/share/vertex/vertex.db`, and the installed CLI version. If Azure Artifact Signing was skipped, report **unsigned** even when the job succeeded.
+- **All targets:** require frozen installation, the packaged or installed sidecar's `--version` equal to `VERSION`, and updater owner/repo `panyw5/vertex`. Verify hosted runs completed successfully at `BUILD_SHA`. If source changes, rebuild all targets.
 
 ## 4. Validate locally, then create the draft
 
-[Release preparation](../script/desktop-release.ts) creates `desktop-release/` under the **current working directory** and rejects an existing directory (`EEXIST`). Use separate empty directories and the same absolute paths and inputs. Each pass independently downloads each hosted artifact once and verifies the current run attempt.
+[Release preparation](../script/desktop-release.ts) creates `desktop-release/` under the **current working directory** and rejects an existing directory (`EEXIST`). Use separate empty directories and the same absolute paths and inputs. Each pass independently downloads each hosted artifact (`vertex-desktop-<platform>-<arch>`) once and verifies the current run attempt.
 
 ```bash
-export GITHUB_REPOSITORY=panyw5/opencode RELEASE_COMMIT="$BUILD_SHA" RELEASE_VERSION="$VERSION"
+export GITHUB_REPOSITORY=panyw5/vertex RELEASE_COMMIT="$BUILD_SHA" RELEASE_VERSION="$VERSION"
 export MACOS_X64_RUN_ID="${X64_RUN_ID:?}" WINDOWS_RUN_ID="${WIN_RUN_ID:?}"
 export MACOS_ARM64_LOCAL_DIR="$STAGING"
 unset MACOS_ARM64_RUN_ID
@@ -112,29 +129,29 @@ Require `mode=artifact-only; no release or tag changes`. Inspect `$BASE/check/de
 (cd "$BASE/draft" && ARTIFACT_ONLY=false bun "$WT/script/desktop-release.ts")
 ```
 
-Wait for `mode=draft; never published`. Creation and upload are separate operations. On failure, inspect the release list for a partial draft before any retry. Start any retry in a new empty directory.
+Wait for `mode=draft; never published`. The draft is titled `Vertex vX.Y.Z`. Creation and upload are separate operations. On failure, inspect the release list for a partial draft before any retry. Start any retry in a new empty directory.
 
 ## 5. Verify the draft and stop
 
 Find the ID in the authenticated list from step 1. An `untagged-*` URL or a 404 from the release-by-tag endpoint is normal for a draft.
 
 ```bash
-gh api "repos/panyw5/opencode/releases/${DRAFT_ID:?}" \
+gh api "repos/panyw5/vertex/releases/${DRAFT_ID:?}" \
   --jq '{id,html_url,tag_name,draft,prerelease,target_commitish,assets:[.assets[]|{name,state,size,digest}]}'
 ```
 
 Require `draft=true`, `tag_name=v$VERSION`, `target_commitish=$BUILD_SHA` and exactly **10 uploaded assets** with positive sizes matching the verified output:
 
-- `OpenCode_X.Y.Z_x64.dmg`, `OpenCode_X.Y.Z_aarch64.dmg`, `OpenCode_X.Y.Z_x64-setup.exe`
-- `opencode-desktop-mac-x64.zip`, `opencode-desktop-mac-arm64.zip`
+- `Vertex_X.Y.Z_x64.dmg`, `Vertex_X.Y.Z_aarch64.dmg`, `Vertex_X.Y.Z_x64-setup.exe`
+- `vertex-desktop-mac-x64.zip`, `vertex-desktop-mac-arm64.zip`
 - `latest-mac.yml`, `latest-mac-x64.yml`, `latest-mac-arm64.yml`, `latest.yml`, `provenance.json`
 
 Report the draft URL, ID, SHA, build links, local verification results, binary sizes and signing status. **A draft request ends here.**
 
-For a separately requested public prerelease, obtain explicit approval after reporting verification, including acceptance of any unsigned Windows installer. Recheck the ID, target, assets and signing status. Only then use `gh release edit "v$VERSION" -R panyw5/opencode --draft=false --prerelease --latest=false`. Verify the published flags, assets and final commit after peeling any annotated tag. Never publish a stable release through this procedure.
+For a separately requested public prerelease, obtain explicit approval after reporting verification, including acceptance of any unsigned Windows installer. Recheck the ID, target, assets and signing status. Only then use `gh release edit "v$VERSION" -R panyw5/vertex --draft=false --prerelease --latest=false`. Verify the published flags, assets and final commit after peeling any annotated tag. Never publish a stable release through this procedure.
 
 ## Alternative: fully hosted builds
 
-With operator approval, skip local signing, local arm64 build and local assembly. Keep the pinned branch and both x64 runs. Dispatch `build-macos-arm64.yml` with the same ref and version. Record its run ID and apply the same acceptance checks. Do not dispatch the reusable `build-macos-desktop.yml` directly.
+With operator approval, skip local signing, local arm64 build and local assembly. Keep the pinned branch and both x64 runs. Dispatch `build-macos-arm64.yml` on `panyw5/vertex` with the same ref and version. Record its run ID and apply the same acceptance checks. Do not dispatch the reusable `build-macos-desktop.yml` directly.
 
-Run `prepare-desktop-release.yml` on `BUILD_REF` with `version`, `macos_x64_run_id`, `macos_arm64_run_id`, `windows_run_id` and `artifact_only=true`. Verify the preparation SHA, logs and consolidated `opencode-desktop-release-X.Y.Z` artifact (3 days; source artifacts last 14 days). After the step 4 replacement checks, repeat with only `artifact_only=false` changed. Wait for success and complete step 5.
+Run `prepare-desktop-release.yml` on `BUILD_REF` with `version`, `macos_x64_run_id`, `macos_arm64_run_id`, `windows_run_id` and `artifact_only=true`. Verify the preparation SHA, logs and consolidated `vertex-desktop-release-X.Y.Z` artifact (3 days; source artifacts last 14 days). After the step 4 replacement checks, repeat with only `artifact_only=false` changed. Wait for success and complete step 5.

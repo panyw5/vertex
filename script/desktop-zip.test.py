@@ -29,23 +29,23 @@ class ZipTests(unittest.TestCase):
 
     def test_app_layout_and_internal_framework_symlink(self):
         self.check_archive([
-            ("OpenCode.app/Contents/Info.plist", None),
-            ("OpenCode.app/Contents/Frameworks/A.framework/Versions/A/A", None),
-            ("OpenCode.app/Contents/Frameworks/A.framework/Versions/Current", "A"),
+            ("Vertex.app/Contents/Info.plist", None),
+            ("Vertex.app/Contents/Frameworks/A.framework/Versions/A/A", None),
+            ("Vertex.app/Contents/Frameworks/A.framework/Versions/Current", "A"),
         ], valid=True)
 
     def test_unsafe_paths(self):
-        for name in ("/OpenCode.app/a", "../escape", "OpenCode.app/../escape", "Other.app/a", "OpenCode.app\\a", "OpenCode.app//a"):
+        for name in ("/Vertex.app/a", "../escape", "Vertex.app/../escape", "Other.app/a", "Vertex.app\\a", "Vertex.app//a"):
             with self.subTest(name=name):
                 self.check_archive([(name, None)])
 
     def test_escaping_symlinks(self):
         for target in ("/tmp", "../../outside", "..\\outside"):
             with self.subTest(target=target):
-                self.check_archive([("OpenCode.app/link", target)])
+                self.check_archive([("Vertex.app/link", target)])
 
     def test_entry_beneath_symlink(self):
-        self.check_archive([("OpenCode.app/link", "Contents"), ("OpenCode.app/link/a", None)])
+        self.check_archive([("Vertex.app/link", "Contents"), ("Vertex.app/link/a", None)])
 
     def test_empty_archive(self):
         self.check_archive([])

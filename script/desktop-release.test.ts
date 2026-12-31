@@ -6,7 +6,7 @@ import { join } from "node:path"
 import { createManifest, filenames, manifestName, type Contract, type Manifest } from "./desktop-artifacts"
 
 const directories: string[] = []
-const repo = "panyw5/opencode"
+const repo = "panyw5/vertex"
 const commit = "a".repeat(40)
 const version = "1.2.3"
 const contracts: Contract[] = [
@@ -49,21 +49,21 @@ if (args[0] === "release" && args[1] === "create") {
 await appendFile(join(root, "calls.jsonl"), JSON.stringify(call) + "\\n")
 if (args[0] === "api") {
   const endpoint = args.at(-1)
-  const run = endpoint.match(/^repos\\/panyw5\\/opencode\\/actions\\/runs\\/(\\d+)(.*)$/)
+  const run = endpoint.match(/^repos\\/panyw5\\/vertex\\/actions\\/runs\\/(\\d+)(.*)$/)
   if (run && config.runs[run[1]]) {
     if (!run[2]) console.log(JSON.stringify(config.runs[run[1]]))
     else if (run[2] === "/artifacts?per_page=100") {
       const names = { "101": "macos-x64", "102": "macos-arm64", "103": "windows-x64" }
-      console.log(JSON.stringify([{ artifacts: [{ id: Number(run[1]) + 1000, name: "opencode-desktop-" + names[run[1]], expired: false }] }]))
+      console.log(JSON.stringify([{ artifacts: [{ id: Number(run[1]) + 1000, name: "vertex-desktop-" + names[run[1]], expired: false }] }]))
     } else throw new Error("Unexpected run endpoint")
-  } else if (endpoint === "repos/panyw5/opencode/releases/tags/v1.2.3" && config.release) console.log(JSON.stringify({ id: 99 }))
-  else if (endpoint === "repos/panyw5/opencode/git/ref/tags/v1.2.3" && config.tag) console.log(JSON.stringify(config.tag))
-  else if (["repos/panyw5/opencode/releases/tags/v1.2.3", "repos/panyw5/opencode/git/ref/tags/v1.2.3"].includes(endpoint)) {
+  } else if (endpoint === "repos/panyw5/vertex/releases/tags/v1.2.3" && config.release) console.log(JSON.stringify({ id: 99 }))
+  else if (endpoint === "repos/panyw5/vertex/git/ref/tags/v1.2.3" && config.tag) console.log(JSON.stringify(config.tag))
+  else if (["repos/panyw5/vertex/releases/tags/v1.2.3", "repos/panyw5/vertex/git/ref/tags/v1.2.3"].includes(endpoint)) {
     console.error("HTTP 404: Not Found")
     process.exit(1)
   } else throw new Error("Unexpected API endpoint: " + endpoint)
 } else if (args[0] === "run" && args[1] === "download") {
-  if (!config.runs[args[2]] || args[args.indexOf("--repo") + 1] !== "panyw5/opencode") throw new Error("Unexpected download")
+  if (!config.runs[args[2]] || args[args.indexOf("--repo") + 1] !== "panyw5/vertex") throw new Error("Unexpected download")
   await cp(join(root, "fixtures", args[2]), args[args.indexOf("--dir") + 1], { recursive: true })
 } else if (args[0] === "release" && args[1] === "create") {
   if (!args.includes("--draft")) throw new Error("Only drafts allowed")
@@ -219,7 +219,7 @@ describe("desktop release subprocess", () => {
     expect(release.args[release.args.indexOf("--target") + 1]).toBe(commit)
     expect(release.provenance).toMatchObject({ commit, builds: contracts.map((contract) => ({ ...contract })) })
     expect(release.assets?.length).toBe(10)
-    expect(release.merged).toContain("opencode-desktop-mac-arm64.zip")
+    expect(release.merged).toContain("vertex-desktop-mac-arm64.zip")
     expect(result.calls.filter((call) => call.args[0] === "run").length).toBe(3)
     expect(result.output.indexOf("phase=create-draft")).toBeGreaterThan(
       result.output.indexOf("phase=merge-mac-updater"),
@@ -243,7 +243,7 @@ describe("desktop release subprocess", () => {
 
   test.each(["repository", "head_repository"] as const)("rejects wrong run %s", async (key) => {
     const { root, config } = await fixture()
-    config.runs["101"]![key].full_name = "other/opencode"
+    config.runs["101"]![key].full_name = "other/vertex"
     const result = await execute(root, config)
     expect(result.exit).not.toBe(0)
     expect(result.output).toContain("Run repository mismatch")
@@ -337,7 +337,7 @@ describe("desktop release subprocess", () => {
     expect(release.args).toContain("--draft")
     expect(release.assets?.length).toBe(10)
     expect(release.provenance).toMatchObject({ commit, builds: [{ ...contracts[0]!, artifactId: 1101 }, { ...localContract }, { ...contracts[2]!, artifactId: 1103 }] })
-    expect(release.merged).toContain("opencode-desktop-mac-arm64.zip")
+    expect(release.merged).toContain("vertex-desktop-mac-arm64.zip")
     expect(result.calls.filter((call) => call.args[0] === "run").length).toBe(2)
   })
 

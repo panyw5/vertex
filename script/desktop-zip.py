@@ -20,7 +20,7 @@ def validate(filename):
                 name.startswith("/")
                 or "\\" in name
                 or any(part in ("", ".", "..") for part in parts)
-                or parts[0] != "OpenCode.app"
+                or parts[0] != "Vertex.app"
                 or name in seen
             ):
                 raise ValueError(f"Unsafe ZIP entry: {name}")
@@ -32,7 +32,7 @@ def validate(filename):
                     target.startswith("/")
                     or "\\" in target
                     or "\x00" in target
-                    or not resolved.startswith("OpenCode.app/")
+                    or not resolved.startswith("Vertex.app/")
                 ):
                     raise ValueError(f"Escaping ZIP symlink: {name}")
                 links.add(name)

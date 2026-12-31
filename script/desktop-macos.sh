@@ -44,8 +44,8 @@ configure_arch() {
   esac
   [ "$RUST_TARGET" = "$EXPECTED_TARGET" ] || fail 'RUST_TARGET does not match ARCH'
   : "${OPENCODE_VERSION:?}"
-  DMG="$DIST/OpenCode_${OPENCODE_VERSION}_${DMG_ARCH}.dmg"
-  ZIP="$DIST/opencode-desktop-mac-${ARCH}.zip"
+  DMG="$DIST/Vertex_${OPENCODE_VERSION}_${DMG_ARCH}.dmg"
+  ZIP="$DIST/vertex-desktop-mac-${ARCH}.zip"
 }
 
 configure_signing() {
@@ -57,7 +57,7 @@ configure_signing() {
 find_app() {
   local candidates=()
   shopt -s nullglob
-  candidates=("$DIST"/mac*/OpenCode.app)
+  candidates=("$DIST"/mac*/Vertex.app)
   [ "${#candidates[@]}" -eq 1 ] || fail "expected one packaged App; found ${#candidates[@]}"
   APP="${candidates[0]}"
 }
@@ -98,7 +98,7 @@ verify_app() {
   log "sidecar version=$actual"
   [ "$actual" = "$OPENCODE_VERSION" ] || fail 'sidecar version mismatch'
   grep -Eq '^owner:[[:space:]]*panyw5[[:space:]]*$' "$updater"
-  grep -Eq '^repo:[[:space:]]*opencode[[:space:]]*$' "$updater"
+  grep -Eq '^repo:[[:space:]]*vertex[[:space:]]*$' "$updater"
   ! grep -q 'anomalyco' "$updater"
   codesign --verify --deep --strict --verbose=2 "$app"
   retry_transient spctl --assess --type execute --verbose=4 "$app"
@@ -109,7 +109,7 @@ case "${1:-}" in
   import)
     log 'import Developer ID certificate and store notary credentials (values suppressed)'
     : "${CERTIFICATE_BASE64:?}" "${CERTIFICATE_PASSWORD:?}" "${APPLE_ID:?}" "${APPLE_APP_SPECIFIC_PASSWORD:?}" "${APPLE_TEAM_ID:?}"
-    KEYCHAIN_PATH="$RUNNER_TEMP/opencode-signing.keychain-db"
+    KEYCHAIN_PATH="$RUNNER_TEMP/vertex-signing.keychain-db"
     KEYCHAIN_PASSWORD="$(openssl rand -hex 32)"
     printf '::add-mask::%s\n' "$KEYCHAIN_PASSWORD"
     CERTIFICATE_PATH="$RUNNER_TEMP/developer-id.p12"
@@ -152,7 +152,7 @@ case "${1:-}" in
     # temporary ZIP so builder embeds the updater config before signing the App.
     bun x --no-install electron-builder --mac zip "--$ARCH" --publish never --config electron-builder.config.ts -c.mac.notarize=false
     find_app
-    APP_ZIP="$RUNNER_TEMP/opencode-notary-app.zip"
+    APP_ZIP="$RUNNER_TEMP/vertex-notary-app.zip"
     log 'submit App ZIP container, then staple the accepted ticket to App'
     ditto -c -k --sequesterRsrc --keepParent "$APP" "$APP_ZIP"
     notarize "$APP_ZIP"
@@ -192,14 +192,14 @@ case "${1:-}" in
     ZIP_DIR="$(mktemp -d "$RUNNER_TEMP/macos-zip.XXXXXX")"
     trap 'rm -rf "$ZIP_DIR"' EXIT
     ditto -x -k "$ZIP" "$ZIP_DIR"
-    verify_app "$ZIP_DIR/OpenCode.app"
+    verify_app "$ZIP_DIR/Vertex.app"
     log 'all packaged version, architecture, updater owner, signing and notarization checks passed'
     ;;
   cleanup)
     log 'remove temporary signing material'
     if [ -n "${RUNNER_TEMP:-}" ]; then
-      rm -f "$RUNNER_TEMP/developer-id.p12" "$RUNNER_TEMP/opencode-notary-app.zip"
-      KEYCHAIN_PATH="$RUNNER_TEMP/opencode-signing.keychain-db"
+      rm -f "$RUNNER_TEMP/developer-id.p12" "$RUNNER_TEMP/vertex-notary-app.zip"
+      KEYCHAIN_PATH="$RUNNER_TEMP/vertex-signing.keychain-db"
       if [ -f "$KEYCHAIN_PATH" ]; then security delete-keychain "$KEYCHAIN_PATH"; fi
     fi
     log 'temporary signing material removed'

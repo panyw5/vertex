@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   build:
-    if: github.repository == 'panyw5/opencode'
+    if: github.repository == 'panyw5/vertex'
     uses: ./.github/workflows/build-macos-desktop.yml
     with:
       arch: arm64

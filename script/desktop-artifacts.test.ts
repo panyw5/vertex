@@ -15,7 +15,7 @@ import {
 
 const directories: string[] = []
 const base: Contract = {
-  repo: "panyw5/opencode",
+  repo: "panyw5/vertex",
   commit: "a".repeat(40),
   version: "1.2.3",
   platform: "macos",
@@ -41,7 +41,7 @@ async function fixture(contract = base, old = false) {
   const binaries = names.slice(0, -1)
   const primary = binaries.find((name) => name.endsWith(".zip") || name.endsWith(".exe"))!
   const files = binaries.map((name) => ({
-    url: old && name.endsWith(".dmg") ? `opencode-desktop-mac-${contract.arch}.dmg` : name,
+    url: old && name.endsWith(".dmg") ? `vertex-desktop-mac-${contract.arch}.dmg` : name,
     sha512: sha512(old && name.endsWith(".dmg") ? "before stapling" : name),
     size: old && name.endsWith(".dmg") ? 15 : name.length,
   }))
@@ -71,8 +71,8 @@ describe("desktop artifacts", () => {
     expect(manifest.files.map((file) => file.basename)).toEqual(filenames(base))
     expect(await verifyManifest(directory, base)).toEqual(manifest)
     const text = await readFile(join(directory, "latest-mac-x64.yml"), "utf8")
-    expect(text).toContain("OpenCode_1.2.3_x64.dmg")
-    expect(text).toContain(sha512("OpenCode_1.2.3_x64.dmg"))
+    expect(text).toContain("Vertex_1.2.3_x64.dmg")
+    expect(text).toContain(sha512("Vertex_1.2.3_x64.dmg"))
   })
 
   test("creates and verifies source-local arm64 manifest without GitHub run provenance", async () => {
@@ -87,8 +87,8 @@ describe("desktop artifacts", () => {
     expect("runId" in raw).toBe(false)
     expect("runAttempt" in raw).toBe(false)
     const text = await readFile(join(directory, "latest-mac-arm64.yml"), "utf8")
-    expect(text).toContain("OpenCode_1.2.3_aarch64.dmg")
-    expect(text).toContain(sha512("OpenCode_1.2.3_aarch64.dmg"))
+    expect(text).toContain("Vertex_1.2.3_aarch64.dmg")
+    expect(text).toContain(sha512("Vertex_1.2.3_aarch64.dmg"))
   })
 
   test("rejects source-local manifests with GitHub run fields or wrong source", async () => {
@@ -125,7 +125,7 @@ describe("desktop artifacts", () => {
 
   test("accepts builder 26.8.1 YAML with blockMapSize, ZIP top path and releaseDate", async () => {
     const directory = await fixture(base, true)
-    const zip = "opencode-desktop-mac-x64.zip"
+    const zip = "vertex-desktop-mac-x64.zip"
     // updateInfoBuilder.writeUpdateInfoFiles orders ZIP before DMG and retains ZIP path/hash.
     const text = `version: 1.2.3
 files:
@@ -133,7 +133,7 @@ files:
     sha512: ${sha512(zip)}
     size: ${zip.length}
     blockMapSize: 1234
-  - url: opencode-desktop-mac-x64.dmg
+  - url: vertex-desktop-mac-x64.dmg
     sha512: ${sha512("before stapling")}
     size: 15
     blockMapSize: 5678
@@ -215,7 +215,7 @@ releaseDate: '2026-10-12T12:00:00.000Z'
         if (kind === "size") value.files[1].size++
         if (kind === "duplicate") value.files[1] = value.files[0]
         if (kind === "missing") value.files.pop()
-        if (kind === "arch") value.files[1].url = "opencode-desktop-mac-arm64.zip"
+        if (kind === "arch") value.files[1].url = "vertex-desktop-mac-arm64.zip"
         if (kind === "top-path") value.path = "https://evil.test/update.zip"
       })
       await expect(createManifest(directory, base)).rejects.toThrow()
@@ -289,10 +289,10 @@ releaseDate: '2026-10-12T12:00:00.000Z'
     const path = await mergeMacMetadata(x64Directory, arm64Directory, output, base, local)
     const text = await readFile(path, "utf8")
     expect(text.match(/  - url:/g)).toHaveLength(4)
-    expect(text).toContain("OpenCode_1.2.3_aarch64.dmg")
-    expect(text).toContain("opencode-desktop-mac-arm64.zip")
-    expect(text).toContain("OpenCode_1.2.3_x64.dmg")
-    expect(text).toContain("opencode-desktop-mac-x64.zip")
+    expect(text).toContain("Vertex_1.2.3_aarch64.dmg")
+    expect(text).toContain("vertex-desktop-mac-arm64.zip")
+    expect(text).toContain("Vertex_1.2.3_x64.dmg")
+    expect(text).toContain("vertex-desktop-mac-x64.zip")
   })
 
   test("merges both verified architectures deterministically with arm64 ZIP token", async () => {
@@ -306,8 +306,8 @@ releaseDate: '2026-10-12T12:00:00.000Z'
     const path = await mergeMacMetadata(x64Directory, arm64Directory, output, base, arm)
     const text = await readFile(path, "utf8")
     expect(text.match(/  - url:/g)).toHaveLength(4)
-    expect(text).toContain("opencode-desktop-mac-arm64.zip")
-    expect(text).toContain("OpenCode_1.2.3_aarch64.dmg")
+    expect(text).toContain("vertex-desktop-mac-arm64.zip")
+    expect(text).toContain("Vertex_1.2.3_aarch64.dmg")
     await mergeMacMetadata(x64Directory, arm64Directory, output, base, arm)
     expect(await readFile(path, "utf8")).toBe(text)
     await expect(
