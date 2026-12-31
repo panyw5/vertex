@@ -164,14 +164,21 @@ def write(name, title, bg, ring, pad, petal_fill, fill, lower):
     nodes += ('<circle cx="%.2f" cy="%.2f" r="%.2f" fill="none" stroke="%s" stroke-width="2.4"/>'
               '<circle cx="%.2f" cy="%.2f" r="%.2f" fill="%s"/>' % (z.real, z.imag, R_RING * s, lower, z.real, z.imag, R_RING_DOT * s, lower))
     centre = '<circle cx="%.2f" cy="%.2f" r="%.2f" fill="url(#accent)"/>' % (c.real, c.imag, R_CENTRE * s)
-    back = '<rect width="100" height="100" rx="22" fill="url(#graphite)"/>' if bg else ""
+    # Tile: warm paper-gray gradient plus faint warm-brown grain from fractal noise.
+    back = ('<rect width="100" height="100" rx="22" fill="url(#tile)"/>'
+            '<rect width="100" height="100" rx="22" fill="#000" filter="url(#grain)"/>') if bg else ""
     body = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="1024" height="1024">
   <title>{title}</title>
   <defs>
     <linearGradient id="accent" x2="0.25" y2="1"><stop stop-color="#ff974a"/><stop offset="1" stop-color="#f45f13"/></linearGradient>
     <linearGradient id="petal-dark" x2="0.3" y2="1"><stop stop-color="#5a5c65"/><stop offset="1" stop-color="#43454d"/></linearGradient>
     <linearGradient id="petal-light" x2="0.3" y2="1"><stop stop-color="#f2f2f4"/><stop offset="1" stop-color="#d9dadf"/></linearGradient>
-    <linearGradient id="graphite" x2="1" y2="0.35"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#f6f6f8"/></linearGradient>
+    <linearGradient id="tile" x2="1" y2="0.35"><stop stop-color="#f9f7f3"/><stop offset="1" stop-color="#eeebe4"/></linearGradient>
+    <filter id="grain" filterUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
+      <feTurbulence type="fractalNoise" baseFrequency="5" numOctaves="2" seed="7" stitchTiles="stitch"/>
+      <feColorMatrix values="0 0 0 0 0.35  0 0 0 0 0.30  0 0 0 0 0.22  0.36 0 0 0 -0.156"/>
+      <feComposite in2="SourceGraphic" operator="in"/>
+    </filter>
   </defs>
   {back}
   <path d="{d}" fill="{petal_fill}" stroke="{petal_fill}" stroke-width="2.6" stroke-linejoin="round"/>
