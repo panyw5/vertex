@@ -1,4 +1,5 @@
 import { Button } from "@opencode-ai/ui/button"
+import { Icon } from "@opencode-ai/ui/icon"
 import { Spinner } from "@opencode-ai/ui/spinner"
 import { showToast } from "@opencode-ai/ui/toast"
 import { Tooltip } from "@opencode-ai/ui/tooltip"
@@ -153,7 +154,8 @@ export default function HomeResourceUsage() {
   return (
     <section class="home-section min-w-0" aria-labelledby="home-resource-usage" aria-busy={!usage()}>
       <div class="home-section-header flex min-h-8 items-center justify-between gap-3 pb-2">
-        <h2 id="home-resource-usage" class="text-13-medium text-text-strong">
+        <h2 id="home-resource-usage" class="home-section-title text-13-medium text-text-strong">
+          <Icon name="server" size="small" class="home-section-icon" />
           {language.t("home.resourceUsage")}
         </h2>
       </div>

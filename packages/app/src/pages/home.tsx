@@ -3,7 +3,7 @@ import { base64Encode } from "@opencode-ai/core/util/encode"
 import { getFilename } from "@opencode-ai/core/util/path"
 import { Button } from "@opencode-ai/ui/button"
 import { useDialog } from "@opencode-ai/ui/context/dialog"
-import { Icon } from "@opencode-ai/ui/icon"
+import { Icon, type IconName } from "@opencode-ai/ui/icon"
 import { Logo } from "@opencode-ai/ui/logo"
 import { Spinner } from "@opencode-ai/ui/spinner"
 import { showToast } from "@opencode-ai/ui/toast"
@@ -33,9 +33,10 @@ import { useServer } from "@/context/server"
 import { sessionTabsTargetHref, useSessionTabs } from "@/context/session-tabs"
 import { HomePathInput } from "@/pages/home-path-input"
 import HomeAgentQuota from "@/pages/home-agent-quota"
+import HomeOverview from "@/pages/home-overview"
 import HomeResourceUsage from "@/pages/home-resource-usage"
 import { ProjectTaskDetailDialog } from "@/pages/layout/project-tasks-panel"
-import { newSessionProjectLabel } from "@/pages/layout/helpers"
+import { isForkSession, newSessionProjectLabel } from "@/pages/layout/helpers"
 import "./home.css"
 
 const HOME_SESSION_LIMIT = 6
@@ -43,10 +44,11 @@ const HOME_FAVORITE_LIMIT = 6
 const HOME_TASK_LIMIT = 10
 const HOME_PROJECT_TASK_LIMIT = 6
 
-function SectionHeader(props: { id: string; title: string; action?: string; onAction?: () => void }) {
+function SectionHeader(props: { id: string; title: string; icon?: IconName; action?: string; onAction?: () => void }) {
   return (
     <div class="home-section-header flex min-h-8 items-center justify-between gap-3 pb-2">
-      <h2 id={props.id} class="text-13-medium text-text-strong">
+      <h2 id={props.id} class="home-section-title text-13-medium text-text-strong">
+        <Show when={props.icon}>{(icon) => <Icon name={icon()} size="small" class="home-section-icon" />}</Show>
         {props.title}
       </h2>
       <Show when={props.action && props.onAction}>
@@ -508,6 +510,25 @@ export default function Home() {
     return "bg-border-weak-base"
   })
 
+  const attentionCounts = createMemo(() =>
+    homeSessions().reduce(
+      (sum, session) => ({
+        permission: sum.permission + (sessionState.permission[session.id] ?? 0),
+        question: sum.question + (sessionState.question[session.id] ?? 0),
+      }),
+      { permission: 0, question: 0 },
+    ),
+  )
+  const greeting = createMemo(() => {
+    const hour = new Date().getHours()
+    if (hour < 12) return language.t("home.greeting.morning")
+    if (hour < 18) return language.t("home.greeting.afternoon")
+    return language.t("home.greeting.evening")
+  })
+  const today = createMemo(() =>
+    DateTime.now().setLocale(language.intl()).toLocaleString({ weekday: "long", month: "long", day: "numeric" }),
+  )
+
   const displayPath = (directory: string) => directory.replace(homedir(), "~")
   const relativeTime = (value: number) =>
     DateTime.fromMillis(value).setLocale(language.intl()).toRelative() ??
@@ -662,9 +683,11 @@ export default function Home() {
       </Show>
       <main data-component="home-dashboard" class="mx-auto w-full px-4 py-7 sm:px-6 md:py-10 lg:px-8">
         <header class="home-masthead flex items-start justify-between gap-6">
-          <div class="min-w-0">
-            <Logo class="h-auto w-36 opacity-80" />
+          <div class="home-masthead-brand min-w-0">
+            <Logo class="h-auto w-28 opacity-70" />
             <h1 class="sr-only">{language.t("home.title")}</h1>
+            <p class="home-greeting">{greeting()}</p>
+            <p class="home-date">{today()}</p>
           </div>
           <Show when={!platform.remoteMode}>
             <Button
@@ -679,9 +702,20 @@ export default function Home() {
           </Show>
         </header>
 
+        <HomeOverview
+          projectTasks={dashboard.projectTasks}
+          tasks={dashboard.tasks}
+          permission={attentionCounts().permission}
+          question={attentionCounts().question}
+          relativeTime={relativeTime}
+        />
+
         <section class="home-command-deck relative z-10 mt-6">
           <div class="mb-4">
-            <h2 class="text-15-medium text-text-strong">{language.t("home.quickAdd.title")}</h2>
+            <h2 class="home-section-title text-15-medium text-text-strong">
+              <Icon name="folder" size="small" class="home-section-icon" />
+              {language.t("home.quickAdd.title")}
+            </h2>
           </div>
           <HomePathInput home={homedir()} onOpen={openProject} onBrowse={() => void chooseProject()} />
         </section>
@@ -694,6 +728,7 @@ export default function Home() {
                 <section class="home-section min-w-0" aria-labelledby="home-favorite-sessions">
                   <SectionHeader
                     id="home-favorite-sessions"
+                    icon="star"
                     title={language.t("home.favoriteSessions")}
                     action={language.t("home.favoriteSessions.viewAll")}
                     onAction={showFavoriteSessions}
@@ -738,8 +773,11 @@ export default function Home() {
                                   <Icon name="star-active" size="small" />
                                 </span>
                                 <span class="home-card-content">
-                                  <span class="home-card-title text-13-medium text-text-strong">
-                                    {session.title?.trim() || session.id.slice(0, 8)}
+                                  <span class="home-card-title flex items-center gap-1.5 text-13-medium text-text-strong">
+                                    <Show when={isForkSession(session)}>
+                                      <Icon name="fork" size="small" class="shrink-0 text-icon-weak" />
+                                    </Show>
+                                    <span class="truncate">{session.title?.trim() || session.id.slice(0, 8)}</span>
                                   </span>
                                 </span>
                                 <button
@@ -780,6 +818,7 @@ export default function Home() {
               <section class="home-section min-w-0" aria-labelledby="home-recent-sessions">
                 <SectionHeader
                   id="home-recent-sessions"
+                  icon="speech-bubble"
                   title={language.t("home.recentSessions")}
                   action={language.t("home.recentSessions.viewAll")}
                   onAction={showRecentSessions}
@@ -828,7 +867,7 @@ export default function Home() {
                                 }}
                               >
                                 <span class="home-work-icon flex size-8 shrink-0 items-center justify-center rounded-lg">
-                                  <Icon name="speech-bubble" size="small" />
+                                  <Icon name={isForkSession(session) ? "fork" : "speech-bubble"} size="small" />
                                 </span>
                                 <span class="home-card-content">
                                   <span class="home-card-title text-13-medium text-text-strong">
@@ -912,6 +951,7 @@ export default function Home() {
             <section class="home-section min-w-0" aria-labelledby="home-recent-project-tasks">
               <SectionHeader
                 id="home-recent-project-tasks"
+                icon="checklist"
                 title={language.t("home.recentProjectTasks")}
                 action={language.t("home.recentProjectTasks.manage")}
                 onAction={() => void sessionTabs.activate({ type: "project-tasks" })}
@@ -1007,6 +1047,7 @@ export default function Home() {
             <section class="home-section min-w-0" aria-labelledby="home-upcoming-tasks">
               <SectionHeader
                 id="home-upcoming-tasks"
+                icon="clock"
                 title={language.t("home.upcomingTasks")}
                 action={language.t("home.upcomingTasks.manage")}
                 onAction={() => void sessionTabs.activate({ type: "scheduled" })}

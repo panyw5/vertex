@@ -1,4 +1,5 @@
 import { Button } from "@opencode-ai/ui/button"
+import { Icon } from "@opencode-ai/ui/icon"
 import { Spinner } from "@opencode-ai/ui/spinner"
 import { createEffect, createMemo, createResource, createSignal, For, onCleanup, Show } from "solid-js"
 import { fetchAgentProfilesSummary, type ProfileSummaryItem } from "@/components/external-agent-profiles-card"
@@ -117,7 +118,8 @@ export default function HomeAgentQuota() {
     <Show when={items().length > 0}>
       <section class="home-section min-w-0" aria-labelledby="home-agent-quota">
         <div class="home-section-header flex min-h-8 items-center justify-between gap-3 pb-2">
-          <h2 id="home-agent-quota" class="text-13-medium text-text-strong">
+          <h2 id="home-agent-quota" class="home-section-title text-13-medium text-text-strong">
+            <Icon name="providers" size="small" class="home-section-icon" />
             {language.t("home.agentQuota")}
           </h2>
           <Button
@@ -137,6 +139,11 @@ export default function HomeAgentQuota() {
           <For each={ordered()}>
             {(item) => {
               const quota = () => quotas.quota(item.advisor, item.profileID)
+              const remaining = () => {
+                const windows = quota()?.available ? (quota()?.windows ?? []) : []
+                if (windows.length === 0) return undefined
+                return Math.max(0, Math.min(100, ...windows.map((win) => Number(win.remainingPercent))))
+              }
               const subtitle = () => {
                 const base = item.profileName || quota()?.plan
                 if (item.accountEmail && base) return `${base} · ${item.accountEmail}`
@@ -146,7 +153,16 @@ export default function HomeAgentQuota() {
                 <li class="home-agent-quota-card" data-agent-quota={item.key}>
                   <div class="flex items-center justify-between gap-2">
                     <span class="flex min-w-0 items-center gap-2">
-                      <ChannelIcon id={item.advisor} class="size-4 shrink-0" />
+                      <span
+                        class="home-quota-ring"
+                        data-live={quota()?.available ? "" : undefined}
+                        style={{
+                          "--ring-percent": `${remaining() ?? 0}`,
+                          "--ring-color": barColor(remaining() ?? 0),
+                        }}
+                      >
+                        <ChannelIcon id={item.advisor} class="size-4 shrink-0" />
+                      </span>
                       <span class="truncate text-12-regular text-text-strong">{item.label}</span>
                       <Show when={subtitle()}>
                         {(plan) => <span class="truncate text-11-regular text-text-weak">{plan()}</span>}
