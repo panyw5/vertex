@@ -237,7 +237,7 @@ export const SidebarContent = (props: {
                       props.onOpenHome()
                     }}
                   >
-                    <Mark class="size-5" />
+                    <Mark class="size-6" />
                   </button>
                 </RailTooltip>
               </div>
