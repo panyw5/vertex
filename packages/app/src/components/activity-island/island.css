@@ -2,26 +2,27 @@
 :root {
   color-scheme: dark;
   --surface: #000000;
-  --card: #1c1c1f;
-  --card-hover: #26262a;
-  --card-border: rgba(255, 255, 255, 0.08);
-  --code-surface: #0a0a0c;
-  --code-border: rgba(255, 255, 255, 0.06);
-  --hairline: rgba(255, 255, 255, 0.06);
-  --row-hover: #17171b;
-  --row-hover-border: rgba(255, 255, 255, 0.075);
-  --button: #2a2a2e;
-  --button-hover: #333338;
-  --primary-btn: #f5f5f7;
-  --text: #f2f2f7;
-  --quote: #c7c7cc;
-  --secondary: #8e8e93;
-  --tertiary: #6e6e76;
-  --mint: #80e9c6;
-  --amber: #fbbf24;
-  --amber-tint: rgba(245, 166, 35, 0.16);
-  --success: #34d399;
-  --danger: #f87171;
+  --card: #1e1a17;
+  --card-hover: #29231e;
+  --card-border: rgba(255, 226, 198, 0.1);
+  --code-surface: #120f0d;
+  --code-border: rgba(255, 222, 190, 0.08);
+  --hairline: rgba(255, 224, 194, 0.08);
+  --row-hover: #1b1714;
+  --row-hover-border: rgba(255, 224, 194, 0.1);
+  --button: #2e2722;
+  --button-hover: #3a312b;
+  --primary-btn: #fff4e8;
+  --text: #f7f1ea;
+  --quote: #d8cdc2;
+  --secondary: #a6998c;
+  --tertiary: #7c7065;
+  --accent: #ff974a;
+  --accent-glow: rgba(255, 151, 74, 0.24);
+  --amber: #ffc061;
+  --amber-tint: rgba(255, 174, 66, 0.18);
+  --success: #7fd19a;
+  --danger: #ff7b6b;
   --spring: cubic-bezier(0.22, 1, 0.36, 1);
   font:
     13px/1.45 -apple-system,
@@ -65,7 +66,7 @@ button:disabled {
 }
 
 :focus-visible {
-  outline: 1.5px solid var(--mint);
+  outline: 1.5px solid var(--accent);
   outline-offset: -1.5px;
 }
 
@@ -192,13 +193,13 @@ button:disabled {
 }
 
 .live-dot {
-  background: var(--mint);
-  box-shadow: 0 0 0 2.5px rgba(128, 233, 198, 0.18);
+  background: var(--accent);
+  box-shadow: 0 0 0 2.5px var(--accent-glow);
 }
 
 .warn-dot {
   background: var(--amber);
-  box-shadow: 0 0 0 2.5px rgba(251, 191, 36, 0.22);
+  box-shadow: 0 0 0 2.5px rgba(255, 192, 97, 0.24);
 }
 
 .count-tile {
@@ -251,7 +252,7 @@ button:disabled {
 }
 
 .header-brand:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(255, 224, 194, 0.06);
 }
 
 .brand-name {
@@ -289,17 +290,17 @@ button:disabled {
 
 .hdr-amber:hover,
 .hdr-amber[data-active="true"] {
-  background: rgba(245, 166, 35, 0.24);
+  background: rgba(255, 174, 66, 0.26);
 }
 
 .hdr-neutral {
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 224, 194, 0.09);
   color: var(--quote);
 }
 
 .hdr-neutral:hover,
 .hdr-neutral[data-active="true"] {
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 224, 194, 0.15);
 }
 
 .pill-dot {
@@ -320,7 +321,7 @@ button:disabled {
   max-height: var(--room, 500px);
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+  scrollbar-color: rgba(255, 224, 194, 0.2) transparent;
 }
 
 /* ---- Request Card (Permission & Question) ---- */
@@ -464,12 +465,12 @@ button:disabled {
 
 .option-row:hover:not(:disabled) {
   background: var(--card-hover);
-  border-color: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 224, 194, 0.16);
 }
 
 .option-row[aria-pressed="true"] {
-  border-color: rgba(128, 233, 198, 0.55);
-  background: rgba(128, 233, 198, 0.08);
+  border-color: rgba(255, 151, 74, 0.58);
+  background: rgba(255, 151, 74, 0.11);
 }
 
 .option-key {
@@ -513,7 +514,7 @@ button:disabled {
 
 .option-check {
   flex: none;
-  color: var(--mint);
+  color: var(--accent);
   display: inline-flex;
   align-items: center;
 }
@@ -537,7 +538,7 @@ button:disabled {
 
 .question-input:focus {
   outline: none;
-  border-color: rgba(128, 233, 198, 0.5);
+  border-color: rgba(255, 151, 74, 0.52);
 }
 
 /* ---- Request Card Footer & Action Buttons ---- */
@@ -630,7 +631,7 @@ button:disabled {
 
 .act-once {
   background: var(--primary-btn);
-  color: #000000;
+  color: #16110e;
 }
 
 .act-once:hover:not(:disabled) {
@@ -725,8 +726,8 @@ button:disabled {
   white-space: nowrap;
   padding: 1.5px 6px;
   border-radius: 5px;
-  background: rgba(255, 255, 255, 0.055);
-  color: #7d7d86;
+  background: rgba(255, 224, 194, 0.075);
+  color: var(--secondary);
   font-size: 11px;
   font-weight: 500;
 }
@@ -757,7 +758,7 @@ button:disabled {
 }
 
 .row-indicator[data-kind="running"] {
-  background: var(--mint);
+  background: var(--accent);
 }
 
 .row-indicator[data-kind="waiting"] {
@@ -782,7 +783,7 @@ button:disabled {
 }
 
 .row-status-text[data-kind="running"] {
-  color: var(--mint);
+  color: var(--accent);
 }
 
 .row-status-text[data-kind="waiting"] {
@@ -819,12 +820,12 @@ button:disabled {
 }
 
 .footer-primary {
-  background: rgba(255, 255, 255, 0.07);
+  background: rgba(255, 224, 194, 0.08);
   color: var(--text);
 }
 
 .footer-primary:hover {
-  background: rgba(255, 255, 255, 0.13);
+  background: rgba(255, 224, 194, 0.14);
 }
 
 /* ---- Motion (Kettu swap & pulse) ---- */
