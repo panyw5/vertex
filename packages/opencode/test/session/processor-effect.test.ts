@@ -1169,3 +1169,67 @@ it.live("session.processor effect tests mark interruptions aborted without manua
     { config: (url) => providerCfg(url) },
   ),
 )
+
+it.live("session.processor effect tests normalize oversized image attachments inside completeToolCall before replay", () =>
+  provideTmpdirServer(
+    ({ dir }) =>
+      Effect.gen(function* () {
+        const { processors, session, provider } = yield* boot()
+        const photon = yield* Effect.promise(() => import("@silvia-odwyer/photon-node"))
+        const source = new photon.PhotonImage(new Uint8Array(2400 * 120 * 4).fill(255), 2400, 120)
+        const oversizedBase64 = Buffer.from(source.get_bytes()).toString("base64")
+        source.free()
+
+        const chat = yield* session.create({})
+        const parent = yield* user(chat.id, "read large image")
+        const msg = yield* assistant(chat.id, parent.id, path.resolve(dir))
+        const mdl = yield* provider.getModel(ref.providerID, ref.modelID)
+        const handle = yield* processors.create({
+          assistantMessage: msg,
+          sessionID: chat.id,
+          model: mdl,
+        })
+
+        const oversizedAttachment: MessageV2.FilePart = {
+          id: PartID.ascending(),
+          sessionID: chat.id,
+          messageID: msg.id,
+          type: "file",
+          mime: "image/png",
+          url: `data:image/png;base64,${oversizedBase64}`,
+        }
+
+        yield* handle.startToolCall("call_big_img", "read", { filePath: "/tmp/wide.png" })
+        yield* handle.completeToolCall("call_big_img", {
+          title: "wide.png",
+          output: "Image read successfully",
+          metadata: {},
+          attachments: [oversizedAttachment],
+        })
+        // Simulate a subsequent AI SDK fullStream tool-result replay with the raw output.
+        yield* handle.completeToolCall("call_big_img", {
+          title: "wide.png",
+          output: "Image read successfully",
+          metadata: {},
+          attachments: [oversizedAttachment],
+        })
+
+        const completed = MessageV2.parts(msg.id).find(
+          (part): part is MessageV2.ToolPart => part.type === "tool" && part.callID === "call_big_img",
+        )
+        expect(completed?.state.status).toBe("completed")
+        if (completed?.state.status !== "completed") return
+        expect(completed.state.attachments).toHaveLength(1)
+        const savedUrl = completed.state.attachments?.[0]?.url ?? ""
+        expect(savedUrl.startsWith("data:image/")).toBe(true)
+        const savedBytes = Buffer.from(savedUrl.slice(savedUrl.indexOf(";base64,") + ";base64,".length), "base64")
+        const savedImage = photon.PhotonImage.new_from_byteslice(new Uint8Array(savedBytes))
+        const savedWidth = savedImage.get_width()
+        const savedHeight = savedImage.get_height()
+        savedImage.free()
+        expect(savedWidth).toBeLessThanOrEqual(2000)
+        expect(savedHeight).toBeLessThanOrEqual(2000)
+      }),
+    { config: (url) => providerCfg(url) },
+  ),
+)

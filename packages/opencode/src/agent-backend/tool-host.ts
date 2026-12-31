@@ -3,6 +3,7 @@ import { ulid } from "ulid"
 import * as Log from "@opencode-ai/core/util/log"
 import { Agent } from "@/agent/agent"
 import { Config } from "@/config/config"
+import { Image } from "@/image/image"
 import { Permission } from "@/permission"
 import { Plugin } from "@/plugin"
 import { ModelID, ProviderID } from "@/provider/schema"
@@ -351,13 +352,48 @@ const execute = Effect.fn("AgentToolHost.execute")(function* (
     return failure(message)
   }
 
-  const attachments = result.attachments?.map((attachment) => ({
+  const rawAttachments = result.attachments?.map((attachment) => ({
     ...attachment,
     id: PartID.ascending(),
     sessionID: input.sessionID,
     messageID,
   }))
-  yield* plugin.trigger("tool.execute.after", { tool: def.id, sessionID: input.sessionID, callID, args }, result)
+  const normalizedAttachments = rawAttachments?.some((attachment) => attachment.mime.startsWith("image/"))
+    ? yield* Effect.gen(function* () {
+        const image = yield* Image.Service
+        const settled = yield* Effect.forEach(rawAttachments, (attachment) =>
+          attachment.mime.startsWith("image/")
+            ? image.normalize(attachment).pipe(
+                Effect.catchIf(
+                  (error) => error instanceof Image.ResizerUnavailableError,
+                  () => Effect.succeed(attachment),
+                ),
+                Effect.exit,
+              )
+            : Effect.succeed(Exit.succeed<MessageV2.FilePart>(attachment)),
+        )
+        const omitted = settled.filter(Exit.isFailure).length
+        const kept = settled.filter(Exit.isSuccess).map((item) => item.value)
+        log.info("bridged tool image attachments normalized", {
+          tool: def.id,
+          sessionID: input.sessionID,
+          total: rawAttachments.length,
+          kept: kept.length,
+          omitted,
+        })
+        return { kept, omitted }
+      }).pipe(Effect.provide(Image.layer))
+    : { kept: rawAttachments ?? [], omitted: 0 }
+  const attachments = normalizedAttachments.kept.length ? normalizedAttachments.kept : undefined
+  const outputText =
+    normalizedAttachments.omitted === 0
+      ? result.output
+      : `${result.output}\n\n[${normalizedAttachments.omitted} image${normalizedAttachments.omitted === 1 ? "" : "s"} omitted: could not be resized below the image size limit.]`
+  yield* plugin.trigger(
+    "tool.execute.after",
+    { tool: def.id, sessionID: input.sessionID, callID, args },
+    { ...result, output: outputText, attachments },
+  )
   part = yield* sessions.updatePart({
     ...part,
     state: {
@@ -365,7 +401,7 @@ const execute = Effect.fn("AgentToolHost.execute")(function* (
       input: args,
       title: result.title,
       metadata: result.metadata,
-      output: result.output,
+      output: outputText,
       attachments,
       time: { start: started, end: Date.now() },
     },
@@ -374,10 +410,10 @@ const execute = Effect.fn("AgentToolHost.execute")(function* (
     tool: def.id,
     sessionID: input.sessionID,
     ms: Date.now() - started,
-    outputBytes: result.output.length,
+    outputBytes: outputText.length,
     attachments: attachments?.length ?? 0,
   })
-  return { isError: false, text: result.output, images: images(result.attachments) } satisfies CallResult
+  return { isError: false, text: outputText, images: images(attachments) } satisfies CallResult
 }, Effect.scoped)
 
 export * as AgentToolHost from "./tool-host"

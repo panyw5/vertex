@@ -263,43 +263,99 @@ export const layer = Layer.effect(
         return part
       }, toolUpdateLock.withPermits(1))
 
+      const normalizeToolOutput = Effect.fn("SessionProcessor.normalizeToolOutput")(function* (output: {
+        title: string
+        metadata: Record<string, any>
+        output: string
+        attachments?: MessageV2.FilePart[]
+      }) {
+        if (!output.attachments?.some((attachment) => attachment.mime.startsWith("image/"))) {
+          return output
+        }
+        const normalized = yield* Effect.forEach(output.attachments, (attachment) =>
+          attachment.mime.startsWith("image/")
+            ? image.normalize(attachment).pipe(
+                Effect.catchIf(
+                  (error) => error instanceof Image.ResizerUnavailableError,
+                  () => Effect.succeed(attachment),
+                ),
+                Effect.exit,
+              )
+            : Effect.succeed(Exit.succeed<MessageV2.FilePart>(attachment)),
+        )
+        const omitted = normalized.filter(Exit.isFailure).length
+        const attachments = normalized.filter(Exit.isSuccess).map((item) => item.value)
+        slog.info("tool output attachments normalized", {
+          total: output.attachments.length,
+          kept: attachments.length,
+          omitted,
+        })
+        return {
+          ...output,
+          output:
+            omitted === 0
+              ? output.output
+              : `${output.output}\n\n[${omitted} image${omitted === 1 ? "" : "s"} omitted: could not be resized below the image size limit.]`,
+          attachments: attachments.length ? attachments : undefined,
+        }
+      })
+
       const completeToolCall = Effect.fn("SessionProcessor.completeToolCall")(function* (
         toolCallID: string,
-        output: {
+        rawOutput: {
           title: string
           metadata: Record<string, any>
           output: string
           attachments?: MessageV2.FilePart[]
         },
       ) {
-        const match = yield* readToolCall(toolCallID)
-        if (!match) {
+        const initial = yield* readToolCall(toolCallID)
+        if (!initial) {
           slog.info("tool call completion ignored — call not tracked", { toolCallID })
           return
         }
-        if (match.part.state.status !== "running") {
+        if (initial.part.state.status !== "running") {
           slog.info("tool call completion replay ignored", {
             toolCallID,
-            partID: match.part.id,
-            status: match.part.state.status,
+            partID: initial.part.id,
+            status: initial.part.state.status,
           })
           yield* settleToolCall(toolCallID)
           return
         }
-        yield* session.updatePart({
-          ...match.part,
-          state: {
-            status: "completed",
-            input: match.part.state.input,
-            output: output.output,
-            metadata: output.metadata,
-            title: output.title,
-            time: { start: match.part.state.time.start, end: Date.now() },
-            attachments: output.attachments,
-          },
-        })
-        slog.info("tool call completed", { toolCallID, partID: match.part.id })
-        yield* settleToolCall(toolCallID)
+        const output = yield* normalizeToolOutput(rawOutput)
+        yield* toolUpdateLock.withPermits(1)(
+          Effect.gen(function* () {
+            const match = yield* readToolCall(toolCallID)
+            if (!match) {
+              slog.info("tool call completion ignored — call not tracked", { toolCallID })
+              return
+            }
+            if (match.part.state.status !== "running") {
+              slog.info("tool call completion replay ignored", {
+                toolCallID,
+                partID: match.part.id,
+                status: match.part.state.status,
+              })
+              yield* settleToolCall(toolCallID)
+              return
+            }
+            yield* session.updatePart({
+              ...match.part,
+              state: {
+                status: "completed",
+                input: match.part.state.input,
+                output: output.output,
+                metadata: output.metadata,
+                title: output.title,
+                time: { start: match.part.state.time.start, end: Date.now() },
+                attachments: output.attachments,
+              },
+            })
+            slog.info("tool call completed", { toolCallID, partID: match.part.id })
+            yield* settleToolCall(toolCallID)
+          }),
+        )
       })
 
       const failToolCall = Effect.fn("SessionProcessor.failToolCall")(function* (toolCallID: string, error: unknown) {
@@ -643,41 +699,29 @@ export const layer = Layer.effect(
           }
 
           case "tool-result": {
-            const toolCall = yield* readToolCall(value.id)
             const rawOutput = toolResultOutput(value)
-            const normalized = yield* Effect.forEach(rawOutput.attachments ?? [], (attachment) =>
-              attachment.mime.startsWith("image/")
-                ? image.normalize(attachment).pipe(
-                    Effect.catchIf(
-                      (error) => error instanceof Image.ResizerUnavailableError,
-                      () => Effect.succeed(attachment),
-                    ),
-                    Effect.exit,
-                  )
-                : Effect.succeed(Exit.succeed<MessageV2.FilePart>(attachment)),
-            )
-            const omitted = normalized.filter(Exit.isFailure).length
-            const attachments = normalized.filter(Exit.isSuccess).map((item) => item.value)
-            const output = {
-              ...rawOutput,
-              output:
-                omitted === 0
-                  ? rawOutput.output
-                  : `${rawOutput.output}\n\n[${omitted} image${omitted === 1 ? "" : "s"} omitted: could not be resized below the image size limit.]`,
-              attachments: attachments.length ? attachments : undefined,
-            }
+            yield* completeToolCall(value.id, rawOutput)
             // TODO(v2): Temporary dual-write while migrating session messages to v2 events.
             if (flags.experimentalEventSystem) {
+              const toolCall = yield* readToolCall(value.id)
+              const completed = toolCall?.part.state.status === "completed" ? toolCall.part.state : undefined
+              const eventOutput = completed
+                ? {
+                    output: completed.output,
+                    metadata: completed.metadata,
+                    attachments: completed.attachments,
+                  }
+                : yield* normalizeToolOutput(rawOutput)
               yield* events.publish(SessionEvent.Tool.Success, {
                 sessionID: ctx.sessionID,
                 callID: value.id,
-                structured: output.metadata,
+                structured: eventOutput.metadata,
                 content: [
                   {
                     type: "text",
-                    text: output.output,
+                    text: eventOutput.output,
                   },
-                  ...(output.attachments?.map((item: MessageV2.FilePart) => ({
+                  ...(eventOutput.attachments?.map((item: MessageV2.FilePart) => ({
                     type: "file" as const,
                     uri: item.url,
                     mime: item.mime,
@@ -690,7 +734,6 @@ export const layer = Layer.effect(
                 timestamp: DateTime.makeUnsafe(Date.now()),
               })
             }
-            yield* completeToolCall(value.id, output)
             return
           }
 

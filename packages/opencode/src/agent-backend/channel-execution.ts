@@ -2,16 +2,17 @@ import { readFile } from "node:fs/promises"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import type { ContentBlock } from "@agentclientprotocol/sdk"
 import * as Log from "@opencode-ai/core/util/log"
-import { Cause, Effect, Exit, Fiber } from "effect"
+import { Cause, Effect, Exit, Fiber, Layer } from "effect"
 import { display } from "./cli-tool-events"
-import type { Config } from "@/config/config"
+import { Config } from "@/config/config"
 import type { EffectBridge } from "@/effect/bridge"
+import { Image } from "@/image/image"
 import type { Permission } from "@/permission"
 import type { ModelID } from "@/provider/schema"
 import { ForkError } from "@/session/fork-schema"
 import { SessionLineage } from "@/session/lineage"
 import type { PromptInput } from "@/session/prompt"
-import type { MessageID, SessionID } from "@/session/schema"
+import { MessageID, PartID, SessionID } from "@/session/schema"
 import type { Session } from "@/session/session"
 import type { TranscriptItem, makeTranscriptProjector } from "@/session/transcript-projector"
 import type { Storage } from "@/storage/storage"
@@ -192,7 +193,7 @@ export function makeChannelExecution({ sessions, permission, config, storage }: 
       : undefined
     const prompt = [text || "Continue.", consultGuidance, questionGuidance].filter(Boolean).join("\n\n")
     const supportsImage = Boolean(entry.client.capabilities?.promptCapabilities?.image)
-    const blocks = yield* promptBlocks(input.parts, prompt, supportsImage)
+    const blocks = yield* promptBlocks(input.parts, prompt, supportsImage, config)
     const timeout = info.agent_channels?.timeout_ms
     if (timeout) turn.expiresAt = Date.now() + timeout
     log.info(
@@ -285,31 +286,68 @@ export function makeChannelExecution({ sessions, permission, config, storage }: 
   return { executeAcp, executeCli, recordCut }
 }
 
-/** Inline supported images or fall back to a resource link. */
-function imageBlock(part: { filename?: string; url: string }, mime: string) {
-  return Effect.tryPromise({
-    try: async (): Promise<ContentBlock | undefined> => {
-      const url = part.url
-      if (url.startsWith("data:")) {
-        const comma = url.indexOf(",")
-        if (comma <= 5 || !url.slice(5, comma).endsWith(";base64")) return undefined
-        if (url.length - comma - 1 > (ExternalAttachment.MAX_IMAGE_BYTES * 4) / 3) {
-          log.warn("dropping oversized image attachment", { url: "<data-url>", filename: part.filename })
-          return undefined
-        }
-        return { type: "image", data: url.slice(comma + 1), mimeType: mime }
+/** Inline supported images (resized within configured limits) or fall back to a resource link. */
+function imageBlock(part: { filename?: string; url: string }, mime: string, config: Config.Interface) {
+  return Effect.gen(function* () {
+    const url = part.url
+    if (!url.startsWith("data:") && !url.startsWith("file:")) {
+      return { type: "resource_link", uri: url, name: part.filename ?? url, mimeType: mime } satisfies ContentBlock
+    }
+    let targetUrl = url
+    let targetMime = mime
+    if (mime !== "image/svg+xml") {
+      const normalized = yield* Effect.gen(function* () {
+        const image = yield* Image.Service
+        return yield* image.normalize({
+          id: PartID.ascending(),
+          sessionID: SessionID.make("ses_acp_attachment"),
+          messageID: MessageID.ascending(),
+          type: "file",
+          mime,
+          filename: part.filename,
+          url,
+        })
+      }).pipe(
+        Effect.provide(Image.layer.pipe(Layer.provide(Layer.succeed(Config.Service, config)))),
+        Effect.catchIf(
+          (error) => error instanceof Image.ResizerUnavailableError,
+          () => Effect.succeed(undefined),
+        ),
+        Effect.exit,
+      )
+      if (Exit.isFailure(normalized)) {
+        log.warn("dropping ACP image attachment that failed normalization", {
+          filename: part.filename,
+          error: Cause.pretty(normalized.cause),
+        })
+        return undefined
       }
-      if (url.startsWith("file:")) {
-        const data = await readFile(fileURLToPath(url))
-        if (data.length > ExternalAttachment.MAX_IMAGE_BYTES) {
-          log.warn("dropping oversized image attachment", { url, filename: part.filename })
-          return undefined
-        }
-        return { type: "image", data: data.toString("base64"), mimeType: mime, uri: url }
+      if (normalized.value) {
+        targetUrl = normalized.value.url
+        targetMime = normalized.value.mime
       }
-      return { type: "resource_link", uri: url, name: part.filename ?? url, mimeType: mime }
-    },
-    catch: (error) => new Error(error instanceof Error ? error.message : String(error)),
+    }
+    if (targetUrl.startsWith("data:")) {
+      const comma = targetUrl.indexOf(",")
+      if (comma <= 5 || !targetUrl.slice(5, comma).endsWith(";base64")) return undefined
+      if (targetUrl.length - comma - 1 > (ExternalAttachment.MAX_IMAGE_BYTES * 4) / 3) {
+        log.warn("dropping oversized image attachment", { url: "<data-url>", filename: part.filename })
+        return undefined
+      }
+      return { type: "image", data: targetUrl.slice(comma + 1), mimeType: targetMime } satisfies ContentBlock
+    }
+    if (targetUrl.startsWith("file:")) {
+      const data = yield* Effect.tryPromise({
+        try: () => readFile(fileURLToPath(targetUrl)),
+        catch: (error) => new Error(error instanceof Error ? error.message : String(error)),
+      })
+      if (data.length > ExternalAttachment.MAX_IMAGE_BYTES) {
+        log.warn("dropping oversized image attachment", { url: targetUrl, filename: part.filename })
+        return undefined
+      }
+      return { type: "image", data: data.toString("base64"), mimeType: targetMime, uri: targetUrl } satisfies ContentBlock
+    }
+    return undefined
   }).pipe(
     Effect.tapError((error) =>
       Effect.sync(() => log.warn("dropping unreadable image attachment", { url: part.url, error: error.message })),
@@ -318,7 +356,7 @@ function imageBlock(part: { filename?: string; url: string }, mime: string) {
   )
 }
 
-function promptBlocks(parts: PromptInput["parts"], text: string, supportsImage: boolean) {
+function promptBlocks(parts: PromptInput["parts"], text: string, supportsImage: boolean, config: Config.Interface) {
   const images = parts.flatMap((part) => {
     if (part.type !== "file") return []
     const mime = ExternalAttachment.imageMime(part)
@@ -347,7 +385,7 @@ function promptBlocks(parts: PromptInput["parts"], text: string, supportsImage: 
         Effect.sync(() => log.info(`attachments images=${images.length} sent=${blocks.length - 1} mode=resource_link`)),
       ),
     )
-  return Effect.forEach(images, (item) => imageBlock(item.part, item.mime)).pipe(
+  return Effect.forEach(images, (item) => imageBlock(item.part, item.mime, config)).pipe(
     Effect.map((items) => [{ type: "text" as const, text }, ...items.filter((item) => item !== undefined)]),
     Effect.tap((blocks) =>
       Effect.sync(() => log.info(`attachments images=${images.length} sent=${blocks.length - 1}`)),
