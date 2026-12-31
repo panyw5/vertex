@@ -3,26 +3,6 @@ name: extensions
 # Extension-system CI (T6.3). Runs only on panyw5/vertex.
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/extensions.yml"
-      - "packages/opencode/src/extension/**"
-      - "packages/opencode/test/extension/**"
-      - "packages/opencode/test/server/httpapi-extension-*"
-      - "packages/app/src/extensions/**"
-      - "packages/app/src/components/titlebar-status-items*"
-      - "packages/ui/src/components/markdown-fence*"
-      - "packages/ui/src/components/markdown-enhancement*"
-      - "packages/ui/src/context/markdown-fence*"
-      - "packages/extension-kit/**"
-      - "packages/extensions/**"
-      - "packages/wolfram-lang/**"
-      - "packages/util/src/extension-release*"
-      - "packages/desktop/src/main/extension*"
-      - "packages/desktop/src/main/archive-digest*"
-      - "script/extension-*.ts"
-      - "script/verify-pack.ts"
   pull_request:
     branches: [main]
     paths:
