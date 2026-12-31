@@ -103,4 +103,32 @@ describe("loadSessionInfo", () => {
     const incoming = { ...session("child"), title: "new", time: { created: 1, updated: 2 } }
     expect(resolveSessionInfoCommit(current, incoming)).toBe(incoming)
   })
+
+  test("preserves fork metadata when incoming refresh omits it", () => {
+    const fork = {
+      id: "fork_1",
+      status: "ready" as const,
+      phase: "ready",
+      sourceSessionID: "root",
+      rootSessionID: "root",
+      origin: "fork" as const,
+    }
+    const current = { ...session("child"), title: "old", time: { created: 1, updated: 2 }, fork }
+    const incoming = { ...session("child"), title: "new", time: { created: 1, updated: 3 } }
+    expect(resolveSessionInfoCommit(current, incoming)).toEqual({ ...incoming, fork })
+  })
+
+  test("backfills fork metadata when newer current lacks it", () => {
+    const fork = {
+      id: "fork_1",
+      status: "ready" as const,
+      phase: "ready",
+      sourceSessionID: "root",
+      rootSessionID: "root",
+      origin: "fork" as const,
+    }
+    const current = { ...session("child"), title: "new", time: { created: 1, updated: 3 } }
+    const incoming = { ...session("child"), title: "old", time: { created: 1, updated: 2 }, fork }
+    expect(resolveSessionInfoCommit(current, incoming)).toEqual({ ...current, fork })
+  })
 })

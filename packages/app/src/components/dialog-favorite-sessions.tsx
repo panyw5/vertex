@@ -3,9 +3,11 @@ import { Dialog } from "@opencode-ai/ui/dialog"
 import { List } from "@opencode-ai/ui/list"
 import { Icon } from "@opencode-ai/ui/icon"
 import { DateTime } from "luxon"
+import { Show } from "solid-js"
 import type { GlobalSession } from "@opencode-ai/sdk/v2/client"
 import { useLanguage } from "@/context/language"
 import { getFilename } from "@opencode-ai/core/util/path"
+import { isForkSession } from "@/pages/layout/helpers"
 
 export function DialogFavoriteSessions(props: {
   load: () => Promise<GlobalSession[]>
@@ -46,8 +48,11 @@ export function DialogFavoriteSessions(props: {
                 <div class="size-6 rounded shrink-0 flex items-center justify-center bg-surface-base">
                   <Icon name="star-active" class="text-icon-warning-base size-4" />
                 </div>
-                <span class="text-14-medium text-text-base truncate grow min-w-0 pl-4">
-                  {item.title?.trim() || item.id.slice(0, 8)}
+                <span class="flex items-center gap-1.5 text-14-medium text-text-base min-w-0 grow pl-4">
+                  <Show when={isForkSession(item)}>
+                    <Icon name="fork" size="small" class="shrink-0 text-icon-weak" />
+                  </Show>
+                  <span class="truncate">{item.title?.trim() || item.id.slice(0, 8)}</span>
                 </span>
                 <span class="text-12-regular text-text-weak truncate shrink-0 max-w-[10rem] text-left pl-3">
                   {workspace()}

@@ -426,10 +426,14 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session", 
       )
     })
 
+    const withForkSummary = (info: Session.Info): Session.Info => {
+      const fork = SessionLineage.summaryByTarget(info.id)
+      return fork ? { ...info, fork } : info
+    }
+
     const get = Effect.fn("SessionHttpApi.get")(function* (ctx: { params: { sessionID: SessionID } }) {
       const current = yield* requireSession(ctx.params.sessionID)
-      const fork = SessionLineage.summaryByTarget(current.id)
-      return { ...current, ...(fork ? { fork } : {}) }
+      return withForkSummary(current)
     })
 
     const children = Effect.fn("SessionHttpApi.children")(function* (ctx: { params: { sessionID: SessionID } }) {
@@ -1138,7 +1142,7 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session", 
       )
 
       return {
-        session: current,
+        session: withForkSummary(current),
         messages: pageResult.items,
         nextCursor: pageResult.cursor,
         children: childList,
@@ -1225,7 +1229,7 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session", 
           enabled: ctx.payload.injectTaskContext,
         })
       }
-      return yield* requireSession(ctx.params.sessionID)
+      return withForkSummary(yield* requireSession(ctx.params.sessionID))
     })
 
     const fork = Effect.fn("SessionHttpApi.fork")(function* (ctx: {
@@ -1236,6 +1240,7 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session", 
       return yield* SessionError.mapStorageNotFound(
         session.fork({ ...ctx.payload, sessionID: ctx.params.sessionID }),
       ).pipe(
+        Effect.map(withForkSummary),
         Effect.catchCause((cause): Effect.Effect<never, ApiForkError | ApiNotFoundError> => {
           const error = Cause.squash(cause)
           if (error instanceof ForkError)
@@ -1360,7 +1365,7 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session", 
     const share = Effect.fn("SessionHttpApi.share")(function* (ctx: { params: { sessionID: SessionID } }) {
       yield* requireSession(ctx.params.sessionID)
       yield* shareSvc.share(ctx.params.sessionID).pipe(Effect.mapError(() => new HttpApiError.InternalServerError({})))
-      return yield* requireSession(ctx.params.sessionID)
+      return withForkSummary(yield* requireSession(ctx.params.sessionID))
     })
 
     const unshare = Effect.fn("SessionHttpApi.unshare")(function* (ctx: { params: { sessionID: SessionID } }) {
@@ -1368,7 +1373,7 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session", 
       yield* shareSvc
         .unshare(ctx.params.sessionID)
         .pipe(Effect.mapError(() => new HttpApiError.InternalServerError({})))
-      return yield* requireSession(ctx.params.sessionID)
+      return withForkSummary(yield* requireSession(ctx.params.sessionID))
     })
 
     const summarize = Effect.fn("SessionHttpApi.summarize")(function* (ctx: {

@@ -189,4 +189,22 @@ describe("session list snapshots", () => {
     expect(request.changes.size).toBe(0)
     expect(requests.inspect()).toBe(0)
   })
+
+  test("preserves fork metadata across snapshot and realtime updates", () => {
+    const fork = {
+      id: "fork_1",
+      status: "ready" as const,
+      phase: "ready",
+      sourceSessionID: "root",
+      rootSessionID: "root",
+      origin: "fork" as const,
+    }
+    const snapshot = [{ ...sessionInfo("child", 1), fork }]
+    const cached = [sessionInfo("child", 2)]
+    const changes = new Map<string, Session | undefined>([["child", { ...sessionInfo("child", 3), title: "updated" }]])
+    const merged = mergeSessionListSnapshot(snapshot, cached, changes)
+    expect(merged).toHaveLength(1)
+    expect(merged[0]?.fork).toEqual(fork)
+    expect(merged[0]?.title).toBe("updated")
+  })
 })

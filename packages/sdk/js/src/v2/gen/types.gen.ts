@@ -2760,6 +2760,9 @@ export type GlobalSession = {
     id: string
     status: "preparing" | "ready" | "failed"
     phase: string
+    sourceSessionID?: string
+    rootSessionID?: string
+    origin?: "fork" | "transfer-copy"
   }
   id: string
   slug: string

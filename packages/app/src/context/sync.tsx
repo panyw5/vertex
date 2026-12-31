@@ -137,7 +137,8 @@ export const { use: useSync, provider: SyncProvider } = createSimpleContext({
         produce((draft: Session[]) => {
           const match = Binary.search(draft, info.id, (s) => s.id)
           if (match.found) {
-            draft[match.index] = info
+            const existing = draft[match.index]
+            draft[match.index] = !info.fork && existing?.fork ? { ...info, fork: existing.fork } : info
             return
           }
           draft.splice(match.index, 0, info)

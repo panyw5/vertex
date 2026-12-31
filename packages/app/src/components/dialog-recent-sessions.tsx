@@ -7,6 +7,7 @@ import { createMemo, Show, type Accessor } from "solid-js"
 import type { GlobalSession } from "@opencode-ai/sdk/v2/client"
 import { useLanguage } from "@/context/language"
 import { getFilename } from "@opencode-ai/core/util/path"
+import { isForkSession } from "@/pages/layout/helpers"
 
 export function DialogRecentSessions(props: {
   load: () => Promise<GlobalSession[]>
@@ -54,7 +55,7 @@ export function DialogRecentSessions(props: {
             <div class="w-full flex items-center justify-between rounded-md pl-1">
               <div class="flex items-center grow min-w-0">
                 <div class="size-6 rounded shrink-0 flex items-center justify-center bg-surface-base">
-                  <Icon name="speech-bubble" class="text-icon-base size-4" />
+                  <Icon name={isForkSession(item) ? "fork" : "speech-bubble"} class="text-icon-base size-4" />
                 </div>
                 <span class="text-14-medium text-text-base truncate grow min-w-0 pl-4">
                   {item.title?.trim() || item.id.slice(0, 8)}

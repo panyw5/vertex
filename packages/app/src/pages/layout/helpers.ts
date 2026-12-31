@@ -549,7 +549,7 @@ export type SessionForkGroup = {
   latestUpdated: number
 }
 
-function isForkSession(session: Session): boolean {
+export function isForkSession(session: Pick<Session, "fork">): boolean {
   const fork = session.fork
   if (!fork) return false
   if (fork.origin && fork.origin !== "fork") return false

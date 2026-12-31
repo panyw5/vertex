@@ -1645,9 +1645,16 @@ export function* listGlobal(input?: {
     }
   }
 
+  const sessionIDs = rows.map((row) => row.id)
+  const forks =
+    sessionIDs.length > 0
+      ? Database.use((db) => SessionLineage.summariesForTargets(db, sessionIDs))
+      : new Map<SessionID, SessionLineage.ForkSummary>()
+
   for (const row of rows) {
     const project = projects.get(row.project_id) ?? null
-    yield { ...fromRow(row), project }
+    const fork = forks.get(row.id)
+    yield { ...fromRow(row), ...(fork ? { fork } : {}), project }
   }
 }
 

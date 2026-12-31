@@ -1,6 +1,7 @@
 import sessionProjectors from "../session/projectors"
 import { SyncEvent } from "@/sync"
 import { Session } from "@/session/session"
+import { SessionLineage } from "@/session/lineage"
 import { SessionTable } from "@/session/session.sql"
 import { Database } from "@/storage/db"
 import { eq } from "drizzle-orm"
@@ -15,9 +16,11 @@ export function initProjectors() {
 
         if (!row) return data
 
+        const info = Session.fromRow(row)
+        const fork = SessionLineage.summaryByTarget(info.id)
         return {
           sessionID: id,
-          info: Session.fromRow(row),
+          info: fork ? { ...info, fork } : info,
         }
       }
       return data

@@ -5,6 +5,9 @@ type ListRequest = {
   changes: Map<string, Session | undefined>
 }
 
+const preserveFork = (next: Session, fallback?: Session): Session =>
+  !next.fork && fallback?.fork ? { ...next, fork: fallback.fork } : next
+
 export function mergeSessionListSnapshot(
   snapshot: Session[],
   current: readonly Session[],
@@ -15,14 +18,19 @@ export function mergeSessionListSnapshot(
   for (const session of snapshot) {
     if (!session?.id || session.parentID || session.time?.archived) continue
     const cached = known.get(session.id)
-    merged.set(session.id, cached && (cached.time?.updated ?? 0) > (session.time?.updated ?? 0) ? cached : session)
+    merged.set(
+      session.id,
+      cached && (cached.time?.updated ?? 0) > (session.time?.updated ?? 0)
+        ? preserveFork(cached, session)
+        : preserveFork(session, cached),
+    )
   }
   for (const session of current) {
     if (session.parentID && !session.time?.archived) merged.set(session.id, session)
   }
   for (const [id, session] of changes) {
     if (!session || session.time?.archived) merged.delete(id)
-    else merged.set(id, session)
+    else merged.set(id, preserveFork(session, merged.get(id) ?? known.get(id)))
   }
   return [...merged.values()]
     .filter((session) => !session.time?.archived)

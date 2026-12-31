@@ -13,7 +13,16 @@ const keyFor = (domain: DomainId, directory: string, sessionID: string) =>
 const directoryKey = (domain: DomainId, directory: string) => `${domain}\n${workspaceKey(directory)}\n`
 
 export function resolveSessionInfoCommit(current: Session | undefined, incoming: Session) {
-  if (current && current.time.updated > incoming.time.updated) return current
+  if (current && current.time.updated > incoming.time.updated) {
+    if (!current.fork && incoming.fork) return { ...current, fork: incoming.fork }
+    return current
+  }
+  if (!incoming.fork && current?.fork) {
+    console.debug(
+      `[session-info] preserve-fork sid=${incoming.id} root=${current.fork.rootSessionID ?? current.fork.sourceSessionID ?? ""}`,
+    )
+    return { ...incoming, fork: current.fork }
+  }
   return incoming
 }
 

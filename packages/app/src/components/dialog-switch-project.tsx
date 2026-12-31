@@ -5,6 +5,7 @@ import { List, type ListRef } from "@opencode-ai/ui/list"
 import { TextField } from "@opencode-ai/ui/text-field"
 import { getFilename } from "@opencode-ai/core/util/path"
 import { DateTime } from "luxon"
+import { isForkSession } from "@/pages/layout/helpers"
 import type { GlobalSession } from "@opencode-ai/sdk/v2/client"
 import { createMemo, createSignal, Show, type Accessor } from "solid-js"
 import { useLayout, getAvatarColors, type LocalProject } from "@/context/layout"
@@ -325,7 +326,7 @@ export function DialogSwitchProject(props: {
                 {(item) => (
                   <div class="w-full flex items-center justify-between rounded-md pl-1">
                     <div class="flex items-center grow min-w-0">
-                      <Icon name="speech-bubble" size="small" class="shrink-0 text-icon-weak" />
+                      <Icon name={isForkSession(item) ? "fork" : "speech-bubble"} size="small" class="shrink-0 text-icon-weak" />
                       <span class="text-14-medium text-text-base truncate grow min-w-0 pl-3">
                         {item.title?.trim() || item.id.slice(0, 8)}
                       </span>
