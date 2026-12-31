@@ -241,6 +241,9 @@ export const Info = Schema.Struct({
   reference: Schema.optional(ConfigReference.Info).annotate({
     description: "Named git or local directory references that can be mentioned as @alias or @alias/path",
   }),
+  references: Schema.optional(ConfigReference.Info).annotate({
+    description: "Named git or local directory references that can be mentioned as @alias or @alias/path",
+  }),
   watcher: Schema.optional(
     Schema.Struct({
       ignore: Schema.optional(Schema.mutable(Schema.Array(Schema.String))),
@@ -610,6 +613,15 @@ export const layer = Layer.effect(
       )
       const parsed = ConfigParse.jsonc(expanded, source)
       const data = ConfigParse.schema(Info, normalizeLoadedConfig(parsed, source), source)
+      if (data.references) {
+        log.info("normalizing references config key into reference", {
+          source,
+          count: Object.keys(data.references).length,
+          hasSingular: Boolean(data.reference),
+        })
+        data.reference = mergeDeep(data.reference ?? {}, data.references)
+        delete data.references
+      }
       if (!("path" in options)) return data
 
       yield* Effect.promise(() => resolveLoadedPlugins(data, options.path))

@@ -154,6 +154,42 @@ describe("reference", () => {
     ),
   )
 
+  it.live("resolves references configured via plural references key with descriptions", () =>
+    provideTmpdirInstance(
+      (dir) =>
+        Effect.gen(function* () {
+          const reference = yield* Reference.Service
+          const effect = yield* reference.get("effect")
+          const local = yield* reference.get("docs")
+
+          expect(effect).toMatchObject({
+            name: "effect",
+            kind: "git",
+            repository: "github.com/Effect-TS/effect-smol",
+          })
+          expect(local).toEqual({
+            name: "docs",
+            kind: "local",
+            path: path.resolve(dir, "docs"),
+          })
+        }),
+      {
+        config: {
+          references: {
+            effect: {
+              repository: "github.com/Effect-TS/effect-smol",
+              description: "Effect v4 reference",
+            },
+            docs: {
+              path: "./docs",
+              description: "Local docs",
+            },
+          },
+        },
+      },
+    ),
+  )
+
   it.live("keeps references with different branches on isolated cache paths", () =>
     Effect.gen(function* () {
       const root = path.resolve("opencode-reference-root")

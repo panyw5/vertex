@@ -192,7 +192,10 @@ export const layer = Layer.effect(
       Effect.fn("Reference.state")(function* (ctx) {
         const cfg = yield* config.get()
         const references = resolveAll({
-          references: ConfigReference.normalize(cfg.reference ?? {}),
+          references: ConfigReference.normalize({
+            ...(cfg.reference ?? {}),
+            ...(cfg.references ?? {}),
+          }),
           directory: ctx.directory,
           worktree: ctx.worktree,
         })

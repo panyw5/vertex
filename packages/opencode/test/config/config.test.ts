@@ -1885,6 +1885,42 @@ test("config parser preserves permission order while rejecting unknown top-level
   }
 })
 
+it.instance("accepts plural references config key with descriptions and normalizes it into reference", () =>
+  Effect.gen(function* () {
+    const test = yield* TestInstance
+    yield* writeConfigEffect(test.directory, {
+      $schema: "https://opencode.ai/config.json",
+      reference: {
+        legacy: { path: "./legacy-docs" },
+      },
+      references: {
+        effect: {
+          repository: "github.com/Effect-TS/effect-smol",
+          description: "Use for Effect v4 implementation details",
+        },
+        local: {
+          path: "~/.local/share/opencode",
+          description: "Contains opencode logs and data",
+        },
+      },
+    })
+
+    const config = yield* Config.use.get()
+    expect(config.references).toBeUndefined()
+    expect(config.reference).toEqual({
+      legacy: { path: "./legacy-docs" },
+      effect: {
+        repository: "github.com/Effect-TS/effect-smol",
+        description: "Use for Effect v4 implementation details",
+      },
+      local: {
+        path: "~/.local/share/opencode",
+        description: "Contains opencode logs and data",
+      },
+    })
+  }),
+)
+
 // MCP config merging tests
 
 it.instance("project config can override MCP server enabled status", () =>

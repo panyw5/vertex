@@ -3,7 +3,10 @@ export * as ConfigParse from "./parse"
 import { type ParseError as JsoncParseError, parse as parseJsoncImpl, printParseErrorCode } from "jsonc-parser"
 import { Cause, Exit, Schema as EffectSchema, SchemaIssue } from "effect"
 import type { DeepMutable } from "@opencode-ai/core/schema"
+import * as Log from "@opencode-ai/core/util/log"
 import { InvalidError, JsonError } from "./error"
+
+const log = Log.create({ service: "config" })
 
 export function jsonc(text: string, filepath: string): unknown {
   const errors: JsoncParseError[] = []
@@ -39,6 +42,7 @@ export function schema<S extends EffectSchema.Decoder<unknown, never>>(
 ): DeepMutable<S["Type"]> {
   const extra = topLevelExtraKeys(schema, data)
   if (extra.length) {
+    log.warn("config schema rejected unrecognized top-level keys", { source, keys: extra })
     throw new InvalidError({
       path: source,
       issues: [
@@ -55,17 +59,19 @@ export function schema<S extends EffectSchema.Decoder<unknown, never>>(
   const decoded = EffectSchema.decodeUnknownExit(schema)(data, { errors: "all", propertyOrder: "original" })
   if (Exit.isSuccess(decoded)) return decoded.value as DeepMutable<S["Type"]>
   const error = Cause.squash(decoded.cause)
+  const issues = EffectSchema.isSchemaError(error)
+    ? SchemaIssue.makeFormatterStandardSchemaV1()(error.issue).issues.map((issue) => ({
+        ...issue,
+        message: issue.message,
+        path: issue.path?.map(String) ?? [],
+      }))
+    : [{ message: String(error), path: [] }]
 
+  log.warn("config schema validation failed", { source, issues })
   throw new InvalidError(
     {
       path: source,
-      issues: EffectSchema.isSchemaError(error)
-        ? SchemaIssue.makeFormatterStandardSchemaV1()(error.issue).issues.map((issue) => ({
-            ...issue,
-            message: issue.message,
-            path: issue.path?.map(String) ?? [],
-          }))
-        : [{ message: String(error), path: [] }],
+      issues,
     },
     { cause: error },
   )

@@ -9,11 +9,17 @@ const Git = Schema.Struct({
   branch: Schema.optional(Schema.String).annotate({
     description: "Branch or ref Scout should clone and inspect",
   }),
+  description: Schema.optional(Schema.String).annotate({
+    description: "Optional description of when to use this reference",
+  }),
 })
 
 const Local = Schema.Struct({
   path: Schema.String.annotate({
     description: "Absolute path, ~/ path, or workspace-relative path to a local reference directory",
+  }),
+  description: Schema.optional(Schema.String).annotate({
+    description: "Optional description of when to use this reference",
   }),
 })
 
