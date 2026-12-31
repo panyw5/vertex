@@ -1,15 +1,20 @@
 name: extensions
 
-# Extension-system CI (T6.3). Runs only on the panyw5/opencode fork.
+# Extension-system CI (T6.3). Runs only on panyw5/vertex.
 
 on:
   push:
-    branches: [dev]
+    branches: [main]
     paths:
       - ".github/workflows/extensions.yml"
       - "packages/opencode/src/extension/**"
       - "packages/opencode/test/extension/**"
+      - "packages/opencode/test/server/httpapi-extension-*"
       - "packages/app/src/extensions/**"
+      - "packages/app/src/components/titlebar-status-items*"
+      - "packages/ui/src/components/markdown-fence*"
+      - "packages/ui/src/components/markdown-enhancement*"
+      - "packages/ui/src/context/markdown-fence*"
       - "packages/extension-kit/**"
       - "packages/extensions/**"
       - "packages/wolfram-lang/**"
@@ -19,12 +24,17 @@ on:
       - "script/extension-*.ts"
       - "script/verify-pack.ts"
   pull_request:
-    branches: [dev]
+    branches: [main]
     paths:
       - ".github/workflows/extensions.yml"
       - "packages/opencode/src/extension/**"
       - "packages/opencode/test/extension/**"
+      - "packages/opencode/test/server/httpapi-extension-*"
       - "packages/app/src/extensions/**"
+      - "packages/app/src/components/titlebar-status-items*"
+      - "packages/ui/src/components/markdown-fence*"
+      - "packages/ui/src/components/markdown-enhancement*"
+      - "packages/ui/src/context/markdown-fence*"
       - "packages/extension-kit/**"
       - "packages/extensions/**"
       - "packages/wolfram-lang/**"
@@ -47,7 +57,7 @@ env:
 
 jobs:
   opencode:
-    if: github.repository == 'panyw5/opencode'
+    if: github.repository == 'panyw5/vertex'
     name: opencode
     runs-on: ubuntu-latest
     steps:
@@ -64,10 +74,10 @@ jobs:
       # Includes the T6.1 e2e-lifecycle test, which runs by default.
       - name: Run extension tests
         working-directory: packages/opencode
-        run: bun test --timeout 30000 test/extension
+        run: bun test --timeout 30000 test/extension test/server/httpapi-extension-install.test.ts test/server/httpapi-extension-retry.test.ts test/server/httpapi-extension-storage.test.ts
 
   app:
-    if: github.repository == 'panyw5/opencode'
+    if: github.repository == 'panyw5/vertex'
     name: app
     runs-on: ubuntu-latest
     steps:
@@ -85,10 +95,10 @@ jobs:
       # app and is already exercised by the `test` workflow.
       - name: Run extension tests
         working-directory: packages/app
-        run: bun test --preload ./happydom.ts ./src/extensions
+        run: bun --conditions=browser test --preload ./happydom.ts ./src/extensions ./src/components/titlebar-status-items.test.ts ./src/i18n/parity.test.ts
 
   extension-kit:
-    if: github.repository == 'panyw5/opencode'
+    if: github.repository == 'panyw5/vertex'
     name: extension-kit
     runs-on: ubuntu-latest
     steps:
@@ -111,13 +121,16 @@ jobs:
         run: bun run build
 
   extension:
-    if: github.repository == 'panyw5/opencode'
+    if: github.repository == 'panyw5/vertex'
     name: extension (${{ matrix.name }})
     strategy:
       fail-fast: false
       matrix:
         name:
+          - chart-fence
+          - formula-extractor
           - hello-viewer
+          - latex-completion
           - mathematica-notebook
           - wls-repl
     runs-on: ubuntu-latest
@@ -141,7 +154,7 @@ jobs:
         run: bun run build
 
   wolfram-lang:
-    if: github.repository == 'panyw5/opencode'
+    if: github.repository == 'panyw5/vertex'
     name: wolfram-lang
     runs-on: ubuntu-latest
     steps:
@@ -160,7 +173,7 @@ jobs:
         run: bun run test
 
   util:
-    if: github.repository == 'panyw5/opencode'
+    if: github.repository == 'panyw5/vertex'
     name: util
     runs-on: ubuntu-latest
     steps:
@@ -179,7 +192,7 @@ jobs:
         run: bun test
 
   desktop:
-    if: github.repository == 'panyw5/opencode'
+    if: github.repository == 'panyw5/vertex'
     name: desktop
     runs-on: ubuntu-latest
     steps:
@@ -200,7 +213,7 @@ jobs:
         run: bun test src/main/extension src/main/archive-digest.test.ts
 
   verify-pack:
-    if: github.repository == 'panyw5/opencode'
+    if: github.repository == 'panyw5/vertex'
     name: verify-pack
     runs-on: ubuntu-latest
     steps:
