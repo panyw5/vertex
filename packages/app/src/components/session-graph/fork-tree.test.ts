@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { Branch } from "./fork-data"
-import { forkTree } from "./fork-tree"
+import { bubbleText, forkTree, resolveQuickQAMessageID } from "./fork-tree"
 
 function branch(id: string, texts: string[], source?: string, index = 2): Branch {
   return {
@@ -35,7 +35,59 @@ test("one reply per turn retains the last visible message and maps earlier steps
   const tree = forkTree([root, child], "a", "a1")
   expect(tree.nodes.map((node) => node.message?.text)).toEqual(["question", "final", "follow-up", "answer", "fork"])
   expect(tree.active?.message?.id).toBe("step3")
+  expect(tree.active?.messages.map((m) => m.id)).toEqual(["a1", "step1", "step2", "step3"])
+  expect(bubbleText(tree.active!)).toBe("progress\n\nupdate\n\nchecking\n\nfinal")
   expect(tree.nodes.at(-1)?.parent).toBe(tree.active)
+})
+
+test("resolveQuickQAMessageID locates the exact assistant message across multi-reply turns", () => {
+  const root = branch("a", ["好的从 1. 开始做", "# $T_3$ 校准完成\n\n阶段一结果"])
+  root.messages.push(
+    {
+      ...root.messages[1],
+      id: "msg_stage2",
+      text: "# 阶段二\n\n**Wilson 线只能看到其中的三类函数**，两个大小为 3 的块只能由 spectral flow 得到。",
+    },
+    {
+      ...root.messages[1],
+      id: "msg_stop",
+      text: "我在这里停下。阶段一和阶段二都已完成。",
+    },
+  )
+  const tree = forkTree([root], "a")
+  const assistantBubble = tree.nodes[1]
+  expect(assistantBubble.messages.map((m) => m.id)).toEqual(["a1", "msg_stage2", "msg_stop"])
+
+  // Explicit messageID takes precedence.
+  expect(
+    resolveQuickQAMessageID(assistantBubble, {
+      messageID: "a1",
+      selectedText: "我在这里停下",
+    }),
+  ).toBe("a1")
+
+  // Matches markdown or plain text inside an earlier assistant reply.
+  expect(
+    resolveQuickQAMessageID(assistantBubble, {
+      selectedMarkdown: "**Wilson 线只能看到其中的三类函数**，两个大小为 3 的块只能由 spectral flow 得到。",
+      selectedText: "Wilson 线只能看到其中的三类函数，两个大小为 3 的块只能由 spectral flow 得到。",
+    }),
+  ).toBe("msg_stage2")
+
+  expect(
+    resolveQuickQAMessageID(assistantBubble, {
+      selectedText: "Wilson 线只能看到其中的三类函数，两个大小为 3 的块只能由 spectral flow 得到。",
+    }),
+  ).toBe("msg_stage2")
+
+  // Disambiguates repeated phrases using prefix/suffix context.
+  expect(
+    resolveQuickQAMessageID(assistantBubble, {
+      selectedText: "阶段一",
+      prefix: "停下。",
+      suffix: "和阶段二",
+    }),
+  ).toBe("msg_stop")
 })
 
 test("siblings and a nested fork share copied history even with new IDs", () => {

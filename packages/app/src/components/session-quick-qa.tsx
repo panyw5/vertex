@@ -80,6 +80,7 @@ function resolveAnchorFromRange(
   const assistantSlot = startEl.closest<HTMLElement>('[data-slot="session-turn-assistant-content"]')
   const timelineRow = rowContainer?.getAttribute("data-timeline-row")
   const role: "user" | "assistant" = userSlot || timelineRow === "UserMessage" ? "user" : "assistant"
+  const messageID = role === "assistant" ? (rowContainer?.getAttribute("data-assistant-message-id") ?? undefined) : undefined
   const scopeContainer =
     userSlot ?? assistantSlot ?? msgContainer ?? rowContainer ?? (startEl instanceof HTMLElement ? startEl : undefined)
   if (!scopeContainer) return undefined
@@ -95,6 +96,7 @@ function resolveAnchorFromRange(
       directory,
       turnID,
       role,
+      ...(messageID ? { messageID } : {}),
       selectedMarkdown: selectedMarkdown || selectedText,
       selectedText: selectedText || selectedMarkdown,
       prefix,
@@ -379,11 +381,26 @@ export function SessionQuickQA(props: {
     })
   }
 
+  let pendingScrollID: string | undefined
+  let pendingScrollTimer: ReturnType<typeof setTimeout> | undefined
+  const clearPendingScroll = () => {
+    pendingScrollID = undefined
+    if (pendingScrollTimer !== undefined) {
+      clearTimeout(pendingScrollTimer)
+      pendingScrollTimer = undefined
+    }
+  }
+  onCleanup(clearPendingScroll)
+
   // Handle jump-to-QA requests originating from ForkMap side cards.
   createEffect(() => {
     const pending = quickQA.consumeOpen(props.sessionID)
     if (!pending) return
+    clearPendingScroll()
+    pendingScrollID = pending.id
+    pendingScrollTimer = setTimeout(clearPendingScroll, 2500)
     openItem(pending)
+    scheduleMeasure()
   })
 
   // Auto-close the floating Quick Q&A popover and context menu when switching to
@@ -480,8 +497,17 @@ export function SessionQuickQA(props: {
     for (const item of items) {
       const escaped = CSS.escape(item.anchor.turnID)
       const candidates: HTMLElement[] = []
+      if (item.anchor.messageID) {
+        const exactRows = Array.from(
+          content.querySelectorAll<HTMLElement>(
+            `[data-assistant-message-id="${CSS.escape(item.anchor.messageID)}"]`,
+          ),
+        )
+        candidates.push(...exactRows)
+      }
       const turnRows = Array.from(content.querySelectorAll<HTMLElement>(`[data-message-id="${escaped}"]`))
       for (const row of turnRows) {
+        if (candidates.includes(row)) continue
         const kind = row.getAttribute("data-timeline-row")
         if (item.anchor.role === "user" && kind && kind !== "UserMessage") continue
         if (item.anchor.role === "assistant" && kind === "UserMessage") continue
@@ -525,6 +551,25 @@ export function SessionQuickQA(props: {
       }
 
       if (rects.length > 0) {
+        if (pendingScrollID === item.id) {
+          const scrollRoot = props.root()
+          if (scrollRoot) {
+            const rootRect = scrollRoot.getBoundingClientRect()
+            const firstClientTop = contentRect.top + rects[0].top
+            const margin = Math.min(120, rootRect.height * 0.2)
+            if (firstClientTop < rootRect.top + margin || firstClientTop > rootRect.bottom - margin) {
+              const targetTop = Math.max(
+                0,
+                scrollRoot.scrollTop + (firstClientTop - rootRect.top) - rootRect.height * 0.3,
+              )
+              console.debug(
+                `[quick-qa] scroll-to-anchor id=${item.id} top=${Math.round(targetTop)} clientTop=${Math.round(firstClientTop)}`,
+              )
+              scrollRoot.scrollTo({ top: targetTop, behavior: "smooth" })
+            }
+          }
+          clearPendingScroll()
+        }
         const last = rects[rects.length - 1]
         const maxLeft = Math.max(8, contentRect.width - 52)
         seen.add(item.id)

@@ -2351,10 +2351,16 @@ export function MessageTimeline(props: {
         (value.topSpacing ?? value.previousAssistantPart)
       )
     }
+    const assistantMessageID = () => {
+      const value = row()
+      if (!value || value._tag !== "AssistantPart" || value.group.type !== "part") return undefined
+      return value.group.ref.messageID
+    }
     return (
       <div
         id={anchor() ? props.anchor(row().userMessageID) : undefined}
         data-message-id={row().userMessageID}
+        data-assistant-message-id={assistantMessageID()}
         data-timeline-row={row()._tag}
         data-session-content-column
         classList={{

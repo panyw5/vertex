@@ -36,7 +36,7 @@ import {
   type ForkAnchor,
 } from "./fork-state"
 import { previewBlocks } from "./preview-blocks"
-import { forkTree, type Bubble } from "./fork-tree"
+import { bubbleText, forkTree, resolveQuickQAMessageID, type Bubble } from "./fork-tree"
 import { fitViewport, graphSessionHref, zoomViewport, type Point } from "./model"
 import "./session-graph.css"
 import "./fork-map.css"
@@ -327,15 +327,15 @@ export function ForkMap(props: {
       setComposer({ busy: false, error: detail.code ? `${detail.code}: ${detail.message}` : detail.message })
     }
   }
-  const open = (bubble: Bubble) => {
+  const open = (bubble: Bubble, messageID = bubble.message?.id) => {
     closeMenu()
     closeComposer()
     const { node } = bubble.branch
-    const href = graphSessionHref(node, base64Encode, bubble.message?.id)
+    const href = graphSessionHref(node, base64Encode, messageID)
     if (!href || !node.directory) return
     layout.sessionBar.open(node.directory, node.id, node.title)
     dialog.close()
-    console.debug(`[fork-map] jump session=${node.id} message=${bubble.message?.id ?? "end"}`)
+    console.debug(`[fork-map] jump session=${node.id} message=${messageID ?? "end"}`)
     navigate(href, { scroll: false })
   }
   const canFork = (bubble: Bubble) => {
@@ -735,15 +735,16 @@ export function ForkMap(props: {
             {(bubble) => {
               const { node, failed } = bubble.branch
               const message = bubble.message
+              const fullText = bubbleText(bubble)
               const role = () =>
                 message ? language.t(message.role === "user" ? "share.user" : "share.assistant") : "Fork"
               const bubblePreview = (): PreviewPayload | undefined =>
-                message?.text
+                fullText && message
                   ? {
                       key: `bubble:${node.id}:${message.id}`,
                       title: role(),
                       subtitle: node.title,
-                      text: message.text,
+                      text: fullText,
                       bubble,
                     }
                   : undefined
@@ -799,7 +800,7 @@ export function ForkMap(props: {
                       </Show>
                     </span>
                     <span class="line-clamp-2 text-13-regular leading-5 [overflow-wrap:anywhere]">
-                      {message?.text.slice(0, 220) ??
+                      {(fullText ? fullText.slice(0, 220) : undefined) ??
                         (failed
                           ? language.t("sessionGraph.previewFailed")
                           : node.access === "live"
@@ -854,8 +855,12 @@ export function ForkMap(props: {
                             onBlur={leave}
                             onClick={(event) => {
                               event.stopPropagation()
+                              const targetMessageID = resolveQuickQAMessageID(bubble, qa.anchor)
+                              console.debug(
+                                `[fork-map] qa-jump qa=${qa.id} session=${node.id} target=${targetMessageID ?? "none"} replies=${bubble.messages.length}`,
+                              )
                               quickQA.requestOpen(qa.id)
-                              open(bubble)
+                              open(bubble, targetMessageID)
                             }}
                           >
                             <span class="fork-qa-card-head">
@@ -947,7 +952,7 @@ export function ForkMap(props: {
                   onClick={closeComposer}
                 />
               </div>
-              <Show when={bubble().message?.text}>
+              <Show when={bubbleText(bubble())}>
                 {(text) => <p class="fork-composer-source">{text().slice(0, 80)}</p>}
               </Show>
               <textarea
@@ -1090,8 +1095,11 @@ export function ForkMap(props: {
                         title={language.t("sessionGraph.previewJump")}
                         onClick={(event) => {
                           event.stopPropagation()
+                          const targetMessageID = item.qaItem
+                            ? resolveQuickQAMessageID(bubble(), item.qaItem.anchor)
+                            : bubble().message?.id
                           if (item.qaItem) quickQA.requestOpen(item.qaItem.id)
-                          open(bubble())
+                          open(bubble(), targetMessageID)
                         }}
                       />
                     )}

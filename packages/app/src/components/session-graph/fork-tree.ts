@@ -4,11 +4,99 @@ type Preview = Branch["messages"][number]
 export type Bubble = {
   branch: Branch
   message?: Preview
+  messages: Preview[]
   first: boolean
   parent?: Bubble
   children: Bubble[]
   column: number
   row: number
+}
+
+export function bubbleText(bubble: Pick<Bubble, "message" | "messages">): string {
+  if (bubble.messages.length) {
+    return bubble.messages
+      .map((item) => item.text)
+      .filter(Boolean)
+      .join("\n\n")
+  }
+  return bubble.message?.text ?? ""
+}
+
+function normalizeMatchText(text: string): string {
+  return text
+    .replace(/[*_`~#>[\]()$\\]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+}
+
+function contextOverlapScore(text: string, idx: number, len: number, prefix: string, suffix: string): number {
+  let score = 0
+  if (prefix) {
+    const before = text.slice(Math.max(0, idx - prefix.length), idx)
+    const max = Math.min(before.length, prefix.length)
+    for (let i = 1; i <= max; i++) {
+      if (before[before.length - i] !== prefix[prefix.length - i]) break
+      score++
+    }
+  }
+  if (suffix) {
+    const after = text.slice(idx + len, idx + len + suffix.length)
+    const max = Math.min(after.length, suffix.length)
+    for (let i = 0; i < max; i++) {
+      if (after[i] !== suffix[i]) break
+      score++
+    }
+  }
+  return score
+}
+
+export function resolveQuickQAMessageID(
+  bubble: Pick<Bubble, "message" | "messages">,
+  anchor: {
+    messageID?: string
+    selectedMarkdown?: string
+    selectedText?: string
+    prefix?: string
+    suffix?: string
+  },
+): string | undefined {
+  if (anchor.messageID) return anchor.messageID
+  const list = bubble.messages.length ? bubble.messages : bubble.message ? [bubble.message] : []
+  if (list.length <= 1) return list[0]?.id
+
+  const prefix = anchor.prefix ?? ""
+  const suffix = anchor.suffix ?? ""
+  const matchBest = (needle: string, normalize: boolean): string | undefined => {
+    const target = normalize ? normalizeMatchText(needle) : needle.trim()
+    if (!target) return undefined
+    let bestID: string | undefined
+    let bestScore = -1
+    for (const item of list) {
+      const haystack = normalize ? normalizeMatchText(item.text) : item.text
+      const idx = haystack.indexOf(target)
+      if (idx === -1) continue
+      const score = contextOverlapScore(
+        haystack,
+        idx,
+        target.length,
+        normalize ? normalizeMatchText(prefix) : prefix,
+        normalize ? normalizeMatchText(suffix) : suffix,
+      )
+      if (score > bestScore) {
+        bestScore = score
+        bestID = item.id
+      }
+    }
+    return bestID
+  }
+
+  return (
+    matchBest(anchor.selectedMarkdown ?? "", false) ??
+    matchBest(anchor.selectedText ?? "", false) ??
+    matchBest(anchor.selectedText ?? "", true) ??
+    matchBest(anchor.selectedMarkdown ?? "", true) ??
+    list[0]?.id
+  )
 }
 
 function boundary(parent: Branch, edge: NonNullable<Branch["edge"]>) {
@@ -57,6 +145,7 @@ export function forkTree(branches: Branch[], sessionID: string, activeId?: strin
       const bubble: Bubble = {
         branch,
         message,
+        messages: message ? [message] : [],
         first,
         parent,
         children: [],
@@ -83,15 +172,21 @@ export function forkTree(branches: Branch[], sessionID: string, activeId?: strin
     }
     const history = copied && path ? path.slice(0, copied + 1) : [parent]
     // Each turn owns one reply per branch. Keep raw offsets for fork anchors
-    // while advancing the preview and jump target to the last visible reply.
+    // while collecting every visible reply in order and keeping `reply.message`
+    // at the last visible reply for fork-after anchors.
     const replies = new Map<string, Bubble>()
     for (let i = copied; i < messages.length; i++) {
       const message = messages[i]
       const reply = message.role === "assistant" ? replies.get(message.userID) : undefined
       if (message.text) {
-        if (reply) reply.message = message
-        else if (message.role === "assistant") replies.set(message.userID, add(message))
-        else add(message)
+        if (reply) {
+          reply.messages.push(message)
+          reply.message = message
+        } else if (message.role === "assistant") {
+          replies.set(message.userID, add(message))
+        } else {
+          add(message)
+        }
       }
       history.push(reply ?? parent)
     }
