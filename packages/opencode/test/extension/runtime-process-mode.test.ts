@@ -5,6 +5,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { ExtensionRuntime, type Options } from "../../src/extension/runtime"
 import { ExtensionRegistry } from "../../src/extension/registry"
 import { ExtensionID } from "../../src/extension/schema"
+import { Global } from "../../src/global"
 import { Log } from "@opencode-ai/core/util/log"
 
 /**
@@ -71,14 +72,7 @@ export default {
 }
 `
 
-const dataDir = () =>
-  path.join(
-    process.env.XDG_DATA_HOME ?? path.join(process.env.HOME ?? "", ".local", "share"),
-    "opencode",
-    "extensions",
-    "data",
-    id,
-  )
+const dataDir = () => path.join(Global.Path.data, "extensions", "data", id)
 
 async function writePackageFor(extId: string, isolation?: "inline" | "process") {
   const dir = path.join(root, `ext-${extId}`)
