@@ -2182,15 +2182,12 @@ export default function Layout(props: ParentProps) {
     console.info(
       `[config-perf] click open-config t=${clickAt.toFixed(1)} pathname=${location.pathname} dir=${params.dir ?? "none"} section=${section ?? "none"} pick=${pick ?? "none"}`,
     )
-    const directory =
-      params.dir ||
-      server.projects.last() ||
-      layout.projects.list()[0]?.worktree ||
-      globalSync.data.project[0]?.worktree
+    // A remembered directory can outlive its project. Use global config when none is open.
+    const directory = currentProject()?.root ?? layout.projects.list()[0]?.worktree
     const q = new URLSearchParams()
     if (section) q.set("section", section)
     if (pick) q.set("pick", pick)
-    const slug = params.dir || (directory ? base64Encode(directory) : undefined)
+    const slug = directory ? params.dir || base64Encode(directory) : undefined
     const path = slug ? `/${slug}/config` : "/config"
     const next = q.size ? `${path}?${q.toString()}` : path
     const returnTarget = configReturnTarget()
