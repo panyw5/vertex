@@ -264,17 +264,24 @@ export function GlobalSDKProvider(props: ParentProps) {
         let dispatched = 0
         let deferred = false
         const events = flushing
-        batch(() => {
-          while (flushIndex < events.length) {
-            dispatch(events[flushIndex])
-            flushIndex++
-            dispatched++
-            if (!drain && (dispatched >= FLUSH_EVENT_LIMIT || performance.now() - start >= FLUSH_BUDGET_MS)) {
-              deferred = true
-              return
+        try {
+          batch(() => {
+            while (flushIndex < events.length) {
+              dispatch(events[flushIndex])
+              flushIndex++
+              dispatched++
+              if (!drain && (dispatched >= FLUSH_EVENT_LIMIT || performance.now() - start >= FLUSH_BUDGET_MS)) {
+                deferred = true
+                return
+              }
             }
-          }
-        })
+          })
+        } catch (err) {
+          console.error(
+            `[global-sdk] flush batch failed domain=${domain} dispatched=${String(dispatched)} remaining=${String(events.length - flushIndex)} error=${err instanceof Error ? err.message : String(err)}`,
+            err,
+          )
+        }
         if (deferred) {
           timer = setTimeout(() => flush(), 0)
           return
