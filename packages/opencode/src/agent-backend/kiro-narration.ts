@@ -11,15 +11,25 @@ const KEY_CHARS = 8000
 
 const key = (text: string) => text.slice(0, KEY_CHARS)
 
-/**
- * Reads the block kind stored in a Claude reasoning signature. The signature is
- * a base64 protobuf whose early length-delimited field 8 (tag byte 0x42) names
- * the block: "thinking" for private reasoning, "narration" for text meant for
- * the user.
- */
-export function signatureKind(signature: unknown) {
-  if (typeof signature !== "string" || !signature) return undefined
-  const bytes = Buffer.from(signature, "base64").subarray(0, 64)
+function decodeBase64(input: string) {
+  const normalized = input.replace(/-/g, "+").replace(/_/g, "/")
+  const pad = (4 - (normalized.length % 4)) % 4
+  return Buffer.from(normalized + "=".repeat(pad), "base64")
+}
+
+function parseBase64Json(input: string): Record<string, unknown> | undefined {
+  try {
+    const parsed = JSON.parse(decodeBase64(input).toString("utf8"))
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function rawProtobufKind(signature: string) {
+  const bytes = decodeBase64(signature).subarray(0, 64)
   for (let i = 0; i + 1 < bytes.length; i++) {
     if (bytes[i] !== 0x42) continue
     const size = bytes[i + 1]
@@ -27,6 +37,68 @@ export function signatureKind(signature: unknown) {
     const value = bytes.subarray(i + 2, i + 2 + size).toString("latin1")
     if (/^[a-z_]+$/.test(value)) return value
   }
+  return undefined
+}
+
+/**
+ * Reads the block kind stored in a Claude/Kiro reasoning signature. Supports:
+ * - raw base64 protobuf (early field 8, tag 0x42: "thinking" or "narration")
+ * - Kiro `.KTR~~<base64>` JSON envelopes (`slots[].encrypted`)
+ * - Kiro `kiro:<hash>:<base64>` JSON wrappers (`reasoningText.signature`)
+ * - Magpie `magpie-<tag>:<base64>` JSON wrappers (`signature`)
+ */
+export function signatureKind(signature: unknown, depth = 0): string | undefined {
+  if (typeof signature !== "string" || !signature || depth > 4) return undefined
+  if (signature.startsWith("kiro:")) {
+    const first = signature.indexOf(":")
+    const second = signature.indexOf(":", first + 1)
+    if (second === -1) return undefined
+    const payload = parseBase64Json(signature.slice(second + 1))
+    const reasoning = payload?.reasoningText
+    if (reasoning && typeof reasoning === "object" && !Array.isArray(reasoning)) {
+      return signatureKind((reasoning as Record<string, unknown>).signature, depth + 1)
+    }
+    return undefined
+  }
+  if (signature.startsWith(".KTR~~")) {
+    const payload = parseBase64Json(signature.slice(".KTR~~".length))
+    const slots = payload?.slots
+    if (!Array.isArray(slots)) return undefined
+    let first: string | undefined
+    for (const slot of slots) {
+      if (!slot || typeof slot !== "object") continue
+      const kind = signatureKind((slot as Record<string, unknown>).encrypted, depth + 1)
+      if (kind === "narration") return "narration"
+      if (!first && kind) first = kind
+    }
+    return first
+  }
+  const magpie = /^magpie-[^:]+:(.+)$/.exec(signature)
+  if (magpie) {
+    const payload = parseBase64Json(magpie[1]!)
+    return signatureKind(payload?.signature, depth + 1)
+  }
+  return rawProtobufKind(signature)
+}
+
+/**
+ * Extracts the Kiro/Claude reasoning block kind ("thinking", "narration", etc.)
+ * from AI SDK provider metadata attached to a reasoning part.
+ */
+export function metadataSignatureKind(metadata: unknown): string | undefined {
+  if (!metadata || typeof metadata !== "object") return undefined
+  const record = metadata as Record<string, any>
+  const openai = record.openai?.reasoningEncryptedContent
+  if (
+    typeof openai === "string" &&
+    (openai.startsWith("magpie-") || openai.startsWith("kiro:") || openai.startsWith(".KTR~~"))
+  ) {
+    return signatureKind(openai)
+  }
+  const anthropic = record.anthropic?.signature
+  if (typeof anthropic === "string") return signatureKind(anthropic)
+  const bedrock = record.bedrock?.signature
+  if (typeof bedrock === "string") return signatureKind(bedrock)
   return undefined
 }
 

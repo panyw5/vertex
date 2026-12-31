@@ -2073,4 +2073,96 @@ describe("session.message-v2.latest", () => {
     const state = MessageV2.latest([consultUser])
     expect(state.tasks).toEqual([])
   })
+
+  test("replays promoted Kiro narration text as reasoning for the same model and as text for another model", async () => {
+    const encrypted = "magpie-claude1:eyJ0eXBlIjoidGhpbmtpbmcifQ=="
+    const input: MessageV2.WithParts[] = [
+      {
+        info: userInfo("m-user"),
+        parts: [{ ...basePart("m-user", "u1"), type: "text", text: "check notary" }] as MessageV2.Part[],
+      },
+      {
+        info: assistantInfo("m-assistant", "m-user"),
+        parts: [
+          {
+            ...basePart("m-assistant", "a1"),
+            type: "text",
+            text: "本地构建和公证暂时跑不了",
+            time: { start: 1, end: 2 },
+            metadata: {
+              openai: { itemId: "rs_1", reasoningEncryptedContent: encrypted },
+              replayAsReasoning: true,
+            },
+          },
+        ] as MessageV2.Part[],
+      },
+    ]
+
+    const sameModel = await MessageV2.toModelMessages(input, model)
+    expect(sameModel).toStrictEqual([
+      {
+        role: "user",
+        content: [{ type: "text", text: "check notary" }],
+      },
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "reasoning",
+            text: "本地构建和公证暂时跑不了",
+            providerOptions: {
+              openai: { itemId: "rs_1", reasoningEncryptedContent: encrypted },
+            },
+          },
+        ],
+      },
+    ])
+
+    const otherModel = { ...model, id: "other-model" } as Provider.Model
+    const switchedModel = await MessageV2.toModelMessages(input, otherModel)
+    expect(switchedModel).toStrictEqual([
+      {
+        role: "user",
+        content: [{ type: "text", text: "check notary" }],
+      },
+      {
+        role: "assistant",
+        content: [{ type: "text", text: "本地构建和公证暂时跑不了" }],
+      },
+    ])
+  })
+
+  test("skips promoted Kiro narration replay when the assistant turn errored", async () => {
+    const input: MessageV2.WithParts[] = [
+      {
+        info: userInfo("m-user"),
+        parts: [{ ...basePart("m-user", "u1"), type: "text", text: "check notary" }] as MessageV2.Part[],
+      },
+      {
+        info: {
+          ...assistantInfo("m-assistant", "m-user"),
+          error: { name: "UnknownError", data: { message: "boom" } },
+        } as MessageV2.Assistant,
+        parts: [
+          {
+            ...basePart("m-assistant", "a1"),
+            type: "text",
+            text: "partial narration",
+            time: { start: 1, end: 2 },
+            metadata: {
+              openai: { itemId: "rs_1", reasoningEncryptedContent: "magpie-claude1:abc" },
+              replayAsReasoning: true,
+            },
+          },
+        ] as MessageV2.Part[],
+      },
+    ]
+
+    expect(await MessageV2.toModelMessages(input, model)).toStrictEqual([
+      {
+        role: "user",
+        content: [{ type: "text", text: "check notary" }],
+      },
+    ])
+  })
 })

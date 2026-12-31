@@ -1,3 +1,4 @@
+import { KiroNarration } from "@/agent-backend/kiro-narration"
 import { Image } from "@/image/image"
 import { Issue } from "@/issue/issue"
 import { Cause, Deferred, Effect, Exit, Layer, Context, Scope, Schema, Semaphore } from "effect"
@@ -393,19 +394,61 @@ export const layer = Layer.effect(
 
       const finishReasoning = Effect.fn("SessionProcessor.finishReasoning")(function* (reasoningID: string) {
         if (!(reasoningID in ctx.reasoningMap)) return
+        const reasoning = ctx.reasoningMap[reasoningID]
+        const end = Date.now()
+        const kind = KiroNarration.metadataSignatureKind(reasoning.metadata)
+        const promote = kind === "narration" && reasoning.text.trim().length > 0
         // TODO(v2): Temporary dual-write while migrating session messages to v2 events.
         if (flags.experimentalEventSystem) {
           yield* events.publish(SessionEvent.Reasoning.Ended, {
             sessionID: ctx.sessionID,
             reasoningID,
-            text: ctx.reasoningMap[reasoningID].text,
-            timestamp: DateTime.makeUnsafe(Date.now()),
+            text: reasoning.text,
+            timestamp: DateTime.makeUnsafe(end),
+          })
+          if (promote && !ctx.assistantMessage.summary) {
+            yield* events.publish(SessionEvent.Text.Ended, {
+              sessionID: ctx.sessionID,
+              text: reasoning.text,
+              timestamp: DateTime.makeUnsafe(end),
+            })
+          }
+        }
+        if (promote) {
+          slog.info("promoting kiro narration reasoning part to text", {
+            reasoningID,
+            partID: reasoning.id,
+            chars: reasoning.text.length,
+            signatureKind: kind,
+          })
+          const promoted: MessageV2.TextPart = {
+            id: reasoning.id,
+            messageID: reasoning.messageID,
+            sessionID: reasoning.sessionID,
+            type: "text",
+            text: reasoning.text,
+            time: { start: reasoning.time.start, end },
+            metadata: {
+              ...reasoning.metadata,
+              replayAsReasoning: true,
+            },
+          }
+          yield* session.updatePart(promoted)
+          delete ctx.reasoningMap[reasoningID]
+          return
+        }
+        if (kind) {
+          slog.debug("finished reasoning part", {
+            reasoningID,
+            partID: reasoning.id,
+            chars: reasoning.text.length,
+            signatureKind: kind,
           })
         }
         // oxlint-disable-next-line no-self-assign -- reactivity trigger
-        ctx.reasoningMap[reasoningID].text = ctx.reasoningMap[reasoningID].text
-        ctx.reasoningMap[reasoningID].time = { ...ctx.reasoningMap[reasoningID].time, end: Date.now() }
-        yield* session.updatePart(ctx.reasoningMap[reasoningID])
+        reasoning.text = reasoning.text
+        reasoning.time = { ...reasoning.time, end }
+        yield* session.updatePart(reasoning)
         delete ctx.reasoningMap[reasoningID]
       })
 

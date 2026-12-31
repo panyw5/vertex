@@ -665,7 +665,13 @@ function hydrate(rows: (typeof MessageTable.$inferSelect)[]) {
 
 function providerMeta(metadata: Record<string, any> | undefined) {
   if (!metadata) return undefined
-  const { providerExecuted: _, fileChanges: _fileChanges, historical: _historical, ...rest } = metadata
+  const {
+    providerExecuted: _,
+    fileChanges: _fileChanges,
+    historical: _historical,
+    replayAsReasoning: _replayAsReasoning,
+    ...rest
+  } = metadata
   return Object.keys(rest).length > 0 ? rest : undefined
 }
 
@@ -901,16 +907,40 @@ export const toModelMessagesEffect = Effect.fnUntraced(function* (
         !skipReasoning &&
         !differentModel &&
         msg.parts.some((part) => {
-          if (part.type !== "reasoning") return false
+          if (part.type !== "reasoning" && !(part.type === "text" && part.metadata?.replayAsReasoning)) return false
           return part.metadata?.anthropic?.signature != null
         })
       for (const part of dedupeReplayToolParts(msg.parts)) {
         if (part.type === "text") {
+          if (part.metadata?.replayAsReasoning && !differentModel) {
+            if (skipReasoning) {
+              yield* log.info("skipping interrupted promoted-narration replay", {
+                messageID: msg.info.id,
+                partID: part.id,
+                differentModel,
+                reason: msg.info.error ? "assistant-error" : "unfinished-reasoning",
+              })
+              continue
+            }
+            const replayMeta = providerMeta(part.metadata)
+            yield* log.debug("replaying promoted kiro narration as reasoning", {
+              messageID: msg.info.id,
+              partID: part.id,
+              hasProviderMeta: replayMeta !== undefined,
+            })
+            assistantMessage.parts.push({
+              type: "reasoning",
+              text: part.text,
+              ...(replayMeta ? { providerMetadata: replayMeta } : {}),
+            })
+            continue
+          }
           const text = part.text === "" && hasSignedReasoning ? " " : part.text
+          const textMeta = providerMeta(part.metadata)
           assistantMessage.parts.push({
             type: "text",
             text,
-            ...(differentModel ? {} : { providerMetadata: part.metadata }),
+            ...(differentModel || !textMeta ? {} : { providerMetadata: textMeta }),
           })
         }
         if (part.type === "step-start")

@@ -1233,3 +1233,166 @@ it.live("session.processor effect tests normalize oversized image attachments in
     { config: (url) => providerCfg(url) },
   ),
 )
+
+const kiroProtoSig = (kind: string) =>
+  Buffer.concat([Buffer.from([0x08, 0x04, 0x12, 0x10, 0x0a, 0x00, 0x42, kind.length]), Buffer.from(kind)]).toString(
+    "base64",
+  )
+
+const magpieKiroEncrypted = (kind: string, text: string) => {
+  const ktr = `.KTR~~${Buffer.from(JSON.stringify({ v: 1, slots: [{ encrypted: kiroProtoSig(kind), id: null }] })).toString("base64")}`
+  const kiro = `kiro:7d8d57ac4ae22a8776b274a2ad1c531c:${Buffer.from(JSON.stringify({ reasoningText: { text, signature: ktr } })).toString("base64url")}`
+  return `magpie-claude1:${Buffer.from(JSON.stringify({ type: "thinking", thinking: text, signature: kiro })).toString("base64")}`
+}
+
+const responsesReasoningEvents = (itemID: string, text: string, encryptedContent: string) => [
+  {
+    type: "response.created",
+    sequence_number: 1,
+    response: { id: "resp_1", created_at: 1, model: "test-model", service_tier: null },
+  },
+  {
+    type: "response.output_item.added",
+    sequence_number: 2,
+    output_index: 0,
+    item: { type: "reasoning", id: itemID, encrypted_content: null },
+  },
+  {
+    type: "response.reasoning_summary_part.added",
+    sequence_number: 3,
+    item_id: itemID,
+    summary_index: 0,
+  },
+  {
+    type: "response.reasoning_summary_text.delta",
+    sequence_number: 4,
+    item_id: itemID,
+    summary_index: 0,
+    delta: text,
+  },
+  {
+    type: "response.output_item.done",
+    sequence_number: 5,
+    output_index: 0,
+    item: { type: "reasoning", id: itemID, encrypted_content: encryptedContent },
+  },
+  {
+    type: "response.completed",
+    sequence_number: 6,
+    response: {
+      incomplete_details: null,
+      service_tier: null,
+      usage: {
+        input_tokens: 10,
+        input_tokens_details: { cached_tokens: null },
+        output_tokens: 5,
+        output_tokens_details: { reasoning_tokens: null },
+      },
+    },
+  },
+]
+
+it.live("session.processor promotes Kiro narration reasoning items to text while preserving replay metadata", () =>
+  provideTmpdirServer(
+    ({ dir, llm }) =>
+      Effect.gen(function* () {
+        const { processors, session, provider } = yield* boot()
+        const narrationText = "本地构建和公证暂时跑不了，缺少公证凭据。"
+        const encrypted = magpieKiroEncrypted("narration", narrationText)
+        yield* llm.push(raw({ head: responsesReasoningEvents("rs_narration_1", narrationText, encrypted) }))
+
+        const chat = yield* session.create({})
+        const parent = yield* user(chat.id, "test kiro narration", responsesRef)
+        const msg = yield* assistant(chat.id, parent.id, path.resolve(dir), responsesRef)
+        const mdl = yield* provider.getModel(responsesRef.providerID, responsesRef.modelID)
+        const handle = yield* processors.create({
+          assistantMessage: msg,
+          sessionID: chat.id,
+          model: mdl,
+        })
+
+        const value = yield* handle.process({
+          user: {
+            id: parent.id,
+            sessionID: chat.id,
+            role: "user",
+            time: parent.time,
+            agent: parent.agent,
+            model: responsesRef,
+          } satisfies MessageV2.User,
+          sessionID: chat.id,
+          model: mdl,
+          agent: agent(),
+          system: [],
+          messages: [{ role: "user", content: "test kiro narration" }],
+          tools: {},
+        })
+
+        const parts = MessageV2.parts(msg.id)
+        const textParts = parts.filter((part): part is MessageV2.TextPart => part.type === "text")
+        const reasoningParts = parts.filter((part): part is MessageV2.ReasoningPart => part.type === "reasoning")
+
+        expect(value).toBe("continue")
+        expect(reasoningParts).toHaveLength(0)
+        expect(textParts).toHaveLength(1)
+        expect(textParts[0]?.text).toBe(narrationText)
+        expect(textParts[0]?.metadata).toEqual({
+          openai: { itemId: "rs_narration_1", reasoningEncryptedContent: encrypted },
+          replayAsReasoning: true,
+        })
+      }),
+    { config: (url) => responsesProviderCfg(url) },
+  ),
+)
+
+it.live("session.processor keeps Kiro thinking reasoning items as reasoning", () =>
+  provideTmpdirServer(
+    ({ dir, llm }) =>
+      Effect.gen(function* () {
+        const { processors, session, provider } = yield* boot()
+        const thinkingText = "Private reasoning step before calling bash."
+        const encrypted = magpieKiroEncrypted("thinking", thinkingText)
+        yield* llm.push(raw({ head: responsesReasoningEvents("rs_thinking_1", thinkingText, encrypted) }))
+
+        const chat = yield* session.create({})
+        const parent = yield* user(chat.id, "test kiro thinking", responsesRef)
+        const msg = yield* assistant(chat.id, parent.id, path.resolve(dir), responsesRef)
+        const mdl = yield* provider.getModel(responsesRef.providerID, responsesRef.modelID)
+        const handle = yield* processors.create({
+          assistantMessage: msg,
+          sessionID: chat.id,
+          model: mdl,
+        })
+
+        const value = yield* handle.process({
+          user: {
+            id: parent.id,
+            sessionID: chat.id,
+            role: "user",
+            time: parent.time,
+            agent: parent.agent,
+            model: responsesRef,
+          } satisfies MessageV2.User,
+          sessionID: chat.id,
+          model: mdl,
+          agent: agent(),
+          system: [],
+          messages: [{ role: "user", content: "test kiro thinking" }],
+          tools: {},
+        })
+
+        const parts = MessageV2.parts(msg.id)
+        const textParts = parts.filter((part): part is MessageV2.TextPart => part.type === "text")
+        const reasoningParts = parts.filter((part): part is MessageV2.ReasoningPart => part.type === "reasoning")
+
+        expect(value).toBe("continue")
+        expect(textParts).toHaveLength(0)
+        expect(reasoningParts).toHaveLength(1)
+        expect(reasoningParts[0]?.text).toBe(thinkingText)
+        expect(reasoningParts[0]?.metadata).toEqual({
+          openai: { itemId: "rs_thinking_1", reasoningEncryptedContent: encrypted },
+        })
+      }),
+    { config: (url) => responsesProviderCfg(url) },
+  ),
+)

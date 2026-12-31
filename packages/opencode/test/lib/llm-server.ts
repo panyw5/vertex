@@ -330,6 +330,18 @@ function flow(item: Sse) {
 }
 
 function responses(item: Sse, model: string) {
+  if (
+    item.head.some(
+      (part) =>
+        part &&
+        typeof part === "object" &&
+        "type" in part &&
+        typeof part.type === "string" &&
+        part.type.startsWith("response."),
+    )
+  ) {
+    return item
+  }
   let seq = 1
   let msg: string | undefined
   let reason: string | undefined
