@@ -497,6 +497,19 @@ export const SettingsGeneral: Component<{ hideHeading?: boolean }> = (props) => 
             </div>
           </SettingsRow>
         </Show>
+        <Show when={platform.activityIsland}>
+          <SettingsRow
+            title={language.t("settings.general.notifications.island.title")}
+            description={language.t("settings.general.notifications.island.description")}
+          >
+            <div data-action="settings-notifications-island">
+              <Switch
+                checked={settings.notifications.activityIsland()}
+                onChange={(checked) => settings.notifications.setActivityIsland(checked)}
+              />
+            </div>
+          </SettingsRow>
+        </Show>
         <SettingsRow
           title={language.t("settings.general.notifications.agent.title")}
           description={language.t("settings.general.notifications.agent.description")}

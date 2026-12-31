@@ -5,6 +5,7 @@ import type { IconPack } from "@opencode-ai/ui/icon"
 import { persisted } from "@/utils/persist"
 
 export interface NotificationSettings {
+  activityIsland: boolean
   agent: boolean
   permissions: boolean
   errors: boolean
@@ -111,6 +112,7 @@ const defaultSettings: Settings = {
     model: "auto",
   },
   notifications: {
+    activityIsland: true,
     agent: true,
     permissions: true,
     errors: false,
@@ -327,6 +329,10 @@ export const { use: useSettings, provider: SettingsProvider } = createSimpleCont
         },
       },
       notifications: {
+        activityIsland: withFallback(() => store.notifications?.activityIsland, defaultSettings.notifications.activityIsland),
+        setActivityIsland(value: boolean) {
+          setStore("notifications", "activityIsland", value)
+        },
         agent: withFallback(() => store.notifications?.agent, defaultSettings.notifications.agent),
         setAgent(value: boolean) {
           setStore("notifications", "agent", value)

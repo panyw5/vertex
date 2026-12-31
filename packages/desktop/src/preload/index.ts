@@ -327,6 +327,8 @@ const api: ElectronAPI = {
   },
   setWindowFocus: () => ipcRenderer.invoke("set-window-focus"),
   showWindow: () => ipcRenderer.invoke("show-window"),
+  sizeActivityIsland: (width, height) => ipcRenderer.invoke("activity-island-size", width, height),
+  setActivityIslandIgnoreMouse: (ignore) => ipcRenderer.invoke("activity-island-ignore-mouse", ignore),
   relaunch: () => ipcRenderer.send("relaunch"),
   getZoomFactor: () => ipcRenderer.invoke("get-zoom-factor"),
   setZoomFactor: (factor) => ipcRenderer.invoke("set-zoom-factor", factor),

@@ -303,8 +303,15 @@ export type Platform = {
   /** True when this web app is hosted by a remote OpenCode gateway. */
   remoteMode?: boolean
 
-  /** Desktop OS (Tauri only) */
+  /** Desktop OS */
   os?: "macos" | "windows" | "linux"
+
+  activityIsland?: {
+    open(): Window | null
+    resize(width: number, height: number): Promise<void>
+    setIgnoreMouseEvents?(ignore: boolean): Promise<void>
+    showMain(): Promise<void>
+  }
 
   /** App version */
   version?: string

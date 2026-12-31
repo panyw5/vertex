@@ -285,6 +285,12 @@ const createPlatform = (
     platform: "desktop",
     remoteAccess: desktopApi.remoteAccess,
     os,
+    activityIsland: os === "macos" && desktopApi.sizeActivityIsland ? {
+      open: () => window.open("about:blank", "vertex-activity"),
+      resize: desktopApi.sizeActivityIsland,
+      setIgnoreMouseEvents: desktopApi.setActivityIslandIgnoreMouse,
+      showMain: desktopApi.showWindow,
+    } : undefined,
     version: pkg.version,
 
     async openDirectoryPickerDialog(opts) {

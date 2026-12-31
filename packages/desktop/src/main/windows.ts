@@ -12,6 +12,7 @@ import { getStore } from "./store"
 import { createUnresponsiveSampler, safeWindowURL } from "./unresponsive"
 import { relaunchApp } from "./relaunch"
 import { isShareableRendererAsset } from "./shared-renderer-assets"
+import { isActivityIsland, wireActivityIsland } from "./activity-island"
 
 const root = dirname(fileURLToPath(import.meta.url))
 const rendererRoot = join(root, "../renderer")
@@ -55,7 +56,9 @@ export function setRelaunchHandler(handler: () => void) {
 
 export function setBackgroundColor(color: string) {
   backgroundColor = color
-  BrowserWindow.getAllWindows().forEach((win) => win.setBackgroundColor(color))
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!isActivityIsland(win)) win.setBackgroundColor(color)
+  }
 }
 
 export function getBackgroundColor(): string | undefined {
@@ -232,6 +235,7 @@ export function createMainWindow(options: CreateMainWindowOptions = {}) {
   win.on("maximize", () => trace("event:maximize"))
 
   allowRendererPermissions(win)
+  wireActivityIsland(win)
   wireWindowRecovery(win, "main")
   if (process.platform === "win32") {
     win.webContents.setIgnoreMenuShortcuts(true)

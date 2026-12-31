@@ -3,6 +3,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  ErrorBoundary,
   For,
   on,
   onCleanup,
@@ -101,6 +102,7 @@ import { DialogTransferSession } from "@/components/dialog-transfer-session"
 import { DialogRecentSessions } from "@/components/dialog-recent-sessions"
 import { DebugBar } from "@/components/debug-bar"
 import { QuickAssistant } from "@/components/quick-assistant"
+import { ActivityIsland } from "@/components/activity-island"
 import { resolveDropComposer } from "@/components/prompt-input/composer-boundary"
 import { Titlebar } from "@/components/titlebar"
 import { Spinner } from "@opencode-ai/ui/spinner"
@@ -5347,6 +5349,16 @@ export default function Layout(props: ParentProps) {
 
   return (
     <SessionTabsProvider value={sessionTabs}>
+      <Show when={platform.activityIsland && settings.ready() && settings.notifications.activityIsland()}>
+        <ErrorBoundary
+          fallback={(error) => {
+            console.error("[activity-island] boundary caught error", error)
+            return null
+          }}
+        >
+          <ActivityIsland />
+        </ErrorBoundary>
+      </Show>
       <Show when={sessionSwitchEvent()} keyed>
         {(event) => (
           <ProjectSessionSwitchCue

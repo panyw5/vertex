@@ -1,0 +1,540 @@
+import { getFilename } from "@opencode-ai/core/util/path"
+import type { PermissionRequest, QuestionAnswer, QuestionRequest } from "@opencode-ai/sdk/v2/client"
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
+import { useGlobalSDK } from "@/context/global-sdk"
+import { useLanguage } from "@/context/language"
+import { usePermission } from "@/context/permission"
+import { domainFromDirectory } from "@/pages/layout/extra-agents"
+import {
+  consultPermissionNotice,
+  consultWriteOnceOnly,
+  formatExternalPermissionHint,
+  parseExternalPermission,
+} from "@/pages/session/composer/session-permission-dock-helpers"
+import { questionRequestNotFound } from "@/pages/session/composer/session-question-dock-helpers"
+import { questionDrafts } from "@/pages/session/composer/session-question-draft"
+import { useQuestionResponse } from "@/pages/session/composer/session-question-response"
+import { quickQuestionAnswers } from "../quick-assistant/helpers"
+import { formatElapsed, type ActivitySession, type IslandRequestItem } from "./sessions"
+
+export type IslandNote = {
+  text: string
+  ok: boolean
+}
+
+export function IslandNoteView(props: { note: IslandNote }) {
+  return (
+    <div class="note-card" data-ok={props.note.ok} role="status">
+      <Show
+        when={props.note.ok}
+        fallback={
+          <svg class="note-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path
+              d="M8 2.2L14.2 13.2H1.8L8 2.2ZM8 6.4V9.6M8 11.4V11.6"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+        }
+      >
+        <svg class="note-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path
+            d="M3.2 8.4L6.4 11.6L12.8 4.8"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+      </Show>
+      <span class="note-text">{props.note.text}</span>
+    </div>
+  )
+}
+
+export type IslandRequestCardProps = {
+  item: IslandRequestItem
+  moreCount: number
+  holding: boolean
+  askedAt: number
+  now: number
+  onOpenSession: (session: ActivitySession) => void
+  onInteract: () => void
+  onResult: (note: IslandNote) => void
+  registerDigitAction: (handler: ((digit: number) => boolean) | undefined) => void
+}
+
+export function IslandRequestCard(props: IslandRequestCardProps) {
+  return (
+    <Show
+      when={props.item.kind === "permission"}
+      fallback={
+        <IslandQuestionCard
+          session={props.item.session}
+          request={(props.item as Extract<IslandRequestItem, { kind: "question" }>).question}
+          moreCount={props.moreCount}
+          holding={props.holding}
+          askedAt={props.askedAt}
+          now={props.now}
+          onOpenSession={props.onOpenSession}
+          onInteract={props.onInteract}
+          onResult={props.onResult}
+          registerDigitAction={props.registerDigitAction}
+        />
+      }
+    >
+      <IslandPermissionCard
+        session={props.item.session}
+        request={(props.item as Extract<IslandRequestItem, { kind: "permission" }>).permission}
+        moreCount={props.moreCount}
+        holding={props.holding}
+        askedAt={props.askedAt}
+        now={props.now}
+        onOpenSession={props.onOpenSession}
+        onInteract={props.onInteract}
+        onResult={props.onResult}
+        registerDigitAction={props.registerDigitAction}
+      />
+    </Show>
+  )
+}
+
+function IslandPermissionCard(props: {
+  session: ActivitySession
+  request: PermissionRequest
+  moreCount: number
+  holding: boolean
+  askedAt: number
+  now: number
+  onOpenSession: (session: ActivitySession) => void
+  onInteract: () => void
+  onResult: (note: IslandNote) => void
+  registerDigitAction: (handler: ((digit: number) => boolean) | undefined) => void
+}) {
+  const language = useLanguage()
+  const manager = usePermission()
+  const [error, setError] = createSignal("")
+
+  const responding = () => manager.replyState(props.request, props.session.directory) === "responding"
+  const external = createMemo(() => parseExternalPermission(props.request))
+  const writeOnceOnly = () => consultWriteOnceOnly(props.request)
+  const consultNotice = () => consultPermissionNotice(props.request)
+  const canAllowAlways = () => !external() && !writeOnceOnly()
+
+  const toolDescription = () => {
+    const key = `settings.permissions.tool.${props.request.permission}.description`
+    const value = language.t(key as Parameters<typeof language.t>[0])
+    return value === key ? "" : value
+  }
+
+  const browserAction = () => {
+    if (!props.request.permission.startsWith("browser_")) return ""
+    const action = props.request.metadata?.action
+    if (typeof action !== "string") return ""
+    const key = `session.permission.browser.action.${action}`
+    const value = language.t(key as Parameters<typeof language.t>[0])
+    return value === key ? "" : value
+  }
+
+  const requestTitle = createMemo(() => {
+    const ext = external()
+    if (ext) return formatExternalPermissionHint(ext) || props.request.permission
+    return [toolDescription(), browserAction()].filter(Boolean).join(" · ") || props.request.permission
+  })
+
+  const codeLines = createMemo(() => {
+    const ext = external()
+    if (ext) {
+      const list = [...(ext.command ? [ext.command] : []), ...ext.locations]
+      if (list.length > 0) return list
+      if (ext.rawInput != null) return [String(ext.rawInput)]
+      if (ext.description) return [ext.description]
+      return []
+    }
+    return props.request.patterns
+  })
+
+  const subtitle = createMemo(() => {
+    const project = getFilename(props.session.directory) || props.session.directory
+    return [project, props.request.permission].filter(Boolean).join(" · ")
+  })
+
+  const waited = () => formatElapsed(Math.max(0, props.now - props.askedAt))
+
+  const decide = async (response: "once" | "always" | "reject") => {
+    if (props.holding || responding()) return
+    props.onInteract()
+    setError("")
+    const snapshot = { ...props.request }
+    console.debug(`[activity-island] permission respond id=${snapshot.id} response=${response}`)
+    try {
+      await manager.respond({
+        directory: props.session.directory,
+        sessionID: snapshot.sessionID,
+        permissionID: snapshot.id,
+        response,
+      })
+      props.onResult({
+        ok: true,
+        text: response === "reject" ? language.t("island.denied") : language.t("island.approved"),
+      })
+    } catch (err) {
+      console.error(`[activity-island] permission respond failed id=${snapshot.id}`, err)
+      const message = err instanceof Error ? err.message : language.t("common.requestFailed")
+      setError(message)
+      props.onResult({ ok: false, text: message })
+    }
+  }
+
+  createEffect(() => {
+    props.registerDigitAction((digit) => {
+      if (props.holding || responding()) return false
+      if (digit === 1) {
+        void decide("reject")
+        return true
+      }
+      if (digit === 2) {
+        void decide("once")
+        return true
+      }
+      if (digit === 3 && canAllowAlways()) {
+        void decide("always")
+        return true
+      }
+      return false
+    })
+  })
+  onCleanup(() => props.registerDigitAction(undefined))
+
+  return (
+    <div class="request-card" data-holding={props.holding} data-responding={responding()}>
+      <div class="card-head">
+        <div class="card-meta">
+          <div class="card-session">{props.session.title}</div>
+          <div class="card-sub">{subtitle()}</div>
+        </div>
+        <span class="card-waited">{language.t("island.waited", { time: waited() })}</span>
+      </div>
+
+      <div class="card-title-wrap">
+        <div class="card-title">{requestTitle()}</div>
+      </div>
+
+      <Show when={consultNotice()}>
+        {(notice) => <div class="card-hint">{language.t(notice())}</div>}
+      </Show>
+
+      <Show when={codeLines().length > 0}>
+        <pre class="card-code" dir="ltr">
+          {codeLines().join("\n")}
+        </pre>
+      </Show>
+
+      <Show when={error()}>
+        <div class="card-error">{error()}</div>
+      </Show>
+
+      <div class="card-footer">
+        <div class="card-links">
+          <Show when={props.moreCount > 0}>
+            <span class="card-more">{language.t("island.moreWaiting", { count: props.moreCount })}</span>
+            <span class="card-dot">·</span>
+          </Show>
+          <button
+            type="button"
+            class="card-link"
+            onClick={() => props.onOpenSession(props.session)}
+          >
+            {language.t("island.openInApp")} ↗
+          </button>
+        </div>
+
+        <div class="card-actions">
+          <button
+            type="button"
+            class="act-btn act-deny"
+            disabled={props.holding || responding()}
+            onClick={() => void decide("reject")}
+          >
+            <svg width="9" height="9" viewBox="0 0 10 10" fill="none" aria-hidden="true">
+              <path d="M1.5 1.5L8.5 8.5M8.5 1.5L1.5 8.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+            </svg>
+            <span>{language.t("ui.permission.deny")}</span>
+          </button>
+
+          <button
+            type="button"
+            class="act-btn act-once"
+            disabled={props.holding || responding()}
+            onClick={() => void decide("once")}
+          >
+            <svg width="10" height="9" viewBox="0 0 11 9" fill="none" aria-hidden="true">
+              <path
+                d="M1.2 4.8L4.1 7.7L9.8 1.4"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+            <span>{language.t("ui.permission.allowOnce")}</span>
+          </button>
+
+          <Show when={canAllowAlways()}>
+            <button
+              type="button"
+              class="act-btn act-always"
+              disabled={props.holding || responding()}
+              onClick={() => void decide("always")}
+            >
+              <svg width="14" height="9" viewBox="0 0 15 9" fill="none" aria-hidden="true">
+                <path
+                  d="M1.2 4.8L3.8 7.5L8.6 1.5M6.2 7.5L7.4 7.5L13.6 1.5"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+              <span>{language.t("ui.permission.allowAlways")}</span>
+            </button>
+          </Show>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function IslandQuestionCard(props: {
+  session: ActivitySession
+  request: QuestionRequest
+  moreCount: number
+  holding: boolean
+  askedAt: number
+  now: number
+  onOpenSession: (session: ActivitySession) => void
+  onInteract: () => void
+  onResult: (note: IslandNote) => void
+  registerDigitAction: (handler: ((digit: number) => boolean) | undefined) => void
+}) {
+  const language = useLanguage()
+  const sdk = useGlobalSDK()
+  const [selected, setSelected] = createSignal<Record<number, string[]>>({})
+  const [custom, setCustom] = createSignal<Record<number, string>>({})
+  const [sending, setSending] = createSignal(false)
+  const [error, setError] = createSignal("")
+
+  const directory = props.session.directory
+  const { id: requestID, sessionID } = props.request
+  const response = useQuestionResponse().capture(directory, props.request)
+  const { submission } = questionDrafts.open(response.key)
+
+  // Single-question single-select allows Kettu-style one-click / single-digit answering.
+  const isQuickSingle = createMemo(
+    () => props.request.questions.length === 1 && props.request.questions[0]?.multiple !== true,
+  )
+
+  const subtitle = createMemo(() => getFilename(props.session.directory) || props.session.directory)
+  const waited = () => formatElapsed(Math.max(0, props.now - props.askedAt))
+
+  const send = async (answers?: QuestionAnswer[]) => {
+    if (!response.current() || sending() || !submission.acquire()) return
+    const action = answers ? "reply" : "reject"
+    console.debug(`[activity-island] question ${action} request=${requestID} session=${sessionID}`)
+    setSending(true)
+    setError("")
+    try {
+      const client = sdk.forDomain(domainFromDirectory(directory)).createClient({ directory, throwOnError: true })
+      if (answers) await client.question.reply({ requestID, answers })
+      else await client.question.reject({ requestID })
+      response.finish()
+      props.onResult({
+        ok: true,
+        text: answers ? language.t("island.submitted") : language.t("island.dismissed"),
+      })
+    } catch (err) {
+      console.error(`[activity-island] question ${action} failed request=${requestID}`, err)
+      if (questionRequestNotFound(err, requestID)) {
+        response.finish(true)
+        props.onResult({ ok: true, text: language.t("island.submitted") })
+      } else {
+        submission.release()
+        const message = err instanceof Error ? err.message : language.t("common.requestFailed")
+        setError(message)
+      }
+    } finally {
+      setSending(false)
+    }
+  }
+
+  const pickOption = (index: number, label: string) => {
+    if (props.holding || sending()) return
+    props.onInteract()
+    setError("")
+    const q = props.request.questions[index]
+    if (isQuickSingle() && !(custom()[0] ?? "").trim()) {
+      setSelected({ 0: [label] })
+      void send([[label]])
+      return
+    }
+    const current = selected()[index] ?? []
+    if (q?.multiple === true) {
+      const next = current.includes(label) ? current.filter((x) => x !== label) : [...current, label]
+      setSelected((prev) => ({ ...prev, [index]: next }))
+      return
+    }
+    setSelected((prev) => ({ ...prev, [index]: [label] }))
+  }
+
+  const submit = () => {
+    if (props.holding || sending()) return
+    props.onInteract()
+    const answers = quickQuestionAnswers(props.request.questions, selected(), custom())
+    if (answers.some((a) => a.length === 0)) {
+      setError(language.t("common.requestFailed"))
+      return
+    }
+    void send(answers)
+  }
+
+  const hasCustomInput = () => Object.values(custom()).some((v) => v.trim().length > 0)
+
+  createEffect(() => {
+    props.registerDigitAction((digit) => {
+      if (props.holding || sending()) return false
+      const first = props.request.questions[0]
+      const option = first?.options?.[digit - 1]
+      if (!option) return false
+      pickOption(0, option.label)
+      return true
+    })
+  })
+  onCleanup(() => props.registerDigitAction(undefined))
+
+  return (
+    <div class="request-card" data-holding={props.holding} data-responding={sending()}>
+      <div class="card-head">
+        <div class="card-meta">
+          <div class="card-session">{props.session.title}</div>
+          <div class="card-sub">{subtitle()}</div>
+        </div>
+        <span class="card-waited">{language.t("island.waited", { time: waited() })}</span>
+      </div>
+
+      <div class="card-title-wrap">
+        <div class="card-title">{language.t("notification.question.title")}</div>
+      </div>
+
+      <Show when={error()}>
+        <div class="card-error">{error()}</div>
+      </Show>
+
+      <div class="question-list">
+        <For each={props.request.questions}>
+          {(item, qIndex) => (
+            <div class="question-block">
+              <div class="question-text">{item.question}</div>
+              <Show when={(item.options ?? []).length > 0}>
+                <div class="option-rows">
+                  <For each={item.options ?? []}>
+                    {(option, oIndex) => {
+                      const picked = () => (selected()[qIndex()] ?? []).includes(option.label)
+                      return (
+                        <button
+                          type="button"
+                          class="option-row"
+                          aria-pressed={picked()}
+                          disabled={props.holding || sending()}
+                          onClick={() => pickOption(qIndex(), option.label)}
+                        >
+                          <Show when={qIndex() === 0 && oIndex() < 9}>
+                            <span class="option-key">{oIndex() + 1}</span>
+                          </Show>
+                          <span class="option-copy">
+                            <span class="option-label">{option.label}</span>
+                            <Show when={option.description}>
+                              <span class="option-desc">{option.description}</span>
+                            </Show>
+                          </span>
+                          <Show when={picked()}>
+                            <span class="option-check" aria-hidden="true">
+                              <svg width="11" height="10" viewBox="0 0 11 9" fill="none">
+                                <path
+                                  d="M1.2 4.8L4.1 7.7L9.8 1.4"
+                                  stroke="currentColor"
+                                  stroke-width="1.8"
+                                  stroke-linecap="round"
+                                  stroke-linejoin="round"
+                                />
+                              </svg>
+                            </span>
+                          </Show>
+                        </button>
+                      )
+                    }}
+                  </For>
+                </div>
+              </Show>
+              <Show when={(item as typeof item & { custom?: boolean }).custom !== false}>
+                <textarea
+                  class="question-input"
+                  rows={2}
+                  placeholder={language.t("island.customReply")}
+                  value={custom()[qIndex()] ?? ""}
+                  disabled={props.holding || sending()}
+                  onFocus={() => props.onInteract()}
+                  onInput={(event) => {
+                    props.onInteract()
+                    setCustom((prev) => ({ ...prev, [qIndex()]: event.currentTarget.value }))
+                  }}
+                />
+              </Show>
+            </div>
+          )}
+        </For>
+      </div>
+
+      <div class="card-footer">
+        <div class="card-links">
+          <Show when={props.moreCount > 0}>
+            <span class="card-more">{language.t("island.moreWaiting", { count: props.moreCount })}</span>
+            <span class="card-dot">·</span>
+          </Show>
+          <button
+            type="button"
+            class="card-link"
+            onClick={() => props.onOpenSession(props.session)}
+          >
+            {language.t("island.openInApp")} ↗
+          </button>
+        </div>
+
+        <div class="card-actions">
+          <button
+            type="button"
+            class="act-btn act-ghost"
+            disabled={props.holding || sending()}
+            onClick={() => {
+              props.onInteract()
+              void send()
+            }}
+          >
+            {language.t("ui.common.dismiss")}
+          </button>
+          <Show when={!isQuickSingle() || hasCustomInput()}>
+            <button
+              type="button"
+              class="act-btn act-once"
+              disabled={props.holding || sending()}
+              onClick={submit}
+            >
+              {language.t("ui.common.submit")}
+            </button>
+          </Show>
+        </div>
+      </div>
+    </div>
+  )
+}
