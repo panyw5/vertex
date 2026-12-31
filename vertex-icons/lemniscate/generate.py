@@ -1,53 +1,153 @@
-# Vertex logo: three-focus polynomial lemniscate |z^3 - i| = k.
-# Polar form: r^3 = sin(3φ) + sqrt(sin^2(3φ) + k^2 - 1); foci are the cube roots of i,
-# whose centroid (origin) is the vertex joining the three legs.
-import math, pathlib
+# Vertex logo.
+# Petal: three-focus polynomial lemniscate |z^3 - i| = K; its foci are the cube roots of i.
+# Dots: the three foci pulled in to radius RHO (their centroid stays at the origin), plus
+# the orange centroid. Band: the soft level set
+#     sum_j w_j exp(-|z - c_j|^2 / SIGMA^2) = T
+# of Gaussian bumps on the two upper dots and the centroid. The centre weight is tuned so
+# every dot gets the same clearance, and T is set so that clearance is exactly PAD.
+# Both closed curves are traced, resampled by arc length and drawn as Catmull-Rom cubics.
+# Usage: python3 generate.py [RHO=0.85 SIGMA=0.5 PAD=0.09 OUT=dir]
+import cmath, math, pathlib, sys
 
 K = 1.35
-N = 720
+RHO = 0.85
+SIGMA = 0.5
+PAD = 0.09
+R_DOT, R_CENTRE, R_RING, R_RING_DOT = 0.1326, 0.1848, 0.17, 0.0714  # math units
 out = pathlib.Path(__file__).parent
+for arg in sys.argv[1:]:
+    key, value = arg.split("=")
+    if key == "OUT":
+        out = pathlib.Path(value)
+    else:
+        globals()[key] = float(value)
 
-def curve():
+foci = [RHO * cmath.exp(1j * a) for a in (math.pi / 6, 5 * math.pi / 6, -math.pi / 2)]
+held = [(foci[0], R_DOT), (foci[1], R_DOT), (0j, R_CENTRE)]  # dots inside the band
+
+
+def petal_points(n=720):
+    # Polar form of |z^3 - i| = K: r^3 = sin 3φ + sqrt(sin^2 3φ + K^2 - 1).
     pts = []
-    for j in range(N):
-        p = 2 * math.pi * j / N
+    for j in range(n):
+        p = 2 * math.pi * j / n
         s = math.sin(3 * p)
-        r = (s + math.sqrt(s * s + K * K - 1)) ** (1 / 3)
-        pts.append((r * math.cos(p), r * math.sin(p)))
+        pts.append(cmath.rect((s + math.sqrt(s * s + K * K - 1)) ** (1 / 3), p))
     return pts
 
-pts = curve()
-foci = [(math.cos(a), math.sin(a)) for a in (math.pi / 6, 5 * math.pi / 6, 3 * math.pi / 2)]
-xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+
+def bumps(z, wc):
+    return sum(w * math.exp(-abs(z - c) ** 2 / SIGMA ** 2) for (c, _), w in zip(held, (1, 1, wc)))
+
+
+def level_for(c, r, wc):
+    # Largest T that keeps the circle of radius r + PAD around c inside the band.
+    return min(bumps(c + (r + PAD) * cmath.exp(2j * math.pi * k / 360), wc) for k in range(360))
+
+
+def tune():
+    # Bisect the centre weight until the orange dot and the white dots need the same T.
+    lo, hi = 0.2, 5.0
+    for _ in range(50):
+        wc = (lo + hi) / 2
+        white, orange = level_for(*held[0], wc), level_for(*held[2], wc)
+        lo, hi = (wc, hi) if orange < white else (lo, wc)
+    return wc, min(white, orange)
+
+
+def trace(g, x0, x1, y0, y1, n):
+    # Marching squares for the zero set of g (negative inside); returns the longest loop.
+    hx, hy = (x1 - x0) / n, (y1 - y0) / n
+    v = [[g(complex(x0 + i * hx, y0 + j * hy)) for i in range(n + 1)] for j in range(n + 1)]
+    links = {}
+    for j in range(n):
+        for i in range(n):
+            cs = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)]
+            es = [tuple(sorted((cs[k], cs[(k + 1) % 4]))) for k in range(4)
+                  if (v[cs[k][1]][cs[k][0]] < 0) != (v[cs[(k + 1) % 4][1]][cs[(k + 1) % 4][0]] < 0)]
+            if len(es) == 4:  # saddle: pair edges by the sign at the cell centre
+                mid = g(complex(x0 + (i + 0.5) * hx, y0 + (j + 0.5) * hy)) < 0
+                pairs = [(es[0], es[1]), (es[2], es[3])] if mid == (v[j][i] < 0) else [(es[3], es[0]), (es[1], es[2])]
+            else:
+                pairs = [tuple(es)] if es else []
+            for a, b in pairs:
+                links.setdefault(a, []).append(b)
+                links.setdefault(b, []).append(a)
+
+    def point(e):
+        (i1, j1), (i2, j2) = e
+        f1, f2 = v[j1][i1], v[j2][i2]
+        t = f1 / (f1 - f2)
+        return complex(x0 + (i1 + t * (i2 - i1)) * hx, y0 + (j1 + t * (j2 - j1)) * hy)
+
+    seen, loops = set(), []
+    for start in links:
+        if start in seen:
+            continue
+        loop, prev, cur = [], None, start
+        while cur not in seen:
+            seen.add(cur)
+            loop.append(point(cur))
+            nxt = [e for e in links[cur] if e != prev and e not in seen]
+            prev, cur = cur, (nxt[0] if nxt else start)
+        loops.append(loop)
+    return max(loops, key=len)
+
+
+def resample(pts, n):
+    # n points evenly spaced by arc length along a closed polyline.
+    seg = [abs(pts[(k + 1) % len(pts)] - pts[k]) for k in range(len(pts))]
+    total, res, k, acc = sum(seg), [], 0, 0.0
+    for m in range(n):
+        target = total * m / n
+        while acc + seg[k] < target:
+            acc += seg[k]
+            k += 1
+        t = (target - acc) / seg[k]
+        res.append(pts[k] + t * (pts[(k + 1) % len(pts)] - pts[k]))
+    return res
+
+
+petal = resample(petal_points(), 120)
+wc, T = tune()
+band = resample(trace(lambda z: T - bumps(z, wc), -1.4, 1.4, -0.9, 1.9, 420), 72)
+ys = [p.imag for p in petal]
 cy = (max(ys) + min(ys)) / 2
-span = max(max(xs) - min(xs), max(ys) - min(ys))
+span = max(max(p.real for p in petal) - min(p.real for p in petal), max(ys) - min(ys))
 
-def svg(size, pad):
+# Report: clearance between each dot and the band edge, and the gap from band to petal edge.
+clear = [min(abs(b - c) for b in band) - r for c, r in held]
+gap = min(abs(b - p) for b in band for p in resample(petal_points(), 1440))
+print("RHO=%g SIGMA=%g PAD=%g wc=%.3f T=%.4f clearance=%s petal-gap=%.3f" % (
+    RHO, SIGMA, PAD, wc, T, ",".join("%.3f" % c for c in clear), gap))
+
+
+def svg(pad):
     s = (100 - 2 * pad) / span
-    to = lambda x, y: (50 + s * x, 50 - s * (y - cy))  # math y-up -> svg y-down
-    d = "M" + " L".join("%.2f %.2f" % to(*p) for p in pts) + " Z"
-    c = to(0, 0)
-    f = [to(*p) for p in foci]
-    return s, d, c, f
+    to = lambda z: complex(50 + s * z.real, 50 - s * (z.imag - cy))  # math y-up -> svg y-down
 
-def write(name, title, bg, line, ring, accent, pad, petal):
-    s, d, c, f = svg(100, pad)
-    rn, rc = 0.17 * s, 0.21 * s  # outer node / centre node ring radii
-    def seg(a, ra, b, rb):  # line from node a to node b, trimmed to the ring edges
-        dx, dy = b[0] - a[0], b[1] - a[1]
-        L = math.hypot(dx, dy)
-        ux, uy = dx / L, dy / L
-        return '<line x1="%.2f" y1="%.2f" x2="%.2f" y2="%.2f"/>' % (
-            a[0] + ux * ra, a[1] + uy * ra, b[0] - ux * rb, b[1] - uy * rb)
-    # centre -> upper-left / upper-right
-    legs = seg(c, rc, f[0], rn) + seg(c, rc, f[1], rn)
-    nodes = "".join(
-        '<circle cx="%.2f" cy="%.2f" r="%.2f" fill="none" stroke="%s" stroke-width="2.4"/>'
-        '<circle cx="%.2f" cy="%.2f" r="%.2f" fill="%s"/>' % (x, y, rn, ring, x, y, rn * 0.42, ring)
-        for x, y in f)
-    centre = ('<circle cx="%.2f" cy="%.2f" r="%.2f" fill="none" stroke="url(#accent)" stroke-width="2.8"/>'
-              '<circle cx="%.2f" cy="%.2f" r="%.2f" fill="url(#accent)"/>' % (c[0], c[1], rc, c[0], c[1], rc * 0.5))
-    back = ('<rect width="100" height="100" rx="22" fill="url(#graphite)"/>' if bg else "")
+    def path(q):  # closed Catmull-Rom spline through q as cubic Béziers
+        q = [to(z) for z in q]
+        n = len(q)
+        d = "M%.2f %.2f" % (q[0].real, q[0].imag)
+        for k in range(n):
+            p0, p1, p2, p3 = q[k - 1], q[k], q[(k + 1) % n], q[(k + 2) % n]
+            a, b = p1 + (p2 - p0) / 6, p2 - (p3 - p1) / 6
+            d += "C%.2f %.2f %.2f %.2f %.2f %.2f" % (a.real, a.imag, b.real, b.imag, p2.real, p2.imag)
+        return d + "Z"
+
+    return s, path(petal), path(band), to(0j), [to(z) for z in foci]
+
+
+def write(name, title, bg, ring, pad, petal_fill, fill, lower):
+    # ring: dots inside the band; fill: band colour; lower: the lone bottom dot on the petal.
+    s, d, b, c, f = svg(pad)
+    nodes = "".join('<circle cx="%.2f" cy="%.2f" r="%.2f" fill="%s"/>' % (z.real, z.imag, R_DOT * s, ring) for z in f[:2])
+    z = f[2]
+    nodes += ('<circle cx="%.2f" cy="%.2f" r="%.2f" fill="none" stroke="%s" stroke-width="2.4"/>'
+              '<circle cx="%.2f" cy="%.2f" r="%.2f" fill="%s"/>' % (z.real, z.imag, R_RING * s, lower, z.real, z.imag, R_RING_DOT * s, lower))
+    centre = '<circle cx="%.2f" cy="%.2f" r="%.2f" fill="url(#accent)"/>' % (c.real, c.imag, R_CENTRE * s)
+    back = '<rect width="100" height="100" rx="22" fill="url(#graphite)"/>' if bg else ""
     body = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="1024" height="1024">
   <title>{title}</title>
   <defs>
@@ -57,14 +157,15 @@ def write(name, title, bg, line, ring, accent, pad, petal):
     <linearGradient id="graphite" x2="1" y2="0.35"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#f6f6f8"/></linearGradient>
   </defs>
   {back}
-  <path d="{d}" fill="{petal}" stroke="{petal}" stroke-width="2.6" stroke-linejoin="round"/>
-  <g stroke="{ring}" stroke-width="3.4" stroke-linecap="round">{legs}</g>
+  <path d="{d}" fill="{petal_fill}" stroke="{petal_fill}" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="{b}" fill="{fill}"/>
   {nodes}
   {centre}
 </svg>
 '''
     (out / name).write_text(body)
 
-write("vertex-lemniscate-app.svg", "Vertex — Lemniscate (app icon)", True, "#2a2b31", "#f7f7f9", "#f45f13", 10, "url(#petal-dark)")
-write("vertex-lemniscate-mark-light.svg", "Vertex — Lemniscate (mark, light bg)", False, "#2a2b31", "#f7f7f9", "#f45f13", 6, "url(#petal-dark)")
-write("vertex-lemniscate-mark-dark.svg", "Vertex — Lemniscate (mark, dark bg)", False, "#f7f7f9", "#18191d", "#f45f13", 6, "url(#petal-light)")
+
+write("vertex-lemniscate-app.svg", "Vertex — Lemniscate (app icon)", True, "#f7f7f9", 10, "url(#petal-dark)", "#8b8d97", "#f7f7f9")
+write("vertex-lemniscate-mark-light.svg", "Vertex — Lemniscate (mark, light bg)", False, "#f7f7f9", 6, "url(#petal-dark)", "#8b8d97", "#f7f7f9")
+write("vertex-lemniscate-mark-dark.svg", "Vertex — Lemniscate (mark, dark bg)", False, "#43454d", 6, "url(#petal-light)", "#9a9ca5", "#43454d")
