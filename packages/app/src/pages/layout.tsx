@@ -5285,8 +5285,6 @@ export default function Layout(props: ParentProps) {
       updateAvailable={updateAvailable}
       updateLabel={() => language.t("toast.update.title")}
       onOpenSettings={openSettings}
-      helpLabel={() => language.t("sidebar.help")}
-      onOpenHelp={() => platform.openLink("https://opencode.ai/desktop-feedback")}
       stashedEntries={() => stash.items}
       stashLabel={() => language.t("sidebar.panels.stashed")}
       onRestoreEntry={restoreStashEntry}

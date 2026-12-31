@@ -71,8 +71,6 @@ export const SidebarContent = (props: {
   updateAvailable: Accessor<boolean>
   updateLabel: Accessor<string>
   onOpenSettings: () => void
-  helpLabel: Accessor<string>
-  onOpenHelp: () => void
   /** Parked items (minimized panels, editor dialogs), most recent first. */
   stashedEntries: Accessor<StashedRailEntry[]>
   stashLabel: Accessor<string>
@@ -556,15 +554,6 @@ export const SidebarContent = (props: {
                 />
               </Show>
             </div>
-          </RailTooltip>
-          <RailTooltip mobile={props.mobile} title={props.helpLabel()}>
-            <IconButton
-              icon="help"
-              variant="ghost"
-              size="large"
-              onClick={props.onOpenHelp}
-              aria-label={props.helpLabel()}
-            />
           </RailTooltip>
         </div>
       </div>
