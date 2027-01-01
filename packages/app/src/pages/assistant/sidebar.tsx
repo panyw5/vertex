@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Match, onCleanup, Show, Switch } from "solid-js"
+import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
 import { A, useLocation } from "@solidjs/router"
 import { useDialog } from "@opencode-ai/ui/context/dialog"
 import { Icon } from "@opencode-ai/ui/icon"
@@ -46,25 +46,7 @@ export function AssistantRailEntry(props: { mobile?: boolean }) {
       .sort((a, b) => Number(b.primary) - Number(a.primary)),
   )
   const [menuOpen, setMenuOpen] = createSignal(false)
-  let closeTimer: number | undefined
-
-  const clearCloseTimer = () => {
-    window.clearTimeout(closeTimer)
-    closeTimer = undefined
-  }
-  const changeOpen = (open: boolean) => {
-    clearCloseTimer()
-    setMenuOpen(open)
-  }
-  const handleMenuMouseEnter = (event: PointerEvent) => {
-    if (!props.mobile && event.pointerType === "mouse") changeOpen(true)
-  }
-  const handleMenuMouseLeave = (event: PointerEvent) => {
-    if (props.mobile || event.pointerType !== "mouse" || !menuOpen()) return
-    clearCloseTimer()
-    closeTimer = window.setTimeout(() => changeOpen(false), 200)
-  }
-  onCleanup(clearCloseTimer)
+  const changeOpen = (open: boolean) => setMenuOpen(open)
 
   const select = () => {
     changeOpen(false)
@@ -89,15 +71,11 @@ export function AssistantRailEntry(props: { mobile?: boolean }) {
           "data-action": "assistant-open",
           "aria-label": t("assistant.title"),
           classList: { "bg-surface-base-active": location.pathname.startsWith("/assistant/") },
-          onPointerEnter: handleMenuMouseEnter,
-          onPointerLeave: handleMenuMouseLeave,
         }}
       >
         <div
           data-component="assistant-rail-menu"
           class="flex max-h-72 w-max min-w-[160px] max-w-[min(280px,calc(100vw-24px))] flex-col gap-1 overflow-y-auto p-2"
-          onPointerEnter={handleMenuMouseEnter}
-          onPointerLeave={handleMenuMouseLeave}
         >
           <Switch>
             <Match when={store.state.error}>
