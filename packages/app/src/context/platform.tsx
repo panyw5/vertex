@@ -5,6 +5,7 @@ import { ServerConnection } from "./server"
 import type { WslServersPlatform } from "../wsl/types"
 import type { SshDirectoryEntry, SshServersPlatform } from "../ssh/types"
 import type { RemoteAccessApi } from "../remote/types"
+import type { IslandHostBridge } from "../components/activity-island/protocol"
 
 type PickerPaths = string | string[] | null
 type OpenDirectoryPickerOptions = { title?: string; multiple?: boolean }
@@ -307,12 +308,7 @@ export type Platform = {
   /** Desktop OS */
   os?: "macos" | "windows" | "linux"
 
-  activityIsland?: {
-    open(): Window | null
-    resize(width: number, height: number): Promise<void>
-    setIgnoreMouseEvents?(ignore: boolean): Promise<void>
-    showMain(): Promise<void>
-  }
+  activityIsland?: IslandHostBridge
 
   /** App version */
   version?: string

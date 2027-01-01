@@ -34,6 +34,7 @@ import { Dynamic } from "solid-js/web"
 import { CommandProvider } from "@/context/command"
 import { FileProvider } from "@/context/file"
 import { GlobalSDKProvider } from "@/context/global-sdk"
+import { AssistantProvider } from "@/context/assistant/store"
 import { SessionGraphProvider } from "@/context/session-graph"
 import { GlobalSyncProvider } from "@/context/global-sync"
 import { QuickQAProvider } from "@/context/quick-qa"
@@ -67,6 +68,7 @@ import { pickSessionTabsTarget, useSessionTabs } from "@/context/session-tabs"
 import { TitlebarActionsPlaceholder } from "@/components/titlebar-actions-placeholder"
 
 const HomeRoute = lazy(() => import("@/pages/home"))
+const AssistantRoute = lazy(() => import("@/pages/assistant"))
 const Session = lazy(() => import("@/pages/session"))
 const Scheduled = lazy(() => import("@/pages/scheduled"))
 const ProjectTasks = lazy(() => import("@/pages/project-tasks"))
@@ -348,12 +350,14 @@ function RouterRoot(props: ParentProps<{ appChildren?: JSX.Element }>) {
   return (
     <PromptProvider>
       <SessionImagePromptProvider>
-        <AppShellProviders>
-          <Suspense fallback={<Loading />}>
-            {props.appChildren}
-            {props.children}
-          </Suspense>
-        </AppShellProviders>
+        <AssistantProvider>
+          <AppShellProviders>
+            <Suspense fallback={<Loading />}>
+              {props.appChildren}
+              {props.children}
+            </Suspense>
+          </AppShellProviders>
+        </AssistantProvider>
       </SessionImagePromptProvider>
     </PromptProvider>
   )
@@ -543,6 +547,7 @@ function ServerScopedApp(
                 root={(routerProps) => <RouterRoot appChildren={props.children}>{routerProps.children}</RouterRoot>}
               >
                 <Route path="/" component={HomeRoute} />
+                <Route path="/assistant/:id" component={AssistantRoute} />
                 <Route path="/scheduled" component={Scheduled} />
                 <Route path="/project-tasks" component={ProjectTasks} />
                 <Route path="/config" component={GlobalConfigRoute} />
