@@ -13,6 +13,7 @@ import contextMenu from "electron-context-menu"
 
 import type { InitStep, LocalBackendState, ServerReadyData, SqliteMigrationProgress, WslConfig } from "../preload/types"
 import { browserController, USER_PARTITION, warmupBrowserSession } from "./browser"
+import { isActivityIsland } from "./activity-island"
 import { activeGptProConsultations, prepareGptProQuit } from "./gpt-pro-runtime"
 import { confirmQuitIfActive, resolveQuitLocale } from "./quit-confirm"
 import { registerQuitConfirmIpc, showRendererQuitConfirm } from "./quit-confirm-ipc"
@@ -719,7 +720,8 @@ const main = Effect.gen(function* () {
   if (mainWindow) {
     createMenu({
       trigger: (id) => {
-        const win = BrowserWindow.getFocusedWindow() ?? mainWindow
+        const focused = BrowserWindow.getFocusedWindow()
+        const win = focused && !isActivityIsland(focused) ? focused : mainWindow
         if (win) sendMenuCommand(win, id)
       },
       checkForUpdates: () => {

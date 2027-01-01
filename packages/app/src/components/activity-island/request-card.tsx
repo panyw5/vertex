@@ -1,40 +1,44 @@
-import { getFilename } from "@opencode-ai/core/util/path"
-import type { PermissionRequest, QuestionAnswer, QuestionRequest } from "@opencode-ai/sdk/v2/client"
 import { createEffect, createMemo, createSignal, Index, onCleanup, Show, untrack } from "solid-js"
-import { useGlobalSDK } from "@/context/global-sdk"
-import { useLanguage } from "@/context/language"
-import { usePermission } from "@/context/permission"
-import { domainFromDirectory } from "@/pages/layout/extra-agents"
-import {
-  consultPermissionNotice,
-  consultWriteOnceOnly,
-  formatExternalPermissionHint,
-  parseExternalPermission,
-} from "@/pages/session/composer/session-permission-dock-helpers"
-import { questionRequestNotFound } from "@/pages/session/composer/session-question-dock-helpers"
-import { questionDrafts } from "@/pages/session/composer/session-question-draft"
-import { useQuestionResponse } from "@/pages/session/composer/session-question-response"
-import { quickQuestionAnswers } from "../quick-assistant/helpers"
-import { formatElapsed, type ActivitySession, type IslandRequestItem } from "./sessions"
-
-export type IslandNote = {
-  text: string
-  ok: boolean
-}
+import type {
+  IslandLabels,
+  IslandNote,
+  IslandPermissionView,
+  IslandQuestionPromptView,
+  IslandQuestionView,
+  IslandRequestView,
+} from "./protocol"
+import { formatElapsed } from "./sessions"
 
 export type IslandQuestionDraft = {
   selected: Record<number, string[]>
   custom: Record<number, string>
 }
 
-function CollapseButton(props: { onClick: () => void }) {
-  const language = useLanguage()
+function formatTemplate(template: string, values: Record<string, string | number>): string {
+  return template.replace(/\{\{(\w+)\}\}/g, (_match, key: string) => String(values[key] ?? ""))
+}
+
+function buildQuestionAnswers(
+  questions: readonly IslandQuestionPromptView[],
+  selected: Record<number, string[]>,
+  custom: Record<number, string>,
+): string[][] {
+  return questions.map((question, index) => {
+    const picked = selected[index] ?? []
+    const text = (custom[index] ?? "").trim()
+    if (!text) return [...picked]
+    if (question.multiple) return picked.includes(text) ? [...picked] : [...picked, text]
+    return [text]
+  })
+}
+
+function CollapseButton(props: { label: string; onClick: () => void }) {
   return (
     <button
       type="button"
       class="card-collapse-btn"
-      title={language.t("island.collapse")}
-      aria-label={language.t("island.collapse")}
+      title={props.label}
+      aria-label={props.label}
       onClick={() => props.onClick()}
     >
       <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
@@ -46,7 +50,7 @@ function CollapseButton(props: { onClick: () => void }) {
           stroke-linejoin="round"
         />
       </svg>
-      <span>{language.t("island.collapse")}</span>
+      <span>{props.label}</span>
     </button>
   )
 }
@@ -84,49 +88,58 @@ export function IslandNoteView(props: { note: IslandNote }) {
 }
 
 export type IslandRequestCardProps = {
-  item: IslandRequestItem
+  item: IslandRequestView
+  labels: IslandLabels
   moreCount: number
   holding: boolean
+  busy: boolean
+  error: string
   askedAt: number
   now: number
   draft?: IslandQuestionDraft
   onDraftChange?: (draft: IslandQuestionDraft) => void
   onCollapse: () => void
-  onOpenSession: (session: ActivitySession) => void
+  onOpenSession: (directory: string, sessionID: string) => void
   onInteract: () => void
-  onResult: (note: IslandNote) => void
+  onDecidePermission: (item: IslandPermissionView, response: "once" | "always" | "reject") => void
+  onReplyQuestion: (item: IslandQuestionView, answers: string[][]) => void
+  onRejectQuestion: (item: IslandQuestionView) => void
   registerDigitAction: (handler: ((digit: number) => boolean) | undefined) => void
 }
 
 function IslandPermissionCardBridge(props: IslandRequestCardProps) {
-  const initial = untrack(() => props.item) as Extract<IslandRequestItem, { kind: "permission" }>
+  const initial = untrack(() => props.item) as IslandPermissionView
   const current = () => (props.item.kind === "permission" ? props.item : initial)
   return (
     <IslandPermissionCard
-      session={current().session}
-      request={current().permission}
+      item={current()}
+      labels={props.labels}
       moreCount={props.moreCount}
       holding={props.holding}
+      busy={props.busy}
+      error={props.error}
       askedAt={props.askedAt}
       now={props.now}
       onCollapse={props.onCollapse}
       onOpenSession={props.onOpenSession}
       onInteract={props.onInteract}
-      onResult={props.onResult}
+      onDecide={(response) => props.onDecidePermission(current(), response)}
       registerDigitAction={props.registerDigitAction}
     />
   )
 }
 
 function IslandQuestionCardBridge(props: IslandRequestCardProps) {
-  const initial = untrack(() => props.item) as Extract<IslandRequestItem, { kind: "question" }>
+  const initial = untrack(() => props.item) as IslandQuestionView
   const current = () => (props.item.kind === "question" ? props.item : initial)
   return (
     <IslandQuestionCard
-      session={current().session}
-      request={current().question}
+      item={current()}
+      labels={props.labels}
       moreCount={props.moreCount}
       holding={props.holding}
+      busy={props.busy}
+      error={props.error}
       askedAt={props.askedAt}
       now={props.now}
       draft={props.draft}
@@ -134,7 +147,8 @@ function IslandQuestionCardBridge(props: IslandRequestCardProps) {
       onCollapse={props.onCollapse}
       onOpenSession={props.onOpenSession}
       onInteract={props.onInteract}
-      onResult={props.onResult}
+      onReply={(answers) => props.onReplyQuestion(current(), answers)}
+      onReject={() => props.onRejectQuestion(current())}
       registerDigitAction={props.registerDigitAction}
     />
   )
@@ -149,114 +163,43 @@ export function IslandRequestCard(props: IslandRequestCardProps) {
 }
 
 function IslandPermissionCard(props: {
-  session: ActivitySession
-  request: PermissionRequest
+  item: IslandPermissionView
+  labels: IslandLabels
   moreCount: number
   holding: boolean
+  busy: boolean
+  error: string
   askedAt: number
   now: number
   onCollapse: () => void
-  onOpenSession: (session: ActivitySession) => void
+  onOpenSession: (directory: string, sessionID: string) => void
   onInteract: () => void
-  onResult: (note: IslandNote) => void
+  onDecide: (response: "once" | "always" | "reject") => void
   registerDigitAction: (handler: ((digit: number) => boolean) | undefined) => void
 }) {
-  const language = useLanguage()
-  const manager = usePermission()
-  const [error, setError] = createSignal("")
-  const requestID = props.request.id
-  const sessionID = props.session.id
-  console.debug(`[activity-island] permission card mounted id=${requestID} session=${sessionID}`)
-  onCleanup(() => {
-    console.debug(`[activity-island] permission card unmounted id=${requestID} session=${sessionID}`)
-  })
+  const responding = () => props.busy || props.item.responding
+  const waited = () => formatTemplate(props.labels.waitedTemplate, { time: formatElapsed(Math.max(0, props.now - props.askedAt)) })
+  const moreWaiting = () => formatTemplate(props.labels.moreWaitingTemplate, { count: props.moreCount })
 
-  const responding = () => manager.replyState(props.request, props.session.directory) === "responding"
-  const external = createMemo(() => parseExternalPermission(props.request))
-  const writeOnceOnly = () => consultWriteOnceOnly(props.request)
-  const consultNotice = () => consultPermissionNotice(props.request)
-  const canAllowAlways = () => !external() && !writeOnceOnly()
-
-  const toolDescription = () => {
-    const key = `settings.permissions.tool.${props.request.permission}.description`
-    const value = language.t(key as Parameters<typeof language.t>[0])
-    return value === key ? "" : value
-  }
-
-  const browserAction = () => {
-    if (!props.request.permission.startsWith("browser_")) return ""
-    const action = props.request.metadata?.action
-    if (typeof action !== "string") return ""
-    const key = `session.permission.browser.action.${action}`
-    const value = language.t(key as Parameters<typeof language.t>[0])
-    return value === key ? "" : value
-  }
-
-  const requestTitle = createMemo(() => {
-    const ext = external()
-    if (ext) return formatExternalPermissionHint(ext) || props.request.permission
-    return [toolDescription(), browserAction()].filter(Boolean).join(" · ") || props.request.permission
-  })
-
-  const codeLines = createMemo(() => {
-    const ext = external()
-    if (ext) {
-      const list = [...(ext.command ? [ext.command] : []), ...ext.locations]
-      if (list.length > 0) return list
-      if (ext.rawInput != null) return [String(ext.rawInput)]
-      if (ext.description) return [ext.description]
-      return []
-    }
-    return props.request.patterns
-  })
-
-  const subtitle = createMemo(() => {
-    const project = getFilename(props.session.directory) || props.session.directory
-    return [project, props.request.permission].filter(Boolean).join(" · ")
-  })
-
-  const waited = () => formatElapsed(Math.max(0, props.now - props.askedAt))
-
-  const decide = async (response: "once" | "always" | "reject") => {
+  const decide = (response: "once" | "always" | "reject") => {
     if (props.holding || responding()) return
     props.onInteract()
-    setError("")
-    const snapshot = { ...props.request }
-    const directory = props.session.directory
-    console.debug(`[activity-island] permission respond id=${snapshot.id} session=${snapshot.sessionID} response=${response}`)
-    try {
-      await manager.respond({
-        directory,
-        sessionID: snapshot.sessionID,
-        permissionID: snapshot.id,
-        response,
-      })
-      console.debug(`[activity-island] permission respond settled id=${snapshot.id} response=${response}`)
-      props.onResult({
-        ok: true,
-        text: response === "reject" ? language.t("island.denied") : language.t("island.approved"),
-      })
-    } catch (err) {
-      console.error(`[activity-island] permission respond failed id=${snapshot.id}`, err)
-      const message = err instanceof Error ? err.message : language.t("common.requestFailed")
-      setError(message)
-      props.onResult({ ok: false, text: message })
-    }
+    props.onDecide(response)
   }
 
   createEffect(() => {
     props.registerDigitAction((digit) => {
       if (props.holding || responding()) return false
       if (digit === 1) {
-        void decide("reject")
+        decide("reject")
         return true
       }
       if (digit === 2) {
-        void decide("once")
+        decide("once")
         return true
       }
-      if (digit === 3 && canAllowAlways()) {
-        void decide("always")
+      if (digit === 3 && props.item.canAllowAlways) {
+        decide("always")
         return true
       }
       return false
@@ -268,45 +211,45 @@ function IslandPermissionCard(props: {
     <div class="request-card" data-holding={props.holding} data-responding={responding()}>
       <div class="card-head">
         <div class="card-meta">
-          <div class="card-session">{props.session.title}</div>
-          <div class="card-sub">{subtitle()}</div>
+          <div class="card-session">{props.item.sessionTitle}</div>
+          <div class="card-sub">{props.item.subtitle}</div>
         </div>
         <div class="card-head-right">
-          <span class="card-waited">{language.t("island.waited", { time: waited() })}</span>
-          <CollapseButton onClick={props.onCollapse} />
+          <span class="card-waited">{waited()}</span>
+          <CollapseButton label={props.labels.collapse} onClick={props.onCollapse} />
         </div>
       </div>
 
       <div class="card-title-wrap">
-        <div class="card-title">{requestTitle()}</div>
+        <div class="card-title">{props.item.title}</div>
       </div>
 
-      <Show when={consultNotice()}>
-        {(notice) => <div class="card-hint">{language.t(notice())}</div>}
+      <Show when={props.item.consultNotice} keyed>
+        {(notice) => <div class="card-hint">{notice}</div>}
       </Show>
 
-      <Show when={codeLines().length > 0}>
+      <Show when={props.item.codeLines.length > 0}>
         <pre class="card-code" dir="ltr">
-          {codeLines().join("\n")}
+          {props.item.codeLines.join("\n")}
         </pre>
       </Show>
 
-      <Show when={error()}>
-        <div class="card-error">{error()}</div>
+      <Show when={props.error}>
+        <div class="card-error">{props.error}</div>
       </Show>
 
       <div class="card-footer">
         <div class="card-links">
           <Show when={props.moreCount > 0}>
-            <span class="card-more">{language.t("island.moreWaiting", { count: props.moreCount })}</span>
+            <span class="card-more">{moreWaiting()}</span>
             <span class="card-dot">·</span>
           </Show>
           <button
             type="button"
             class="card-link"
-            onClick={() => props.onOpenSession(props.session)}
+            onClick={() => props.onOpenSession(props.item.directory, props.item.sessionID)}
           >
-            {language.t("island.openInApp")} ↗
+            {props.labels.openInApp} ↗
           </button>
         </div>
 
@@ -315,19 +258,19 @@ function IslandPermissionCard(props: {
             type="button"
             class="act-btn act-deny"
             disabled={props.holding || responding()}
-            onClick={() => void decide("reject")}
+            onClick={() => decide("reject")}
           >
             <svg width="9" height="9" viewBox="0 0 10 10" fill="none" aria-hidden="true">
               <path d="M1.5 1.5L8.5 8.5M8.5 1.5L1.5 8.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
             </svg>
-            <span>{language.t("ui.permission.deny")}</span>
+            <span>{props.labels.deny}</span>
           </button>
 
           <button
             type="button"
             class="act-btn act-once"
             disabled={props.holding || responding()}
-            onClick={() => void decide("once")}
+            onClick={() => decide("once")}
           >
             <svg width="10" height="9" viewBox="0 0 11 9" fill="none" aria-hidden="true">
               <path
@@ -338,15 +281,15 @@ function IslandPermissionCard(props: {
                 stroke-linejoin="round"
               />
             </svg>
-            <span>{language.t("ui.permission.allowOnce")}</span>
+            <span>{props.labels.allowOnce}</span>
           </button>
 
-          <Show when={canAllowAlways()}>
+          <Show when={props.item.canAllowAlways}>
             <button
               type="button"
               class="act-btn act-always"
               disabled={props.holding || responding()}
-              onClick={() => void decide("always")}
+              onClick={() => decide("always")}
             >
               <svg width="14" height="9" viewBox="0 0 15 9" fill="none" aria-hidden="true">
                 <path
@@ -357,7 +300,7 @@ function IslandPermissionCard(props: {
                   stroke-linejoin="round"
                 />
               </svg>
-              <span>{language.t("ui.permission.allowAlways")}</span>
+              <span>{props.labels.allowAlways}</span>
             </button>
           </Show>
         </div>
@@ -367,22 +310,23 @@ function IslandPermissionCard(props: {
 }
 
 function IslandQuestionCard(props: {
-  session: ActivitySession
-  request: QuestionRequest
+  item: IslandQuestionView
+  labels: IslandLabels
   moreCount: number
   holding: boolean
+  busy: boolean
+  error: string
   askedAt: number
   now: number
   draft?: IslandQuestionDraft
   onDraftChange?: (draft: IslandQuestionDraft) => void
   onCollapse: () => void
-  onOpenSession: (session: ActivitySession) => void
+  onOpenSession: (directory: string, sessionID: string) => void
   onInteract: () => void
-  onResult: (note: IslandNote) => void
+  onReply: (answers: string[][]) => void
+  onReject: () => void
   registerDigitAction: (handler: ((digit: number) => boolean) | undefined) => void
 }) {
-  const language = useLanguage()
-  const sdk = useGlobalSDK()
   const initialDraft = props.draft
   const [selected, setSelected] = createSignal<Record<number, string[]>>(
     initialDraft
@@ -390,21 +334,10 @@ function IslandQuestionCard(props: {
       : {},
   )
   const [custom, setCustom] = createSignal<Record<number, string>>(initialDraft ? { ...initialDraft.custom } : {})
-  const [sending, setSending] = createSignal(false)
-  const [error, setError] = createSignal("")
+  const [localError, setLocalError] = createSignal("")
 
-  const directory = props.session.directory
-  const { id: requestID, sessionID } = props.request
-  const response = useQuestionResponse().capture(directory, props.request)
-  const { submission } = questionDrafts.open(response.key)
-
-  const restored = Boolean(
-    initialDraft && (Object.keys(initialDraft.selected).length > 0 || Object.keys(initialDraft.custom).length > 0),
-  )
-  console.debug(`[activity-island] question card mounted id=${requestID} session=${sessionID} restoredDraft=${restored}`)
-  onCleanup(() => {
-    console.debug(`[activity-island] question card unmounted id=${requestID}`)
-  })
+  const sending = () => props.busy || props.item.responding
+  const displayError = () => localError() || props.error
 
   const saveDraft = (nextSelected: Record<number, string[]>, nextCustom: Record<number, string>) => {
     props.onDraftChange?.({
@@ -413,83 +346,35 @@ function IslandQuestionCard(props: {
     })
   }
 
-  // Stabilize questions/options across question.updated reconciliation so DOM nodes and focus never flicker.
-  const questions = createMemo(
-    () =>
-      props.request.questions.map((q) => ({
-        question: q.question,
-        multiple: q.multiple === true,
-        custom: (q as typeof q & { custom?: boolean }).custom !== false,
-        options: (q.options ?? []).map((opt) => ({
-          label: opt.label,
-          description: opt.description ?? "",
-        })),
-      })),
-    undefined,
-    {
-      equals: (a, b) =>
-        a.length === b.length &&
-        a.every(
-          (x, i) =>
-            x.question === b[i]?.question &&
-            x.multiple === b[i]?.multiple &&
-            x.custom === b[i]?.custom &&
-            x.options.length === b[i]?.options.length &&
-            x.options.every(
-              (o, j) => o.label === b[i]?.options[j]?.label && o.description === b[i]?.options[j]?.description,
-            ),
-        ),
-    },
-  )
+  const questions = createMemo(() => props.item.questions, undefined, {
+    equals: (a, b) =>
+      a.length === b.length &&
+      a.every(
+        (x, i) =>
+          x.question === b[i]?.question &&
+          x.multiple === b[i]?.multiple &&
+          x.custom === b[i]?.custom &&
+          x.options.length === b[i]?.options.length &&
+          x.options.every(
+            (o, j) => o.label === b[i]?.options[j]?.label && o.description === b[i]?.options[j]?.description,
+          ),
+      ),
+  })
 
-  // Single-question single-select allows Kettu-style one-click / single-digit answering.
   const isQuickSingle = createMemo(() => questions().length === 1 && questions()[0]?.multiple !== true)
-
-  const subtitle = createMemo(() => getFilename(props.session.directory) || props.session.directory)
-  const waited = () => formatElapsed(Math.max(0, props.now - props.askedAt))
-
-  const send = async (answers?: QuestionAnswer[]) => {
-    if (!response.current() || sending() || !submission.acquire()) return
-    const action = answers ? "reply" : "reject"
-    console.debug(`[activity-island] question ${action} request=${requestID} session=${sessionID}`)
-    setSending(true)
-    setError("")
-    try {
-      const client = sdk.forDomain(domainFromDirectory(directory)).createClient({ directory, throwOnError: true })
-      if (answers) await client.question.reply({ requestID, answers })
-      else await client.question.reject({ requestID })
-      response.finish()
-      props.onDraftChange?.({ selected: {}, custom: {} })
-      props.onResult({
-        ok: true,
-        text: answers ? language.t("island.submitted") : language.t("island.dismissed"),
-      })
-    } catch (err) {
-      console.error(`[activity-island] question ${action} failed request=${requestID}`, err)
-      if (questionRequestNotFound(err, requestID)) {
-        response.finish(true)
-        props.onDraftChange?.({ selected: {}, custom: {} })
-        props.onResult({ ok: true, text: language.t("island.submitted") })
-      } else {
-        submission.release()
-        const message = err instanceof Error ? err.message : language.t("common.requestFailed")
-        setError(message)
-      }
-    } finally {
-      setSending(false)
-    }
-  }
+  const waited = () => formatTemplate(props.labels.waitedTemplate, { time: formatElapsed(Math.max(0, props.now - props.askedAt)) })
+  const moreWaiting = () => formatTemplate(props.labels.moreWaitingTemplate, { count: props.moreCount })
 
   const pickOption = (index: number, label: string) => {
     if (props.holding || sending()) return
     props.onInteract()
-    setError("")
+    setLocalError("")
     const q = questions()[index]
     if (isQuickSingle() && !(custom()[0] ?? "").trim()) {
       const next = { 0: [label] }
       setSelected(next)
       saveDraft(next, custom())
-      void send([[label]])
+      props.onReply([[label]])
       return
     }
     const current = selected()[index] ?? []
@@ -508,12 +393,13 @@ function IslandQuestionCard(props: {
   const submit = () => {
     if (props.holding || sending()) return
     props.onInteract()
-    const answers = quickQuestionAnswers(props.request.questions, selected(), custom())
+    const answers = buildQuestionAnswers(questions(), selected(), custom())
     if (answers.some((a) => a.length === 0)) {
-      setError(language.t("common.requestFailed"))
+      setLocalError(props.labels.requestFailed)
       return
     }
-    void send(answers)
+    setLocalError("")
+    props.onReply(answers)
   }
 
   const hasCustomInput = () => Object.values(custom()).some((v) => v.trim().length > 0)
@@ -521,8 +407,7 @@ function IslandQuestionCard(props: {
   createEffect(() => {
     props.registerDigitAction((digit) => {
       if (props.holding || sending()) return false
-      const first = questions()[0]
-      const option = first?.options[digit - 1]
+      const option = questions()[0]?.options[digit - 1]
       if (!option) return false
       pickOption(0, option.label)
       return true
@@ -534,21 +419,21 @@ function IslandQuestionCard(props: {
     <div class="request-card" data-holding={props.holding} data-responding={sending()}>
       <div class="card-head">
         <div class="card-meta">
-          <div class="card-session">{props.session.title}</div>
-          <div class="card-sub">{subtitle()}</div>
+          <div class="card-session">{props.item.sessionTitle}</div>
+          <div class="card-sub">{props.item.subtitle}</div>
         </div>
         <div class="card-head-right">
-          <span class="card-waited">{language.t("island.waited", { time: waited() })}</span>
-          <CollapseButton onClick={props.onCollapse} />
+          <span class="card-waited">{waited()}</span>
+          <CollapseButton label={props.labels.collapse} onClick={props.onCollapse} />
         </div>
       </div>
 
       <div class="card-title-wrap">
-        <div class="card-title">{language.t("notification.question.title")}</div>
+        <div class="card-title">{props.labels.questionTitle}</div>
       </div>
 
-      <Show when={error()}>
-        <div class="card-error">{error()}</div>
+      <Show when={displayError()}>
+        <div class="card-error">{displayError()}</div>
       </Show>
 
       <div class="question-list">
@@ -601,7 +486,7 @@ function IslandQuestionCard(props: {
                 <textarea
                   class="question-input"
                   rows={2}
-                  placeholder={language.t("island.customReply")}
+                  placeholder={props.labels.customReply}
                   value={custom()[qIndex] ?? ""}
                   disabled={props.holding || sending()}
                   onFocus={() => props.onInteract()}
@@ -621,15 +506,15 @@ function IslandQuestionCard(props: {
       <div class="card-footer">
         <div class="card-links">
           <Show when={props.moreCount > 0}>
-            <span class="card-more">{language.t("island.moreWaiting", { count: props.moreCount })}</span>
+            <span class="card-more">{moreWaiting()}</span>
             <span class="card-dot">·</span>
           </Show>
           <button
             type="button"
             class="card-link"
-            onClick={() => props.onOpenSession(props.session)}
+            onClick={() => props.onOpenSession(props.item.directory, props.item.sessionID)}
           >
-            {language.t("island.openInApp")} ↗
+            {props.labels.openInApp} ↗
           </button>
         </div>
 
@@ -640,10 +525,10 @@ function IslandQuestionCard(props: {
             disabled={props.holding || sending()}
             onClick={() => {
               props.onInteract()
-              void send()
+              props.onReject()
             }}
           >
-            {language.t("ui.common.dismiss")}
+            {props.labels.dismiss}
           </button>
           <Show when={!isQuickSingle() || hasCustomInput()}>
             <button
@@ -652,7 +537,7 @@ function IslandQuestionCard(props: {
               disabled={props.holding || sending()}
               onClick={submit}
             >
-              {language.t("ui.common.submit")}
+              {props.labels.submit}
             </button>
           </Show>
         </div>

@@ -285,11 +285,10 @@ const createPlatform = (
     platform: "desktop",
     remoteAccess: desktopApi.remoteAccess,
     os,
-    activityIsland: os === "macos" && desktopApi.sizeActivityIsland ? {
-      open: () => window.open("about:blank", "vertex-activity"),
-      resize: desktopApi.sizeActivityIsland,
-      setIgnoreMouseEvents: desktopApi.setActivityIslandIgnoreMouse,
-      showMain: desktopApi.showMainFromActivityIsland,
+    activityIsland: os === "macos" && desktopApi.pushActivityIslandSnapshot ? {
+      pushSnapshot: desktopApi.pushActivityIslandSnapshot,
+      onAction: desktopApi.onActivityIslandAction,
+      pushActionResult: desktopApi.pushActivityIslandActionResult,
     } : undefined,
     version: pkg.version,
 

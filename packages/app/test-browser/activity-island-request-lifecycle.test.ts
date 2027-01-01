@@ -214,4 +214,50 @@ describe("activity island reactive lifecycle", () => {
 
     dispose()
   })
+
+  test("unmounts virtual timeline row cleanly when virtualItemByKey drops the key", () => {
+    const sizes: number[] = []
+    const lifecycle: string[] = []
+
+    const { setMap, dispose } = createRoot((stop) => {
+      const [map, setMap] = createSignal(new Map<string, { key: string; start: number; size: number }>([
+        ["row_1", { key: "row_1", start: 0, size: 120 }],
+      ]))
+      const liveItem = createMemo(() => map().get("row_1"))
+
+      const rendered = Show({
+        get when() {
+          return liveItem() ? "row_1" : undefined
+        },
+        keyed: true,
+        children: (key: string) => {
+          const initial = untrack(liveItem)
+          if (!initial) return null
+          const item = createMemo(() => map().get(key) ?? initial)
+          lifecycle.push(`mount:${key}`)
+          createEffect(() => {
+            sizes.push(item().size)
+          })
+          onCleanup(() => {
+            lifecycle.push(`unmount:${key}:${item().size}`)
+          })
+          return key
+        },
+      })
+
+      createEffect(() => {
+        ;(rendered as unknown as () => unknown)()
+      })
+
+      return { setMap, dispose: stop }
+    })
+
+    expect(lifecycle).toEqual(["mount:row_1"])
+    expect(sizes).toEqual([120])
+
+    expect(() => setMap(new Map())).not.toThrow()
+    expect(lifecycle).toEqual(["mount:row_1", "unmount:row_1:120"])
+
+    dispose()
+  })
 })

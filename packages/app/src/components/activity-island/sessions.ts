@@ -51,6 +51,35 @@ export function activitySessions(
 export type ActivitySession = ReturnType<typeof activitySessions>[number]
 
 /** Structural equality for ActivitySession lists so streaming updates with unchanged visible fields do not re-render. */
+function samePermissionContent(a: PermissionRequest | undefined, b: PermissionRequest | undefined): boolean {
+  if (a === b) return true
+  if (!a || !b) return false
+  if (a.id !== b.id || a.permission !== b.permission || a.patterns.length !== b.patterns.length) return false
+  if (a.patterns.some((p, idx) => p !== b.patterns[idx])) return false
+  return JSON.stringify(a.metadata ?? null) === JSON.stringify(b.metadata ?? null)
+}
+
+function sameQuestionContent(a: QuestionRequest | undefined, b: QuestionRequest | undefined): boolean {
+  if (a === b) return true
+  if (!a || !b) return false
+  if (a.id !== b.id || a.questions.length !== b.questions.length) return false
+  return a.questions.every((q, idx) => {
+    const other = b.questions[idx]
+    if (!other) return false
+    if (
+      q.question !== other.question ||
+      Boolean(q.multiple) !== Boolean(other.multiple) ||
+      (q as typeof q & { custom?: boolean }).custom !== (other as typeof other & { custom?: boolean }).custom
+    ) {
+      return false
+    }
+    const optsA = q.options ?? []
+    const optsB = other.options ?? []
+    if (optsA.length !== optsB.length) return false
+    return optsA.every((opt, oIdx) => opt.label === optsB[oIdx]?.label && (opt.description ?? "") === (optsB[oIdx]?.description ?? ""))
+  })
+}
+
 export function sameActivitySessions(a: readonly ActivitySession[], b: readonly ActivitySession[]): boolean {
   if (a === b) return true
   if (a.length !== b.length) return false
@@ -66,8 +95,8 @@ export function sameActivitySessions(a: readonly ActivitySession[], b: readonly 
       x.requestID !== y.requestID ||
       x.permissions.length !== y.permissions.length ||
       x.questions.length !== y.questions.length ||
-      x.permissions.some((item, idx) => item.id !== y.permissions[idx]?.id) ||
-      x.questions.some((item, idx) => item.id !== y.questions[idx]?.id)
+      x.permissions.some((item, idx) => !samePermissionContent(item, y.permissions[idx])) ||
+      x.questions.some((item, idx) => !sameQuestionContent(item, y.questions[idx]))
     ) {
       return false
     }
@@ -160,14 +189,23 @@ export function sameIslandRequestItem(
 ): boolean {
   if (a === b) return true
   if (!a || !b) return false
-  return (
-    a.key === b.key &&
-    a.kind === b.kind &&
-    a.requestID === b.requestID &&
-    a.session.key === b.session.key &&
-    a.session.title === b.session.title &&
-    a.session.directory === b.session.directory
-  )
+  if (
+    a.key !== b.key ||
+    a.kind !== b.kind ||
+    a.requestID !== b.requestID ||
+    a.session.key !== b.session.key ||
+    a.session.title !== b.session.title ||
+    a.session.directory !== b.session.directory
+  ) {
+    return false
+  }
+  if (a.kind === "permission" && b.kind === "permission") {
+    return samePermissionContent(a.permission, b.permission)
+  }
+  if (a.kind === "question" && b.kind === "question") {
+    return sameQuestionContent(a.question, b.question)
+  }
+  return false
 }
 
 export function sameIslandRequests(

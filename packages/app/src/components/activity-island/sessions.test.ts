@@ -160,4 +160,55 @@ describe("activity island sessions", () => {
     const c = activitySessions([s2], () => false)
     expect(sameActivitySessions(a, c)).toBe(false)
   })
+
+  test("detects question content updates in sameIslandRequestItem and sameActivitySessions", () => {
+    const first = activitySessions(
+      [
+        {
+          scope: "local",
+          directory: "/repo",
+          state: {
+            session_status: { ses_1: { type: "busy" } },
+            session: [{ id: "ses_1", title: "Session", time: { created: 1, updated: 10 } }],
+            permission: {},
+            question: {
+              ses_1: [
+                {
+                  id: "que_1",
+                  sessionID: "ses_1",
+                  questions: [{ question: "Step 1?", header: "Confirm", options: [{ label: "Yes", description: "" }] }],
+                },
+              ],
+            },
+          },
+        },
+      ],
+      () => false,
+    )
+    const updated = activitySessions(
+      [
+        {
+          scope: "local",
+          directory: "/repo",
+          state: {
+            session_status: { ses_1: { type: "busy" } },
+            session: [{ id: "ses_1", title: "Session", time: { created: 1, updated: 11 } }],
+            permission: {},
+            question: {
+              ses_1: [
+                {
+                  id: "que_1",
+                  sessionID: "ses_1",
+                  questions: [{ question: "Step 2?", header: "Confirm", options: [{ label: "Yes", description: "" }] }],
+                },
+              ],
+            },
+          },
+        },
+      ],
+      () => false,
+    )
+    expect(sameActivitySessions(first, updated)).toBe(false)
+    expect(sameIslandRequestItem(activityRequests(first)[0], activityRequests(updated)[0])).toBe(false)
+  })
 })

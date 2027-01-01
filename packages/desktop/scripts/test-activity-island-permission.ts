@@ -147,7 +147,8 @@ try {
         await wait("tab capsule opens", () =>
           cdp.evaluate(`Boolean(document.querySelector(${JSON.stringify(capsule)}))`),
         )
-        const isIsland = (item: { url: string; title: string }) => item.url === "about:blank" && item.title === "Vertex"
+        const isIsland = (item: { url: string; title: string }) =>
+          item.url.includes("activity-island.html") || item.title === "Vertex Activity Island"
         await wait("activity island popup", async () => (await listTargets()).some(isIsland))
         const popup = (await listTargets()).find(isIsland)!
         const island = await CdpClient.connect(popup.webSocketDebuggerUrl)

@@ -156,7 +156,10 @@ const require = __cjs_mod__.createRequire(import.meta.url);
     build: {
       minify: "esbuild",
       rollupOptions: {
-        input: { index: "src/preload/index.ts" },
+        input: {
+          index: "src/preload/index.ts",
+          "activity-island": "src/preload/activity-island.ts",
+        },
         output: {
           format: "cjs",
           entryFileNames: "[name].js",
@@ -185,6 +188,7 @@ const require = __cjs_mod__.createRequire(import.meta.url);
         input: {
           main: "src/renderer/index.html",
           loading: "src/renderer/loading.html",
+          "activity-island": "src/renderer/activity-island.html",
         },
       },
     },

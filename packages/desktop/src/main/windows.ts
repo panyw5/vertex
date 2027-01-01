@@ -235,7 +235,7 @@ export function createMainWindow(options: CreateMainWindowOptions = {}) {
   win.on("maximize", () => trace("event:maximize"))
 
   allowRendererPermissions(win)
-  wireActivityIsland(win)
+  wireActivityIsland(win, loadWindow)
   wireWindowRecovery(win, "main")
   if (process.platform === "win32") {
     win.webContents.setIgnoreMenuShortcuts(true)
