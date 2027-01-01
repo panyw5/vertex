@@ -2265,6 +2265,7 @@ export const dict = {
   "island.dismissed": "已跳过",
   "island.waited": "等待 {{time}}",
   "island.customReply": "自定义回复…",
+  "island.collapse": "折叠",
   "settings.general.notifications.agent.title": "智能体",
   "settings.general.notifications.test.title": "测试系统通知",
   "settings.general.notifications.test.description":

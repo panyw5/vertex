@@ -2444,6 +2444,7 @@ export const dict = {
   "island.dismissed": "Dismissed",
   "island.waited": "Waited {{time}}",
   "island.customReply": "Custom reply…",
+  "island.collapse": "Collapse",
   "settings.general.notifications.agent.title": "Agent",
   "settings.general.notifications.test.title": "Test system notifications",
   "settings.general.notifications.test.description":
