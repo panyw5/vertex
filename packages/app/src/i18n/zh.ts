@@ -10,6 +10,7 @@ export const dict = {
   "assistant.setup": "设置主助理",
   "assistant.setupDescription": "选择负责对话的 ACP 智能体，以及处理委派任务的智能体。",
   "assistant.addWork": "创建工作助理",
+  "assistant.new": "新建助理",
   "assistant.workDescription": "为助理命名，并选择处理委派任务的智能体。",
   "assistant.inheritBrain": "此助理初始使用主助理的对话智能体。",
   "assistant.sameBrain": "与对话智能体相同",

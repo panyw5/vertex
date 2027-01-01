@@ -7,6 +7,7 @@ export const dict = {
   "assistant.setup": "Set up the primary assistant",
   "assistant.setupDescription": "Choose an ACP advisor to talk with and an advisor to handle delegated work.",
   "assistant.addWork": "Create a work assistant",
+  "assistant.new": "New assistant",
   "assistant.workDescription": "Give this assistant a name and choose who handles its delegated work.",
   "assistant.inheritBrain": "This assistant starts with the primary assistant’s brain advisor.",
   "assistant.sameBrain": "Same as brain",

@@ -16,7 +16,7 @@ import { Mark } from "@opencode-ai/ui/logo"
 import { type LocalProject } from "@/context/layout"
 import { ScoopJoin } from "./scoop-join"
 import { RailTooltip } from "./rail-tooltip"
-import { AssistantSidebar } from "@/pages/assistant/sidebar"
+import { AssistantRailEntry } from "@/pages/assistant/sidebar"
 import type { StashedRailEntry } from "./sidebar-panel-stash"
 
 export type SidebarImChannel = {
@@ -352,6 +352,7 @@ export const SidebarContent = (props: {
           </DragDropProvider>
         </div>
         <div class="shrink-0 w-full pt-3 pb-6 flex flex-col items-center gap-2">
+          <AssistantRailEntry mobile={props.mobile} />
           <Show when={(props.imChannels?.().length ?? 0) > 0 || !!props.onOpenImChannelsConfig}>
             <Popover
               open={imMenuOpen()}
@@ -489,7 +490,6 @@ export const SidebarContent = (props: {
           }}
           style={props.panelWidth ? { width: `${props.panelWidth()}px` } : undefined}
         >
-          <AssistantSidebar />
           {props.renderPanel()}
         </div>
       </div>
