@@ -1,4 +1,4 @@
-import { screen, type BrowserWindow } from "electron"
+import { app, screen, type BrowserWindow } from "electron"
 import { trustedRendererWindow } from "./ipc-trust"
 import { write as writeLog } from "./logging"
 
@@ -14,7 +14,16 @@ export function wireActivityIsland(owner: BrowserWindow) {
   if (process.platform !== "darwin") return
   let panel: BrowserWindow | undefined
   let size: { width: number; height: number } | undefined
+  let ignoring = true
   const contents = owner.webContents
+  const describe = () => {
+    const main = owner.isDestroyed()
+      ? "main=destroyed"
+      : `mainFocused=${owner.isFocused()} mainVisible=${owner.isVisible()} mainMinimized=${owner.isMinimized()}`
+    if (!panel || panel.isDestroyed()) return `${main} panel=none`
+    const b = panel.getBounds()
+    return `${main} panelFocused=${panel.isFocused()} panelVisible=${panel.isVisible()} panelIgnore=${ignoring} panel=(${b.x},${b.y},${b.width},${b.height})`
+  }
   const place = () => {
     if (!panel || !size || panel.isDestroyed()) return
     const display = screen.getPrimaryDisplay()
@@ -64,6 +73,9 @@ export function wireActivityIsland(owner: BrowserWindow) {
     win.setAlwaysOnTop(true, "screen-saver")
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
     win.setIgnoreMouseEvents(true, { forward: true })
+    ignoring = true
+    win.on("focus", () => writeLog("window", `activity-island panel focus ${describe()}`))
+    win.on("blur", () => writeLog("window", `activity-island panel blur ${describe()}`))
     screen.on("display-metrics-changed", place)
     screen.on("display-removed", place)
     screen.on("display-added", place)
@@ -93,7 +105,29 @@ export function wireActivityIsland(owner: BrowserWindow) {
   })
   contents.ipc.handle("activity-island-ignore-mouse", (event, ignore: boolean) => {
     if (trustedRendererWindow(event) !== owner || !panel || panel.isDestroyed()) return
-    panel.setIgnoreMouseEvents(Boolean(ignore), ignore ? { forward: true } : undefined)
+    ignoring = Boolean(ignore)
+    panel.setIgnoreMouseEvents(ignoring, ignoring ? { forward: true } : undefined)
+    writeLog("window", `activity-island ignore-mouse ignore=${ignoring} ${describe()}`)
+  })
+  // Hand focus from the island back to the main window. The island is an
+  // NSPanel that becomes key when clicked; a plain show() can leave it key
+  // (and capturing input) while the main window looks active.
+  contents.ipc.handle("activity-island-show-main", (event) => {
+    if (trustedRendererWindow(event) !== owner || owner.isDestroyed()) return
+    writeLog("window", `activity-island show-main before ${describe()}`)
+    if (panel && !panel.isDestroyed()) {
+      ignoring = true
+      panel.setIgnoreMouseEvents(true, { forward: true })
+      if (panel.isFocused()) panel.blur()
+    }
+    if (owner.isMinimized()) owner.restore()
+    owner.show()
+    app.focus({ steal: true })
+    owner.focus()
+    writeLog("window", `activity-island show-main after ${describe()}`)
+    setTimeout(() => {
+      if (!owner.isDestroyed()) writeLog("window", `activity-island show-main settled ${describe()}`)
+    }, 300)
   })
   contents.on("did-start-navigation", (details) => {
     if (details.isMainFrame && !details.isSameDocument) panel?.destroy()

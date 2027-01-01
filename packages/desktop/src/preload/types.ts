@@ -486,6 +486,7 @@ export type ElectronAPI = {
   showWindow: () => Promise<void>
   sizeActivityIsland: (width: number, height: number) => Promise<void>
   setActivityIslandIgnoreMouse: (ignore: boolean) => Promise<void>
+  showMainFromActivityIsland: () => Promise<void>
   relaunch: () => void
   getZoomFactor: () => Promise<number>
   setZoomFactor: (factor: number) => Promise<void>

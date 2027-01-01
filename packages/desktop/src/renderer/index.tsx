@@ -289,7 +289,7 @@ const createPlatform = (
       open: () => window.open("about:blank", "vertex-activity"),
       resize: desktopApi.sizeActivityIsland,
       setIgnoreMouseEvents: desktopApi.setActivityIslandIgnoreMouse,
-      showMain: desktopApi.showWindow,
+      showMain: desktopApi.showMainFromActivityIsland,
     } : undefined,
     version: pkg.version,
 

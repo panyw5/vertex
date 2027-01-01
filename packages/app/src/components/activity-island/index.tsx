@@ -273,10 +273,22 @@ function IslandContent(props: {
   let expandRaf: number | undefined
   let tickTimer: ReturnType<typeof setInterval> | undefined
 
-  const setMouseIgnored = (ignore: boolean) => {
+  const setMouseIgnored = (ignore: boolean, reason: string) => {
     if (mouseIgnored === ignore) return
     mouseIgnored = ignore
+    console.debug(
+      `[activity-island] mouse ignore=${ignore} reason=${reason} expanded=${state.expanded} pointerInside=${pointerInside} panel=${panelSize.width}x${panelSize.height}`,
+    )
     void props.host.setIgnoreMouseEvents?.(ignore)
+  }
+
+  // Drop mouse capture; the next forwarded mousemove over the capsule re-enters.
+  const releaseCapture = (reason: string) => {
+    if (!pointerInside && mouseIgnored) return
+    console.debug(`[activity-island] release capture reason=${reason} pointerInside=${pointerInside} ignored=${mouseIgnored}`)
+    pointerInside = false
+    velocity.reset()
+    setMouseIgnored(true, reason)
   }
 
   // Keep window width constant (STAGE_WIDTH) so x/width never change and Chromium never flashes horizontally.
@@ -324,6 +336,9 @@ function IslandContent(props: {
 
     if (allowImmediateShrink || panelSize.width === 0) {
       sendResize(target.width, target.height)
+      // A forwarded mousemove during the collapse morph can re-capture the mouse;
+      // once the panel shrinks out from under the cursor no leave event arrives.
+      if (!expanded) releaseCapture("collapsed-resize")
       return
     }
 
@@ -541,7 +556,7 @@ function IslandContent(props: {
 
   const handleEnter = (x: number, y: number) => {
     pointerInside = true
-    setMouseIgnored(false)
+    setMouseIgnored(false, "pointer-enter")
     velocity.record(x, y, performance.now())
     if (leaveTimer) {
       clearTimeout(leaveTimer)
@@ -555,7 +570,7 @@ function IslandContent(props: {
   const handleLeave = () => {
     if (!pointerInside) return
     pointerInside = false
-    setMouseIgnored(true)
+    setMouseIgnored(true, "pointer-leave")
     velocity.reset()
     if (hoverTimer) {
       clearTimeout(hoverTimer)
@@ -624,6 +639,7 @@ function IslandContent(props: {
     if (state.expanded && state.opener === "request" && !pointerInside) {
       collapse("main-focused")
     }
+    if (!state.expanded) releaseCapture("main-focused")
   }
 
   const onMainBlur = () => {
