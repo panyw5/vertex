@@ -92,3 +92,6 @@ sidecar.js
 
 # Local dev:desktop run log
 .dev-desktop-run.log
+
+# Signing certificates
+*.p12
