@@ -5,8 +5,15 @@ import type { SessionChannel } from "@/session/channel-schema"
 
 const log = Log.create({ service: "agent-backend.lifecycle" })
 
+export class ChannelTurnCancelled extends Error {
+  constructor() {
+    super("Channel turn cancelled")
+    this.name = "AbortError"
+  }
+}
+
 export function checkCancelled(signal: AbortSignal) {
-  if (signal.aborted) throw Object.assign(new Error("Channel turn cancelled"), { name: "AbortError" })
+  if (signal.aborted) throw new ChannelTurnCancelled()
 }
 
 type TurnEntry = {

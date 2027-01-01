@@ -18,6 +18,7 @@ import type { TranscriptItem, makeTranscriptProjector } from "@/session/transcri
 import type { Storage } from "@/storage/storage"
 import { buildConsultMentionGuidance, gptProBackgroundChoice, gptProMentionFiles } from "@/tool/consult-mention"
 import * as ExternalAttachment from "@/tool/external-attachment"
+import { decodeDataUrl } from "@/util/data-url"
 import { pickModel } from "@/tool/external-cli"
 import { AcpTranscript } from "./acp-transcript"
 import { AcpChannelError } from "./channel-error"
@@ -357,12 +358,24 @@ function imageBlock(part: { filename?: string; url: string }, mime: string, conf
 }
 
 function promptBlocks(parts: PromptInput["parts"], text: string, supportsImage: boolean, config: Config.Interface) {
+  const blocks: ContentBlock[] = [{ type: "text", text }]
+  let textAttachments = 0
+  for (const part of parts) {
+    if (part.type !== "file" || !part.mime.startsWith("text/") || !part.url.startsWith("data:")) continue
+    textAttachments++
+    try {
+      blocks.push({ type: "text", text: `Attached file ${JSON.stringify(part.filename ?? "attachment")}:\n${decodeDataUrl(part.url)}` })
+    } catch {
+      log.warn("invalid ACP text attachment encoding")
+    }
+  }
+  if (textAttachments) log.info(`attachments text=${textAttachments} sent=${blocks.length - 1} mode=inline`)
   const images = parts.flatMap((part) => {
     if (part.type !== "file") return []
     const mime = ExternalAttachment.imageMime(part)
     return mime ? [{ part, mime }] : []
   })
-  if (!images.length) return Effect.succeed<ContentBlock[]>([{ type: "text", text }])
+  if (!images.length) return Effect.succeed(blocks)
   // Materialize data URLs before sending resource links to agents without image support.
   if (!supportsImage)
     return Effect.forEach(images, (item) =>
@@ -380,15 +393,15 @@ function promptBlocks(parts: PromptInput["parts"], text: string, supportsImage: 
         Effect.catch(() => Effect.void),
       ),
     ).pipe(
-      Effect.map((items) => [{ type: "text" as const, text }, ...items.filter((item) => item !== undefined)]),
-      Effect.tap((blocks) =>
-        Effect.sync(() => log.info(`attachments images=${images.length} sent=${blocks.length - 1} mode=resource_link`)),
+      Effect.map((items) => [...blocks, ...items.filter((item) => item !== undefined)]),
+      Effect.tap((result) =>
+        Effect.sync(() => log.info(`attachments images=${images.length} sent=${result.length - blocks.length} mode=resource_link`)),
       ),
     )
   return Effect.forEach(images, (item) => imageBlock(item.part, item.mime, config)).pipe(
-    Effect.map((items) => [{ type: "text" as const, text }, ...items.filter((item) => item !== undefined)]),
-    Effect.tap((blocks) =>
-      Effect.sync(() => log.info(`attachments images=${images.length} sent=${blocks.length - 1}`)),
+    Effect.map((items) => [...blocks, ...items.filter((item) => item !== undefined)]),
+    Effect.tap((result) =>
+      Effect.sync(() => log.info(`attachments images=${images.length} sent=${result.length - blocks.length}`)),
     ),
   )
 }

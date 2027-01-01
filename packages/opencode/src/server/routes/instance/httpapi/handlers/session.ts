@@ -19,6 +19,7 @@ import { MessageV2 } from "@/session/message-v2"
 import { SessionPrompt } from "@/session/prompt"
 import { SessionChannel } from "@/agent-backend/channel"
 import { AcpChannelError } from "@/agent-backend/channel-error"
+import { ChannelTurnCancelled } from "@/agent-backend/channel-lifecycle"
 import { validateChannel } from "@/agent-backend/cli-identity"
 import { ChannelUpdateInput } from "@/session/channel-schema"
 import { setContextLocale } from "@/session/context-locale"
@@ -1461,11 +1462,17 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session", 
         ),
         Effect.catchCause((cause) =>
           Effect.gen(function* () {
+            const failure = Cause.squash(cause)
+            if (failure instanceof ChannelTurnCancelled) {
+              yield* Effect.logInfo("prompt_async channel turn cancelled").pipe(
+                Effect.annotateLogs({ sessionID: input.sessionID, messageID: input.messageID }),
+              )
+              return
+            }
             const error = promptAsyncErrorDetails(cause)
             yield* Effect.logError("prompt_async failed").pipe(
               Effect.annotateLogs({ sessionID: input.sessionID, cause, error }),
             )
-            const failure = Cause.squash(cause)
             yield* bus.publish(Session.Event.Error, {
               sessionID: input.sessionID,
               error: new NamedError.Unknown({
