@@ -17,10 +17,12 @@ export function activitySessions(
     ])
     return Array.from(ids).flatMap((id) => {
       const status = state.session_status[id]?.type
-      const permission: PermissionRequest | undefined = state.permission[id]?.find(
+      const permissions: PermissionRequest[] = (state.permission[id] ?? []).filter(
         (item) => !automatic(item, directory),
       )
-      const question: QuestionRequest | undefined = state.question[id]?.at(0)
+      const questions: QuestionRequest[] = state.question[id] ?? []
+      const permission = permissions.at(0)
+      const question = questions.at(0)
       const request = permission ?? question
       if (!request && status !== "busy" && status !== "retry") return []
       const session = state.session.find((item) => item.id === id)
@@ -35,6 +37,8 @@ export function activitySessions(
           status,
           permission,
           question,
+          permissions,
+          questions,
           requestID: request?.id,
           updated: session?.time.updated ?? 0,
         },
@@ -60,8 +64,10 @@ export function sameActivitySessions(a: readonly ActivitySession[], b: readonly 
       x.title !== y.title ||
       x.status !== y.status ||
       x.requestID !== y.requestID ||
-      x.permission?.id !== y.permission?.id ||
-      x.question?.id !== y.question?.id
+      x.permissions.length !== y.permissions.length ||
+      x.questions.length !== y.questions.length ||
+      x.permissions.some((item, idx) => item.id !== y.permissions[idx]?.id) ||
+      x.questions.some((item, idx) => item.id !== y.questions[idx]?.id)
     ) {
       return false
     }
@@ -85,29 +91,95 @@ export type IslandRequestItem =
       question: QuestionRequest
     }
 
-/** Extracts ordered pending requests from active sessions (permissions before questions per session). */
+/** Extracts all pending requests from active sessions (permissions and questions). */
 export function activityRequests(sessions: readonly ActivitySession[]): IslandRequestItem[] {
   const items: IslandRequestItem[] = []
   for (const session of sessions) {
-    if (session.permission) {
+    for (const permission of session.permissions) {
       items.push({
-        key: `${session.key}:permission:${session.permission.id}`,
+        key: `${session.key}:permission:${permission.id}`,
         kind: "permission",
-        requestID: session.permission.id,
+        requestID: permission.id,
         session,
-        permission: session.permission,
+        permission,
       })
-    } else if (session.question) {
+    }
+    for (const question of session.questions) {
       items.push({
-        key: `${session.key}:question:${session.question.id}`,
+        key: `${session.key}:question:${question.id}`,
         kind: "question",
-        requestID: session.question.id,
+        requestID: question.id,
         session,
-        question: session.question,
+        question,
       })
     }
   }
   return items
+}
+
+/**
+ * Preserves FIFO arrival order so newly arriving permissions and questions queue
+ * behind the currently viewed request instead of displacing it.
+ */
+export function orderRequestQueue(
+  prevOrder: readonly string[],
+  incoming: readonly IslandRequestItem[],
+): IslandRequestItem[] {
+  if (incoming.length === 0) return []
+  const byKey = new Map<string, IslandRequestItem>()
+  for (const item of incoming) {
+    if (!byKey.has(item.key)) byKey.set(item.key, item)
+  }
+  const ordered: IslandRequestItem[] = []
+  const seen = new Set<string>()
+  for (const key of prevOrder) {
+    const item = byKey.get(key)
+    if (!item || seen.has(key)) continue
+    seen.add(key)
+    ordered.push(item)
+  }
+  for (const item of byKey.values()) {
+    if (seen.has(item.key)) continue
+    seen.add(item.key)
+    ordered.push(item)
+  }
+  return ordered
+}
+
+/** Moves an explicitly user-selected request key to the front of the queue. */
+export function promoteRequestInQueue(order: readonly string[], targetKey: string): string[] {
+  const idx = order.indexOf(targetKey)
+  if (idx <= 0) return [...order]
+  return [targetKey, ...order.slice(0, idx), ...order.slice(idx + 1)]
+}
+
+/** Structural equality for a single request item so unrelated session updates do not propagate into the active card. */
+export function sameIslandRequestItem(
+  a: IslandRequestItem | undefined,
+  b: IslandRequestItem | undefined,
+): boolean {
+  if (a === b) return true
+  if (!a || !b) return false
+  return (
+    a.key === b.key &&
+    a.kind === b.kind &&
+    a.requestID === b.requestID &&
+    a.session.key === b.session.key &&
+    a.session.title === b.session.title &&
+    a.session.directory === b.session.directory
+  )
+}
+
+export function sameIslandRequests(
+  a: readonly IslandRequestItem[],
+  b: readonly IslandRequestItem[],
+): boolean {
+  if (a === b) return true
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    if (!sameIslandRequestItem(a[i], b[i])) return false
+  }
+  return true
 }
 
 export const HOVER_DWELL_MS = 120

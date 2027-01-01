@@ -14,7 +14,7 @@ import { useSessionTabs } from "@/context/session-tabs"
 import { domainFromDirectory, mainDomain } from "@/pages/layout/extra-agents"
 import { authTokenFromCredentials } from "@/utils/server"
 import styles from "./island.css?inline"
-import { IslandNoteView, IslandRequestCard, type IslandNote } from "./request-card"
+import { IslandNoteView, IslandRequestCard, type IslandNote, type IslandQuestionDraft } from "./request-card"
 import {
   activityRequests,
   activitySessions,
@@ -22,9 +22,13 @@ import {
   HOVER_LEAVE_GRACE_MS,
   HOVER_RETRY_MS,
   NOTE_DURATION_MS,
+  orderRequestQueue,
   PointerVelocity,
+  promoteRequestInQueue,
   REQUEST_HOLD_MS,
   sameActivitySessions,
+  sameIslandRequestItem,
+  sameIslandRequests,
   type ActivitySession,
 } from "./sessions"
 
@@ -245,8 +249,20 @@ function IslandContent(props: {
     undefined,
     { equals: (a, b) => a.length === b.length && a.every((key, i) => key === b[i]) },
   )
-  const requests = createMemo(() => activityRequests(props.sessions))
-  const currentRequest = createMemo(() => requests()[0])
+  // Maintain FIFO request order so newly arriving permissions/questions queue behind the active card.
+  let requestQueueOrder: string[] = []
+  const [queueTick, setQueueTick] = createSignal(0)
+  const requests = createMemo(
+    () => {
+      queueTick()
+      const ordered = orderRequestQueue(requestQueueOrder, activityRequests(props.sessions))
+      requestQueueOrder = ordered.map((item) => item.key)
+      return ordered
+    },
+    undefined,
+    { equals: sameIslandRequests },
+  )
+  const currentRequest = createMemo(() => requests()[0], undefined, { equals: sameIslandRequestItem })
   const currentRequestKey = createMemo(() => currentRequest()?.key)
   const runningCount = createMemo(() => props.sessions.filter((s) => !s.requestID).length)
   const pendingCount = createMemo(() => requests().length)
@@ -254,8 +270,12 @@ function IslandContent(props: {
 
   // Timestamps when each request was first observed by the island (for live wait timer).
   const requestSeenAt = new Map<string, number>()
+  const questionDraftMap = new Map<string, IslandQuestionDraft>()
   const knownRequests = new Set<string>()
   let lastLeadRequestKey: string | undefined
+  let prevPendingCount = 0
+  let foldedByUser = false
+  let suppressHoverUntil = 0
   let digitHandler: ((digit: number) => boolean) | undefined
 
   let islandEl: HTMLElement | undefined
@@ -382,6 +402,9 @@ function IslandContent(props: {
   })
 
   const expand = (opener: Opener, view?: ViewMode) => {
+    if (opener === "click" || opener === "hover") {
+      foldedByUser = false
+    }
     if (leaveTimer) {
       clearTimeout(leaveTimer)
       leaveTimer = undefined
@@ -442,7 +465,17 @@ function IslandContent(props: {
       if (drawerMounted()) setDrawerMounted(false)
       return
     }
-    console.debug(`[activity-island] collapse reason=${reason}`)
+    const explicitFold =
+      reason === "user-collapse" || reason === "escape" || reason === "header-click" || reason === "stage-click"
+    if (explicitFold && pendingCount() > 0) {
+      foldedByUser = true
+    }
+    // Reset pointer/mouse-capture state so transparent regions pass clicks immediately and hover does not bounce open.
+    pointerInside = false
+    velocity.reset()
+    setMouseIgnored(true, `collapse-${reason}`)
+    suppressHoverUntil = performance.now() + 450
+    console.debug(`[activity-island] collapse reason=${reason} foldedByUser=${foldedByUser} pending=${pendingCount()}`)
     setState({ expanded: false, opener: "hover", holding: false })
     stopTick()
     if (unmountDrawerTimer) clearTimeout(unmountDrawerTimer)
@@ -474,33 +507,54 @@ function IslandContent(props: {
     }, NOTE_DURATION_MS)
   }
 
-  // Track request arrivals (auto-expand on new request) and lead request switches (600ms anti-misclick hold).
+  // Track request arrivals (auto-expand on new request, queue behind active) and lead switches (600ms anti-misclick hold).
   createEffect(() => {
     const list = requests()
     const currentKeys = new Set(list.map((r) => r.key))
     const ts = Date.now()
-    let hasNew = false
+    const added: string[] = []
 
     for (const item of list) {
       if (!requestSeenAt.has(item.key)) requestSeenAt.set(item.key, ts)
       if (!knownRequests.has(item.key)) {
         knownRequests.add(item.key)
-        hasNew = true
+        added.push(item.key)
       }
     }
     for (const key of Array.from(requestSeenAt.keys())) {
       if (!currentKeys.has(key)) requestSeenAt.delete(key)
     }
+    for (const key of Array.from(questionDraftMap.keys())) {
+      if (!currentKeys.has(key)) questionDraftMap.delete(key)
+    }
+
+    if (list.length === 0) {
+      foldedByUser = false
+    }
 
     const lead = list[0]
+    const hasNew = added.length > 0
     if (hasNew && lead) {
-      if (mainFocused || document.hasFocus()) {
-        console.debug(`[activity-island] suppress auto-expand while main window focused key=${lead.key}`)
+      if (state.expanded && state.view === "request") {
+        console.debug(
+          `[activity-island] queued new request behind active active=${lead.key} added=${added.join(",")} total=${list.length}`,
+        )
+      } else if (foldedByUser) {
+        console.debug(
+          `[activity-island] suppress auto-expand while folded by user added=${added.join(",")} total=${list.length}`,
+        )
+      } else if (mainFocused || document.hasFocus()) {
+        console.debug(`[activity-island] suppress auto-expand while main window focused added=${added.join(",")}`)
+      } else if (state.expanded && state.view === "sessions" && prevPendingCount > 0) {
+        console.debug(
+          `[activity-island] queued new request while viewing sessions added=${added.join(",")} total=${list.length}`,
+        )
       } else {
-        console.debug(`[activity-island] new request auto-expand key=${lead.key} kind=${lead.kind}`)
+        console.debug(`[activity-island] new request auto-expand key=${lead.key} kind=${lead.kind} total=${list.length}`)
         expand("request", "request")
       }
     }
+    prevPendingCount = list.length
 
     if (lastLeadRequestKey && lead && lead.key !== lastLeadRequestKey && state.expanded && !state.note) {
       if (holdTimer) clearTimeout(holdTimer)
@@ -518,6 +572,15 @@ function IslandContent(props: {
       settleRequestIfDone()
     }
   })
+
+  const promoteSessionRequest = (sessionKey: string) => {
+    const match = requests().find((item) => item.session.key === sessionKey)
+    if (match && requestQueueOrder[0] !== match.key) {
+      requestQueueOrder = promoteRequestInQueue(requestQueueOrder, match.key)
+      console.debug(`[activity-island] promoted session request key=${match.key}`)
+      setQueueTick((n) => n + 1)
+    }
+  }
 
   const openSession = (session: ActivitySession) => {
     console.debug(`[activity-island] activate session=${session.id}`)
@@ -557,13 +620,15 @@ function IslandContent(props: {
   const handleEnter = (x: number, y: number) => {
     pointerInside = true
     setMouseIgnored(false, "pointer-enter")
-    velocity.record(x, y, performance.now())
+    const nowTs = performance.now()
+    velocity.record(x, y, nowTs)
     if (leaveTimer) {
       clearTimeout(leaveTimer)
       leaveTimer = undefined
     }
     if (!state.expanded) {
-      armHover(HOVER_DWELL_MS)
+      const wait = Math.max(HOVER_DWELL_MS, Math.ceil(suppressHoverUntil - nowTs))
+      armHover(wait)
     }
   }
 
@@ -883,6 +948,7 @@ function IslandContent(props: {
                                       const current = item()
                                       if (current.requestID) {
                                         lockOpenerOnInteract()
+                                        promoteSessionRequest(current.key)
                                         setState("view", "request")
                                       } else {
                                         openSession(current)
@@ -942,15 +1008,27 @@ function IslandContent(props: {
                       when={state.note}
                       fallback={
                         <Show when={currentRequestKey()} keyed>
-                          {(_key) => (
+                          {(key) => (
                             <Show when={currentRequest()}>
                               {(item) => (
                                 <IslandRequestCard
                                   item={item()}
                                   moreCount={Math.max(0, pendingCount() - 1)}
                                   holding={state.holding}
-                                  askedAt={requestSeenAt.get(item().key) ?? Date.now()}
+                                  askedAt={requestSeenAt.get(key) ?? Date.now()}
                                   now={now()}
+                                  draft={questionDraftMap.get(key)}
+                                  onDraftChange={(draft) => {
+                                    if (
+                                      Object.keys(draft.selected).length === 0 &&
+                                      Object.keys(draft.custom).length === 0
+                                    ) {
+                                      questionDraftMap.delete(key)
+                                    } else {
+                                      questionDraftMap.set(key, draft)
+                                    }
+                                  }}
+                                  onCollapse={() => collapse("user-collapse")}
                                   onOpenSession={openSession}
                                   onInteract={lockOpenerOnInteract}
                                   onResult={showNote}

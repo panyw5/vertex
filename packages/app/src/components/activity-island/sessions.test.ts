@@ -1,5 +1,15 @@
 import { describe, expect, test } from "bun:test"
-import { activityRequests, activitySessions, formatElapsed, PointerVelocity, sameActivitySessions } from "./sessions"
+import {
+  activityRequests,
+  activitySessions,
+  formatElapsed,
+  orderRequestQueue,
+  PointerVelocity,
+  promoteRequestInQueue,
+  sameActivitySessions,
+  sameIslandRequestItem,
+  sameIslandRequests,
+} from "./sessions"
 
 const source = (scope: string): Parameters<typeof activitySessions>[0][number] => ({
   scope,
@@ -57,10 +67,62 @@ describe("activity island sessions", () => {
     expect(ids).toEqual(["b", "a"])
   })
 
-  test("extracts ordered pending requests prioritizing permissions over questions", () => {
+  test("extracts all pending requests per session (permissions and questions)", () => {
     const rows = activitySessions([source("local"), source("remote")], (_, dir) => dir === "/local")
     const reqs = activityRequests(rows)
-    expect(reqs.map((r) => `${r.kind}:${r.requestID}`)).toEqual(["question:q", "permission:p"])
+    expect(reqs.map((r) => `${r.session.directory}:${r.kind}:${r.requestID}`)).toEqual([
+      "/local:question:q",
+      "/remote:permission:p",
+      "/remote:question:q",
+    ])
+  })
+
+  test("queues newly arriving requests behind the currently viewed request instead of displacing it", () => {
+    const s1 = source("local")
+    s1.state.session.push({ id: "b", title: "Session B", time: { created: 1, updated: 10 } })
+    s1.state.permission.b = []
+    const initialRows = activitySessions([s1], () => false)
+    const first = orderRequestQueue([], activityRequests(initialRows))
+    expect(first.map((r) => `${r.kind}:${r.requestID}`)).toEqual(["question:q"])
+
+    // A newer permission arrives on another session with a much newer updated timestamp.
+    const s2 = source("remote")
+    s2.state.session.push({ id: "b", title: "Newer Session", time: { created: 1, updated: 999 } })
+    s2.state.question.b = []
+    const nextRows = activitySessions([s1, s2], () => false)
+    // Raw session sort puts newer session first, but FIFO queue keeps the currently active question first.
+    const queued = orderRequestQueue(
+      first.map((r) => r.key),
+      activityRequests(nextRows),
+    )
+    expect(queued.map((r) => `${r.session.directory}:${r.kind}:${r.requestID}`)).toEqual([
+      "/local:question:q",
+      "/remote:permission:p",
+    ])
+
+    // Once the first request finishes, the queued request advances to the front.
+    s1.state.question.b = []
+    const afterDone = orderRequestQueue(
+      queued.map((r) => r.key),
+      activityRequests(activitySessions([s1, s2], () => false)),
+    )
+    expect(afterDone.map((r) => `${r.session.directory}:${r.kind}:${r.requestID}`)).toEqual(["/remote:permission:p"])
+  })
+
+  test("promotes a user-selected request to the front while preserving order of the rest", () => {
+    expect(promoteRequestInQueue(["a", "b", "c"], "c")).toEqual(["c", "a", "b"])
+    expect(promoteRequestInQueue(["a", "b", "c"], "a")).toEqual(["a", "b", "c"])
+    expect(promoteRequestInQueue(["a", "b", "c"], "missing")).toEqual(["a", "b", "c"])
+  })
+
+  test("treats request items with unchanged visible fields as equal across unrelated updates", () => {
+    const s1 = source("local")
+    const s2 = source("local")
+    s2.state.session[0]!.time.updated = 999
+    const r1 = activityRequests(activitySessions([s1], () => false))
+    const r2 = activityRequests(activitySessions([s2], () => false))
+    expect(sameIslandRequests(r1, r2)).toBe(true)
+    expect(sameIslandRequestItem(r1[0], r2[0])).toBe(true)
   })
 
   test("filters fast pointer sweeps and accepts slow or resting hovers", () => {

@@ -387,13 +387,43 @@ button:disabled {
   text-overflow: ellipsis;
 }
 
+.card-head-right {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .card-waited {
   flex: none;
   font-size: 11px;
   color: var(--secondary);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  padding-top: 1px;
+}
+
+.card-collapse-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 7px;
+  background: rgba(255, 224, 194, 0.08);
+  color: var(--secondary);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.card-collapse-btn:hover {
+  background: rgba(255, 224, 194, 0.16);
+  color: var(--text);
+}
+
+.card-collapse-btn:active {
+  transform: scale(0.97);
 }
 
 .card-title-wrap {
