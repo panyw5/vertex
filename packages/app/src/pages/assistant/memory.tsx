@@ -16,13 +16,18 @@ export function AssistantMemory(props: { id: string; api: Api }) {
     <Show when={files()?.error}><AssistantError error={files()?.error} retry={() => { void refetch() }} /></Show>
     <Show when={files()?.files}>
       {(entries) => <Show when={entries().length} fallback={<p>{t("assistant.emptyMemory")}</p>}>
-        <label class="flex flex-col gap-1">
-          {t("assistant.memoryFile")}
-          <select class={fieldClass} value={path()} onChange={(event) => setPath(event.currentTarget.value)}>
-            <option value="">{t("assistant.chooseFile")}</option>
-            <For each={entries()}>{(entry) => <option value={entry.path}>{entry.path}</option>}</For>
-          </select>
-        </label>
+        <div role="group" aria-label={t("assistant.memoryFile")} class="flex flex-col gap-1">
+          <span class="pb-1 text-12-medium">{t("assistant.memoryFile")}</span>
+          <For each={entries()}>{(entry) => (
+            <button
+              type="button"
+              aria-pressed={path() === entry.path}
+              class="truncate rounded-md px-2 py-1.5 text-left font-mono text-text-base hover:bg-surface-raised-base-hover aria-pressed:bg-surface-inset-base aria-pressed:text-text-strong focus-visible:outline focus-visible:outline-border-focus"
+              title={entry.path}
+              onClick={() => setPath(entry.path)}
+            >{entry.path}</button>
+          )}</For>
+        </div>
         <Show when={path()} keyed>
           {(file) => <MemoryEditor id={props.id} api={props.api} path={file} />}
         </Show>

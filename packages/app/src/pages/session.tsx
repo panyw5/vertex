@@ -106,6 +106,8 @@ import { syncSessionModel } from "@/pages/session/session-model-helpers"
 import { createReviewDataService } from "@/pages/session/review-data-service"
 import { DraftWorkspaceReview } from "@/pages/session/draft-workspace-review"
 import { SessionSidePanel } from "@/pages/session/session-side-panel"
+import { AssistantSessionHeader, AssistantSessionPanels, assistantSessionHref } from "@/pages/assistant/session-extras"
+import { useAssistants } from "@/context/assistant/store"
 import { SessionUserMessageRail, type SessionUserMessageEntry } from "@/pages/session/session-user-message-rail"
 import { EmptyForkNotice } from "@/components/session-graph/empty-fork-notice"
 import { ForkMap } from "@/components/session-graph/fork-map"
@@ -285,7 +287,38 @@ export default function Page() {
   const desktopFileTreeOpen = createMemo(() => isDesktop() && layout.fileTree.opened())
   const desktopWidePanelOpen = createMemo(() => isDesktop() && layout.rightPanel.wide())
   // Use the same geometry as the sidebar so a newly added panel cannot overflow the workspace.
-  const sessionPanelWidth = createMemo(() => (isDesktop() ? layout.rightPanel.sessionWidth() : "100%"))
+  const assistants = useAssistants()
+  const assistant = createMemo(() => params.id ? assistants.state.list.find((item) => item.directory === sdk.directory) : undefined)
+  const assistantScope = createMemo(() => {
+    const item = assistant()
+    const api = assistants.api()
+    return item?.brain && api ? { id: item.id, api } : undefined
+  }, undefined, { equals: (a, b) => a?.id === b?.id && a?.api === b?.api })
+  createEffect(() => {
+    const item = assistant()
+    if (!item) return
+    if (!item.currentSessionID) {
+      navigate(`/assistant/${encodeURIComponent(item.id)}`, { replace: true })
+    } else if (item.currentSessionID !== params.id) {
+      navigate(assistantSessionHref({ directory: item.directory, sessionID: item.currentSessionID }), { replace: true })
+    }
+  })
+  onCleanup(assistants.listen((event) => {
+    if (event.type !== "assistant.event") return
+    const item = assistant()
+    const entry = event.properties.event
+    if (item?.id !== event.properties.assistantID || entry.sessionID !== params.id || entry.kind !== "notice") return
+    if (entry.data && typeof entry.data === "object" && "reason" in entry.data && entry.data.reason === "resume-impossible") {
+      navigate(`/assistant/${encodeURIComponent(item.id)}`, { replace: true })
+    }
+  }))
+  const assistantDock = () => !!assistantScope() && isDesktop() && !layout.rightPanel.opened()
+  const assistantPanels = () => (
+    <Show when={assistantScope()} keyed>
+      {(scope) => <Show when={assistant()}>{(item) => <AssistantSessionPanels assistant={item()} api={scope.api} />}</Show>}
+    </Show>
+  )
+  const sessionPanelWidth = createMemo(() => assistantDock() ? "calc(100% - min(21rem, 34%))" : isDesktop() ? layout.rightPanel.sessionWidth() : "100%")
   const centered = createMemo(() => isDesktop() && !desktopWidePanelOpen())
   // Gap between the panel edges and the centered content column, measured off
   // the rendered timeline rows. Drives the rail mark lengths, the content's
@@ -3747,6 +3780,11 @@ export default function Page() {
       left={railPadLeft()}
       right={statusPadRight()}
       header={<StatusPopover />}
+      identity={
+        <Show when={assistantScope()} keyed>
+          {(scope) => <Show when={assistant()}>{(item) => <AssistantSessionHeader assistant={item()} api={scope.api} />}</Show>}
+        </Show>
+      }
       projectTask={
         <Show when={platform.platform !== "desktop"}>
           <SessionProjectTaskMount variant="icon" sessionID={params.id} />
@@ -3771,7 +3809,7 @@ export default function Page() {
                 classes={{ button: "w-full" }}
                 onClick={() => setStore("mobileTab", "changes")}
               >
-                {hasReview()
+                {assistantScope() ? language.t("assistant.title") : hasReview()
                   ? language.t("session.review.filesChanged", { count: reviewCount() })
                   : language.t("session.review.change.other")}
               </Tabs.Trigger>
@@ -3851,7 +3889,7 @@ export default function Page() {
                   <Show when={timelineKey()}>
                     <Show when={mobileChanges()}>
                       <div class="relative h-full overflow-hidden">
-                        {reviewContent({
+                        {assistantScope() ? assistantPanels() : reviewContent({
                           diffStyle: "unified",
                           classes: { root: "pb-8", header: "px-4", container: "px-4" },
                           loadingClass: "px-4 py-4 text-text-weak",
@@ -4113,6 +4151,7 @@ export default function Page() {
       }
       side={
         <SessionSidePanel
+          assistant={assistantDock() ? assistantPanels() : undefined}
           isDesktop={isDesktop}
           canReview={canReview}
           draftReviewPanel={() => (

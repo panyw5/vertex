@@ -1,5 +1,6 @@
 import { and, eq, isNull, or } from "drizzle-orm"
-import { Database } from "@/storage/db"
+import { Database, sql } from "@/storage/db"
+import { AssistantTable } from "@/assistant/assistant.sql"
 import { toLogicalPath } from "@opencode-ai/core/util/path"
 import { directorySqlEq } from "@/util/directory-sql"
 import { ProjectTable } from "./project.sql"
@@ -1111,6 +1112,7 @@ export function list() {
     db
       .select()
       .from(ProjectTable)
+      .where(sql`not exists (select 1 from ${AssistantTable} where ${AssistantTable.directory} = ${ProjectTable.worktree})`)
       .all()
       .map((row) => fromRow(row)),
   )

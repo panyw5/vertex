@@ -73,6 +73,7 @@ import {
 } from "@/tool/consult-mention"
 import { SessionChannel } from "@/agent-backend/channel"
 import { buildAssistantMentionGuidance, parseAssistantMention } from "@/tool/assistant-mention"
+import { run as runBrainPrompt } from "@/assistant/brain-prompt"
 import { SessionRunState } from "./run-state"
 import * as RunScope from "./run-scope"
 import * as RunRequest from "./run-request"
@@ -2348,9 +2349,10 @@ export const layer = Layer.effect(
            : ""
          if (guidance) log.info("injecting assistant delegation guidance for ACP prompt", { sessionID: input.sessionID })
          // ACP only forwards non-synthetic text. Supply the instruction at the prompt entry point.
-         return yield* channel.prompt(guidance
-           ? { ...input, parts: [...input.parts, { type: "text", text: guidance }] }
-           : input, {
+         const channelInput: PromptInput = guidance
+            ? { ...input, parts: [...input.parts, { type: "text", text: guidance }] }
+            : input
+         const send = (request: PromptInput) => channel.prompt(request, {
           onTurnStart: ({ providerID, modelID, replaceable }) =>
             Effect.gen(function* () {
               const current = yield* sessions.get(input.sessionID).pipe(Effect.option)
@@ -2379,6 +2381,7 @@ export const layer = Layer.effect(
               }).pipe(Effect.ignore, Effect.forkIn(scope))
             }),
         })
+        return yield* (existing.channel.kind === "acp" ? runBrainPrompt(sessions, existing, channelInput, send) : send(channelInput))
       }
       return yield* RunScope.execute(input.sessionID, "native", prepareNative(input))
     })

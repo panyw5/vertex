@@ -1,6 +1,6 @@
 import * as fs from "node:fs/promises"
 import path from "node:path"
-import { Cause, Context, Effect, Exit, Fiber, Layer, Schema, Scope, Semaphore } from "effect"
+import { Context, Effect, Exit, Fiber, Layer, Schema, Scope, Semaphore } from "effect"
 import { ulid } from "ulid"
 import * as Log from "@opencode-ai/core/util/log"
 import { Global } from "@/global"
@@ -16,7 +16,7 @@ import { SessionPrompt, type PromptInput } from "@/session/prompt"
 import { MessageID, type SessionID } from "@/session/schema"
 import { makeRuntime } from "@/effect/run-service"
 import { resolveAdvisorConfig } from "@/tool/external-cli"
-import { AcpChannelError } from "@/agent-backend/channel-error"
+import { append, hideLegacyHandoff, resumeLost } from "./brain-prompt"
 import { Event, publish } from "./event"
 import * as Memory from "./memory"
 import * as Store from "./repository"
@@ -25,7 +25,6 @@ import {
   AssistantWorkID,
   defaults,
   type Assistant,
-  type AssistantEvent,
   type AssistantWork,
   type Binding,
   type CreateInput,
@@ -53,16 +52,6 @@ type Row = NonNullable<ReturnType<typeof Store.get>>
 const getRow = Effect.fn("Assistant.getRow")(function* (id: AssistantID) {
   return Store.get(id) ?? (yield* missing("Assistant not found"))
 })
-const append = (
-  assistantID: AssistantID,
-  kind: AssistantEvent["kind"],
-  data: AssistantEvent["data"],
-  sessionID?: SessionID,
-  messageID?: MessageID,
-) => {
-  const event = Store.append({ assistantID, kind, data, sessionID, messageID })
-  publish(Event.Timeline, { assistantID, event })
-}
 const terminal = new Set<AssistantWork["status"]>(["done", "failed", "canceled"])
 const msg = (text: string) => [{ type: "text" as const, text }]
 
@@ -83,14 +72,14 @@ const make = Effect.gen(function* () {
   >()
   const workFibers = new Map<AssistantWorkID, Fiber.Fiber<void, never>>()
   const workSessions = new Map<string, { work: AssistantWork; failed: boolean }>()
-  const resumeLost = new Set<SessionID>()
+  const activeTurns = new Set<string>()
   const waiting = new Map<string, Set<string>>()
   const status = (row: Row): Assistant["status"] =>
     !row.brain
       ? "unconfigured"
       : row.current_session_id && waiting.get(row.current_session_id)?.size
         ? "waiting"
-        : brain.get(row.id)?.fiber
+        : brain.get(row.id)?.fiber || (row.current_session_id && activeTurns.has(row.current_session_id))
           ? "replying"
           : "idle"
   const response = (row: Row) => Store.info(row, status(row))
@@ -140,7 +129,10 @@ const make = Effect.gen(function* () {
         ids.add(p.id)
         waiting.set(p.sessionID, ids)
       } else if (payload.type === "session.status") {
-        if (p.status?.type === "idle") waiting.delete(p.sessionID)
+        if (p.status?.type === "idle") {
+          waiting.delete(p.sessionID)
+          activeTurns.delete(p.sessionID)
+        } else if (p.status?.type === "busy" || p.status?.type === "retry") activeTurns.add(p.sessionID)
       } else waiting.get(p.sessionID)?.delete(p.requestID)
       updated(row)
     }
@@ -202,6 +194,7 @@ const make = Effect.gen(function* () {
       const sid = row.current_session_id
       yield* inDirectory(row.directory, prompts.cancel(sid)).pipe(Effect.ignore)
       waiting.delete(sid)
+      activeTurns.delete(sid)
       log.info("brain session stopped", { assistantID: row.id, sessionID: sid, reason })
     }
     if (state?.fiber) yield* Fiber.interrupt(state.fiber)
@@ -234,66 +227,6 @@ const make = Effect.gen(function* () {
     )
   })
 
-  const handoff = Effect.fn("Assistant.handoff")(function* (row: Row) {
-    const read = (dir: string, file: string) =>
-      io(() => Memory.read(dir, file)).pipe(
-        Effect.map((x) => x.content),
-        Effect.orElseSucceed(() => ""),
-      )
-    const soul = yield* read(row.directory, "SOUL.md")
-    const rules = yield* read(row.directory, "AGENTS.md")
-    const primary = row.is_primary ? row : Store.list().find((r) => r.is_primary)
-    const user = primary ? yield* read(primary.directory, "USER.md") : ""
-    const index = yield* read(row.directory, "MEMORY.md")
-    const head = Buffer.from(index.split(/\r?\n/).slice(0, 200).join("\n"))
-      .subarray(0, 25 * 1024)
-      .toString("utf8")
-      .replace(/\uFFFD$/, "")
-    const open = Store.listWork(row.id)
-      .filter((w) => !terminal.has(w.status))
-      .slice(0, 12)
-    return [
-      "[Assistant handoff]",
-      `SOUL.md\n${soul}`,
-      `AGENTS.md\n${rules}`,
-      `USER.md\n${row.is_primary ? user : user.slice(0, 4000)}`,
-      `MEMORY.md\n${head}`,
-      `Open work\n${open.map((w) => `${w.id} (${w.status}): ${w.task.slice(0, 160)}`).join("\n")}`,
-      "[/Assistant handoff]",
-    ]
-      .join("\n\n")
-      .slice(0, row.settings.handoffBudget)
-  })
-
-  const turn = Effect.fn("Assistant.brainTurn")(function* (
-    row: Row,
-    input: { sessionID: SessionID; messageID: MessageID; parts: PromptInput["parts"] },
-  ) {
-    const { sessionID, messageID } = input
-    const before = (yield* sessions.get(sessionID)).channel?.acpSessionID
-    const previous = yield* sessions.messages({ sessionID, limit: 1 })
-    const parts = previous.length ? input.parts : [...msg(yield* handoff(row)), ...input.parts]
-    log.info("brain prompt sent", { assistantID: row.id, sessionID, messageID })
-    const outcome = yield* Effect.exit(inDirectory(row.directory, prompts.prompt({ sessionID, messageID, parts })))
-    const after = (yield* sessions.get(sessionID)).channel?.acpSessionID
-    const failure = Exit.isFailure(outcome) ? Cause.squash(outcome.cause) : undefined
-    if (
-      before &&
-      ((after && after !== before) ||
-        (failure instanceof AcpChannelError && failure.stage === "start" && failure.reason === "adapter_error"))
-    ) {
-      resumeLost.add(sessionID)
-      append(row.id, "notice", { reason: "resume-impossible" }, sessionID)
-    }
-    const messages = yield* sessions.messages({ sessionID }).pipe(Effect.orElseSucceed(() => []))
-    if (messages.some((m) => m.info.id === messageID)) append(row.id, "message", { role: "user" }, sessionID, messageID)
-    for (const { info } of messages)
-      if (info.role === "assistant" && info.parentID === messageID) {
-        append(row.id, "message", { role: "assistant" }, sessionID, info.id)
-      }
-    if (Exit.isFailure(outcome)) append(row.id, "notice", { reason: "brain-turn-failed" }, sessionID)
-  })
-
   const commit = Effect.fn("Assistant.commitMemory")(function* (row: Row, sessionID?: SessionID) {
     const hash = yield* Effect.promise(() => Memory.commit(row.directory, "Update assistant memory"))
     if (hash) append(row.id, "memory", { commit: hash }, sessionID)
@@ -307,12 +240,7 @@ const make = Effect.gen(function* () {
       if (!next) return
       const row = Store.get(id)
       if (!row || row.current_session_id !== next.sessionID) continue
-      yield* turn(row, next).pipe(
-        Effect.catchCause(() =>
-          Effect.sync(() => append(id, "notice", { reason: "brain-turn-failed" }, next.sessionID)),
-        ),
-        Effect.ensuring(commit(row, next.sessionID)),
-      )
+      yield* inDirectory(row.directory, prompts.prompt(next)).pipe(Effect.ignoreCause({ log: true }))
     }
   })
 
@@ -464,6 +392,14 @@ const make = Effect.gen(function* () {
       ),
     timeline: (id: AssistantID, before?: number, limit?: number) =>
       getRow(id).pipe(Effect.map(() => Store.timeline(id, before, limit))),
+    session: (id: AssistantID) => mutations.withPermit(Effect.gen(function* () {
+      const row = yield* ensure(yield* getRow(id))
+      const sessionID = row.current_session_id
+      if (!sessionID) return yield* bad("Assistant brain session unavailable")
+      yield* inDirectory(row.directory, hideLegacyHandoff(sessions, sessionID))
+      log.info("brain session opened", { assistantID: id, sessionID, generation: row.generation })
+      return { sessionID, directory: row.directory }
+    })),
     prompt: (id: AssistantID, parts: PromptInput["parts"]) =>
       mutations.withPermit(
         Effect.gen(function* () {

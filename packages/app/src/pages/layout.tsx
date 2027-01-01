@@ -32,6 +32,7 @@ import {
 import { collectMissingAncestorTabs } from "@/components/session/session-bar-parent"
 import { createSessionContentGap } from "@/pages/session/session-content-gap"
 import { useGlobalSync } from "@/context/global-sync"
+import { useAssistants } from "@/context/assistant/store"
 import { onSessionLifecycle } from "@/context/global-sync/session-lifecycle"
 import { Persist, persisted } from "@/utils/persist"
 import { base64Encode } from "@opencode-ai/core/util/encode"
@@ -328,6 +329,8 @@ export default function Layout(props: ParentProps) {
   const params = useParams()
   const globalSDK = useGlobalSDK()
   const globalSync = useGlobalSync()
+  const assistants = useAssistants()
+  const assistantDirectory = (directory: string) => assistants.state.list.some((item) => workspaceKey(item.directory) === workspaceKey(directory))
   const layout = useLayout()
   const layoutReady = createMemo(() => layout.ready())
   const platform = usePlatform()
@@ -725,7 +728,7 @@ export default function Layout(props: ParentProps) {
         const quickAssistantDirectory = globalSync.data.path.config
           ? workspaceKey(joinPath(globalSync.data.path.config, QUICK_ASSISTANT_DIR))
           : ""
-        if (quickAssistantDirectory && workspaceKey(directory) === quickAssistantDirectory) return
+        if ((quickAssistantDirectory && workspaceKey(directory) === quickAssistantDirectory) || assistantDirectory(directory)) return
         const props = e.details.properties
         if (e.details.type === "permission.asked" && permission.autoResponds(e.details.properties, directory)) {
           console.debug(`[notification] skipped automatic permission session=${props.sessionID} request=${props.id}`)
@@ -932,11 +935,11 @@ export default function Layout(props: ParentProps) {
 
   createEffect(
     on(
-      () => [pageReady(), globalSync.data.ready, routeDir()] as const,
-      ([ready, globalReady, directory]) => {
+      () => [pageReady(), globalSync.data.ready, routeDir(), assistantDirectory(routeDir())] as const,
+      ([ready, globalReady, directory, assistant]) => {
         // Channel config arrives with the global bootstrap. Waiting prevents an
         // IM work directory from being persisted as an ordinary project first.
-        if (!ready || !globalReady || !directory) return
+        if (!ready || !globalReady || !directory || assistant) return
         const im = findImChannelByDirectory(
           directory,
           globalSync.data.config.channels,
@@ -3679,11 +3682,11 @@ export default function Layout(props: ParentProps) {
           sessionTabs.observeRoute({ directory: dir ?? "", session: false, pathname, href, state: location.state })
           return
         }
-        if (root && server.projects.last() !== root) server.projects.touch(root)
-
         const quickAssistant = globalSync.data.path.config
           ? workspaceKey(joinPath(globalSync.data.path.config, QUICK_ASSISTANT_DIR))
           : ""
+        const hidden = workspaceKey(dir) === quickAssistant || assistantDirectory(dir)
+        if (!hidden && root && server.projects.last() !== root) server.projects.touch(root)
         if (!id) {
           const explicit = layout.sessionBar
             .drafts()
@@ -3698,7 +3701,7 @@ export default function Layout(props: ParentProps) {
           }
           sessionTabs.observeRoute(
             { directory: dir, draftID, session: true },
-            { root, hidden: workspaceKey(dir) === quickAssistant },
+            { root, hidden },
           )
           return
         }
@@ -3711,10 +3714,10 @@ export default function Layout(props: ParentProps) {
             title: session?.title,
             parentID: session ? (session.parentID ?? null) : undefined,
             root,
-            hidden: workspaceKey(dir) === quickAssistant,
+            hidden,
           },
         )
-        if (workspaceKey(dir) === quickAssistant) return
+        if (hidden) return
         if (session?.parentID) openAncestorSessionTabs(dir, session.parentID, child.session)
         else if (!session) {
           // Defer by one microtask so the child Session page's route effect can

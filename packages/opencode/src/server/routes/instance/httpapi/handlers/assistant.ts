@@ -22,6 +22,7 @@ export const assistantHandlers = HttpApiBuilder.group(InstanceHttpApi, "assistan
       .handle("update", ({ params, payload }) => transport(service.update(params.id, payload)))
       .handle("remove", ({ params }) => transport(service.remove(params.id)))
       .handle("timeline", ({ params, query }) => transport(service.timeline(params.id, query.before, query.limit)))
+      .handle("session", ({ params }) => transport(service.session(params.id)))
       .handle("prompt", ({ params, payload }) => transport(service.prompt(params.id, payload.parts)))
       .handle("stop", ({ params }) => transport(service.stop(params.id)))
       .handle("rotate", ({ params, payload }) => transport(service.rotate(params.id, payload.reason)))

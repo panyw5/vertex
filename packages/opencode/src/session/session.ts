@@ -12,6 +12,8 @@ import type { ProviderMetadata, Usage } from "@opencode-ai/llm"
 import { InstallationVersion } from "@opencode-ai/core/installation/version"
 
 import { Database } from "@/storage/db"
+import { projectPart as projectBrainPart } from "@/assistant/brain-prompt"
+import { AssistantSessionTable } from "@/assistant/assistant.sql"
 import { NotFoundError } from "@/storage/storage"
 import { eq } from "drizzle-orm"
 import { and } from "drizzle-orm"
@@ -911,7 +913,7 @@ export const layer: Layer.Layer<
       Effect.gen(function* () {
         yield* sync.run(MessageV2.Event.PartUpdated, {
           sessionID: part.sessionID,
-          part: structuredClone(part),
+          part: structuredClone(projectBrainPart(part)),
           time: Date.now(),
         })
         if (part.type === "tool" && part.state.status === "error") {
@@ -1508,7 +1510,7 @@ function* listByProject(
   console.log(
     `[session.listByProject] input projectID=${input.projectID} locationID=${input.locationID} directory=${input.directory} path=${input.path} scope=${input.scope} roots=${input.roots} start=${input.start} limit=${input.limit}`,
   )
-  const conditions = [eq(SessionTable.project_id, input.projectID)]
+  const conditions = [eq(SessionTable.project_id, input.projectID), ordinarySession]
   if (input.locationID) conditions.push(eq(SessionTable.location_id, input.locationID))
 
   if (input.workspaceID) {
@@ -1570,6 +1572,8 @@ function* listByProject(
   }
 }
 
+const ordinarySession = sql`not exists (select 1 from ${AssistantSessionTable} where ${AssistantSessionTable.session_id} = ${SessionTable.id})`
+
 export function* listGlobal(input?: {
   directory?: string
   locationID?: LocationID
@@ -1581,7 +1585,7 @@ export function* listGlobal(input?: {
   archived?: boolean
   favorited?: boolean
 }) {
-  const conditions: SQL[] = []
+  const conditions: SQL[] = [ordinarySession]
 
   if (input?.locationID) {
     conditions.push(eq(SessionTable.location_id, input.locationID))

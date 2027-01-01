@@ -6,8 +6,8 @@ import { usePlatform } from "@/context/platform"
 import { ServerConnection, useServer } from "@/context/server"
 import { mainDomain } from "@/context/server/routing"
 import { createSdkForServer } from "@/utils/server"
-import { createAssistantApi, type Assistant, type AssistantBusEvent, type AssistantEvent, type AssistantWork } from "./api"
-import { mergeTimeline, mergeWork, updateAssistants } from "./reducers"
+import { createAssistantApi, type Assistant, type AssistantBusEvent, type AssistantWork } from "./api"
+import { mergeWork, updateAssistants } from "./reducers"
 
 type Listener = (event: AssistantBusEvent) => void
 const busTypes = new Set(["assistant.updated", "assistant.deleted", "assistant.event", "assistant.work.updated"])
@@ -98,89 +98,27 @@ export function useAssistants() {
   return store
 }
 
-// The page owns this cache. A keyed mount keeps cursors, drafts and in-flight
-// results isolated when switching either assistants or regular servers.
-export function useAssistantPage(id: string, api: ReturnType<typeof createAssistantApi>) {
+export function useAssistantWork(id: string, api: ReturnType<typeof createAssistantApi>) {
   const store = useAssistants()
-  const [state, setState] = createStore({
-    selected: undefined as Assistant | undefined,
-    deleted: false,
-    events: [] as AssistantEvent[],
-    work: [] as AssistantWork[],
-    more: false,
-    loading: true,
-    timelineLoading: true,
-    workLoading: true,
-    error: undefined as unknown,
-    timelineError: undefined as unknown,
-    workError: undefined as unknown,
-  })
-  let cursor: number | undefined
-  let selectedRevision = 0
+  const [state, setState] = createStore({ items: [] as AssistantWork[], loading: true, error: undefined as unknown })
   let disposed = false
   onCleanup(() => { disposed = true })
   onCleanup(store.listen((event) => {
-    if (event.type === "assistant.updated" && event.properties.assistant.id === id) {
-      const assistant = event.properties.assistant
-      if (state.selected && state.selected.time.updated > assistant.time.updated) return
-      selectedRevision++
-      setState({ selected: assistant, error: undefined })
-    }
-    if (event.type === "assistant.deleted" && event.properties.id === id) {
-      selectedRevision++
-      setState({ deleted: true, selected: undefined })
-    }
-    if (event.type === "assistant.event" && event.properties.assistantID === id) {
-      setState("events", (list) => reconcile(mergeTimeline(list, [event.properties.event]))(list))
-    }
     if (event.type === "assistant.work.updated" && event.properties.work.assistantID === id) {
-      setState("work", (list) => reconcile(mergeWork(list, [event.properties.work]))(list))
+      setState("items", (list) => reconcile(mergeWork(list, [event.properties.work]))(list))
     }
   }))
-
   const load = async () => {
-    const revision = selectedRevision
     setState({ loading: true, error: undefined })
     try {
-      const selected = await api.get(id)
-      if (!disposed && revision === selectedRevision) setState("selected", selected)
+      const items = await api.work(id)
+      if (!disposed) setState("items", (list) => reconcile(mergeWork(items, list))(list))
     } catch (error) {
-      if (!disposed && revision === selectedRevision) setState("error", error)
+      if (!disposed) setState("error", error)
     } finally {
       if (!disposed) setState("loading", false)
     }
   }
-  let timelineRequest = 0
-  const timeline = async (older = false) => {
-    const request = ++timelineRequest
-    setState({ timelineLoading: true, timelineError: undefined })
-    try {
-      const page = await api.timeline(id, older ? cursor : undefined)
-      if (disposed) return
-      // Keep the oldest fetched cursor even when refreshing the newest page.
-      const first = page.events[0]?.seq
-      if (older || cursor === undefined) setState("more", page.more && first !== undefined)
-      if (first !== undefined) cursor = Math.min(cursor ?? first, first)
-      setState("events", (list) => reconcile(mergeTimeline(list, page.events))(list))
-    } catch (error) {
-      if (!disposed && request === timelineRequest) setState("timelineError", error)
-    } finally {
-      if (!disposed && request === timelineRequest) setState("timelineLoading", false)
-    }
-  }
-  const work = async () => {
-    setState({ workLoading: true, workError: undefined })
-    try {
-      const items = await api.work(id)
-      if (!disposed) setState("work", (list) => reconcile(mergeWork(items, list))(list))
-    } catch (error) {
-      if (!disposed) setState("workError", error)
-    } finally {
-      if (!disposed) setState("workLoading", false)
-    }
-  }
   void load()
-  void timeline()
-  void work()
-  return { state, load, timeline, work }
+  return { state, load }
 }

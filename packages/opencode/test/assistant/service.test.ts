@@ -22,6 +22,8 @@ const it = testEffect(
       ]),
     ),
     Session.defaultLayer,
+    SessionPrompt.defaultLayer,
+    LocationLifecycle.defaultLayer,
     Config.defaultLayer,
     ToolRegistry.defaultLayer,
   ).pipe(Layer.provideMerge(testInstanceStoreLayer)),
@@ -54,7 +56,12 @@ it.instance(
         work: "same-as-brain",
       })
       yield* Effect.addFinalizer(() => assistant.remove(primary.id).pipe(Effect.ignore))
+      const target = yield* assistant.session(primary.id)
+      expect(target.directory).toBe(primary.directory)
+      expect(yield* assistant.session(primary.id)).toEqual(target)
+      expect(yield* sessions.messages({ sessionID: target.sessionID })).toEqual([])
       const first = yield* assistant.prompt(primary.id, [{ type: "text", text: "model" }])
+      expect(first.sessionID).toBe(target.sessionID)
       const second = yield* assistant.prompt(primary.id, [{ type: "text", text: "model" }])
       expect(second.sessionID).toBe(first.sessionID)
       expect(requireBrain(first.sessionID)).toBe(primary.id)
@@ -72,7 +79,8 @@ it.instance(
         "15 seconds",
       )
       const messages = yield* sessions.messages({ sessionID: first.sessionID })
-      expect(messages[0]?.parts.some((p) => p.type === "text" && p.text.includes("[Assistant handoff]"))).toBe(true)
+      expect(messages[0]?.parts).toContainEqual(expect.objectContaining({ type: "text", synthetic: true, text: expect.stringContaining("[Assistant handoff]") }))
+      expect([...Session.listGlobal()].some((session) => session.id === target.sessionID)).toBe(false)
       expect(
         messages
           .find((m) => m.info.id === second.messageID)
@@ -82,6 +90,17 @@ it.instance(
       expect(rotated.generation).toBe(2)
       expect(rotated.currentSessionID).not.toBe(first.sessionID)
       expect(() => requireBrain(first.sessionID)).toThrow()
+      const next = yield* assistant.session(primary.id)
+      expect(next.sessionID).toBe(rotated.currentSessionID)
+      const prompts = yield* SessionPrompt.Service
+      const lifecycle = yield* LocationLifecycle.Service
+      const reply = yield* lifecycle.provide({ directory: next.directory, purpose: "session-run" },
+        prompts.prompt({ sessionID: next.sessionID, parts: [{ type: "text", text: "model" }] }),
+      )
+      expect(reply.info.role).toBe("assistant")
+      const direct = yield* sessions.messages({ sessionID: next.sessionID })
+      expect(direct[0]?.parts).toContainEqual(expect.objectContaining({ type: "text", synthetic: true, text: expect.stringContaining("[Assistant handoff]") }))
+      expect((yield* assistant.timeline(primary.id)).events.some((event) => event.messageID === reply.info.id)).toBe(true)
       expect((yield* assistant.timeline(primary.id)).events.filter((e) => e.kind === "session_boundary")).toHaveLength(
         2,
       )

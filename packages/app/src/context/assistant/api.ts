@@ -112,6 +112,7 @@ export function createAssistantApi(options: { server: ServerConnection.HttpBase;
     },
     create: (body: AssistantCreate) => request<Assistant>("POST", "", body),
     get: (id: string) => request<Assistant>("GET", at(id)),
+    session: (id: string) => request<{ sessionID: string; directory: string }>("POST", `${at(id)}/session`),
     patch: (id: string, body: AssistantPatch) => request<Assistant>("PATCH", at(id), body),
     delete: (id: string) => request<boolean>("DELETE", at(id)),
     timeline: (id: string, before?: number, limit = 50) => request<TimelinePage>("GET", `${at(id)}/timeline`, undefined, { before, limit: Math.min(100, limit) }),

@@ -47,6 +47,11 @@ export const AssistantApi = HttpApi.make("assistant").add(
         },
         success: Schema.Struct({ events: Schema.Array(AssistantEvent), more: Schema.Boolean }),
       }).annotateMerge(operation("timeline")),
+      Endpoint.post("session", `${byID}/session`, {
+        params,
+        error,
+        success: Schema.Struct({ sessionID: SessionID, directory: Schema.String }),
+      }).annotateMerge(operation("session")),
       Endpoint.post("prompt", `${byID}/prompt`, {
         params,
         error,

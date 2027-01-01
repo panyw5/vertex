@@ -56,6 +56,7 @@ type FrameProps = {
   onHover: (event: MouseEvent) => void
   onContextMenu: (event: MouseEvent) => void
   header: JSX.Element
+  identity?: JSX.Element
   projectTask?: JSX.Element
   activeTerminal: () => string | undefined
   mobile: JSX.Element
@@ -269,6 +270,7 @@ export function createSessionViews() {
             activeTerminal={() => frame()?.activeTerminal()}
           />
         </Show>
+        {frame()?.identity}
         <div data-slot="session-workspace" class="flex-1 min-h-0 flex flex-col md:flex-row">
           {frame()?.mobile}
           <div
@@ -360,6 +362,7 @@ export function SessionFrame(props: FrameProps) {
   // mergeProps so it cannot recreate a hidden component under the outer shell.
   const [slots, rest] = splitProps(props, [
     "header",
+    "identity",
     "projectTask",
     "mobile",
     "overlay",
@@ -369,6 +372,7 @@ export function SessionFrame(props: FrameProps) {
     "footer",
   ])
   const header = children(() => slots.header)
+  const identity = children(() => slots.identity)
   const projectTask = children(() => slots.projectTask)
   const mobile = children(() => slots.mobile)
   const overlay = children(() => slots.overlay)
@@ -379,6 +383,9 @@ export function SessionFrame(props: FrameProps) {
   const frame = mergeProps(rest, {
     get header() {
       return header()
+    },
+    get identity() {
+      return identity()
     },
     get projectTask() {
       return projectTask()
