@@ -1,4 +1,4 @@
-import { splitProps, type JSX } from "solid-js"
+import { createSignal, splitProps, type JSX } from "solid-js"
 
 export interface ResizeHandleProps extends Omit<JSX.HTMLAttributes<HTMLDivElement>, "onResize"> {
   direction: "horizontal" | "vertical"
@@ -27,8 +27,12 @@ export function ResizeHandle(props: ResizeHandleProps) {
     "classList",
   ])
 
+  const [resizing, setResizing] = createSignal(false)
+
   const handleMouseDown = (e: MouseEvent) => {
     e.preventDefault()
+    setResizing(true)
+    if (import.meta.env.DEV) console.debug("[resize-handle] start", local.direction, local.size)
     const edge = local.edge ?? (local.direction === "vertical" ? "start" : "end")
     const start = local.direction === "horizontal" ? e.clientX : e.clientY
     const startSize = local.size
@@ -67,6 +71,8 @@ export function ResizeHandle(props: ResizeHandleProps) {
     }
 
     const onMouseUp = () => {
+      setResizing(false)
+      window.removeEventListener("blur", onMouseUp)
       document.body.style.userSelect = ""
       document.body.style.overflow = ""
       document.removeEventListener("mousemove", onMouseMove)
@@ -82,6 +88,7 @@ export function ResizeHandle(props: ResizeHandleProps) {
       const clamped = Math.min(local.max, Math.max(local.min, current))
       const snapped = Math.round(clamped / step) * step
       local.onResize(snapped)
+      if (import.meta.env.DEV) console.debug("[resize-handle] end", local.direction, snapped)
       local.onResizeEnd?.(snapped)
 
       const threshold = local.collapseThreshold ?? 0
@@ -92,12 +99,14 @@ export function ResizeHandle(props: ResizeHandleProps) {
 
     document.addEventListener("mousemove", onMouseMove)
     document.addEventListener("mouseup", onMouseUp)
+    window.addEventListener("blur", onMouseUp)
   }
 
   return (
     <div
       {...rest}
       data-component="resize-handle"
+      data-resizing={resizing() || undefined}
       data-direction={local.direction}
       data-edge={local.edge ?? (local.direction === "vertical" ? "start" : "end")}
       classList={{

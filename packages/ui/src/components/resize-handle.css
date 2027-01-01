@@ -5,12 +5,19 @@
   &::after {
     content: "";
     position: absolute;
+    background-color: var(--border-interactive-base);
     opacity: 0;
-    transition: opacity 0.15s ease-in-out;
+    transition: opacity 120ms ease-in-out;
   }
 
-  &:hover::after,
-  &:active::after {
+  &:hover::after {
+    opacity: 1;
+    transition-delay: 150ms;
+  }
+
+  &:active::after,
+  &[data-resizing]::after {
+    transition: none;
     opacity: 1;
   }
 
@@ -28,10 +35,14 @@
     }
 
     &::after {
-      width: 3px;
+      width: 2px;
       inset-block: 0;
       inset-inline-start: 50%;
-      transform: translateX(-50%);
+    }
+
+    &[data-edge="end"]::after {
+      inset-inline-start: auto;
+      inset-inline-end: 50%;
     }
   }
 
@@ -49,10 +60,14 @@
     }
 
     &::after {
-      height: 3px;
+      height: 2px;
       inset-inline: 0;
       inset-block-start: 50%;
-      transform: translateY(-50%);
+    }
+
+    &[data-edge="end"]::after {
+      inset-block-start: auto;
+      inset-block-end: 50%;
     }
   }
 }
