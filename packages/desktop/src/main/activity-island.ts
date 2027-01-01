@@ -129,9 +129,28 @@ export function wireActivityIsland(owner: BrowserWindow) {
       if (!owner.isDestroyed()) writeLog("window", `activity-island show-main settled ${describe()}`)
     }, 300)
   })
+  // The island is a non-activating panel: clicking it while Vertex is in the
+  // background makes it the key window without activating the app. A later
+  // Cmd+Tab then activates Vertex with the panel still key, so the first click
+  // on the main window is spent making it key. Hand key back to the main window
+  // on activation unless the pointer is currently over the island.
+  const onActive = () => {
+    setImmediate(() => {
+      if (owner.isDestroyed()) return
+      const panelKey = Boolean(panel && !panel.isDestroyed() && panel.isFocused())
+      writeLog("window", `activity-island app active panelKey=${panelKey} ${describe()}`)
+      if (!panelKey || !ignoring || !owner.isVisible() || owner.isMinimized()) return
+      owner.focus()
+      writeLog("window", `activity-island app active handed key to main ${describe()}`)
+    })
+  }
+  app.on("did-become-active", onActive)
   contents.on("did-start-navigation", (details) => {
     if (details.isMainFrame && !details.isSameDocument) panel?.destroy()
   })
   contents.on("render-process-gone", () => panel?.destroy())
-  owner.once("closed", () => panel?.destroy())
+  owner.once("closed", () => {
+    app.off("did-become-active", onActive)
+    panel?.destroy()
+  })
 }
