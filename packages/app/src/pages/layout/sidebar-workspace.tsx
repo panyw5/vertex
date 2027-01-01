@@ -27,7 +27,7 @@ import {
   sortedRootSessions,
   stripImChannelTitle,
   type SessionForkGroup,
-  type SessionGroupKey,
+  GROUP_LABEL_KEYS,
   workspaceKey,
 } from "./helpers"
 
@@ -244,14 +244,6 @@ const WorkspaceActions = (props: {
     </Show>
   </div>
 )
-
-const GROUP_LABEL_KEYS: Record<SessionGroupKey, string> = {
-  today: "sidebar.group.today",
-  yesterday: "sidebar.group.yesterday",
-  thisWeek: "sidebar.group.thisWeek",
-  thisMonth: "sidebar.group.thisMonth",
-  older: "sidebar.group.older",
-}
 
 function filterForkGroups(groups: readonly SessionForkGroup[], query: string): SessionForkGroup[] {
   const normalized = query.toLowerCase().trim()

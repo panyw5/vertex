@@ -455,29 +455,27 @@ const isPlainPrimaryMouse = (event: MouseEvent) =>
 
 const isPlainPrimaryPointer = (event: PointerEvent) => event.isPrimary && isPlainPrimaryMouse(event)
 
-const SessionRow = (props: {
-  session: Session
+export const SessionRow = (props: {
+  session: Pick<Session, "id" | "directory" | "title"> & { channel?: { advisor: string } }
+  href?: string
+  onOpen?: () => void
   mobile?: boolean
   dense?: boolean
   isFork?: boolean
   active?: boolean
-  tint: Accessor<string | undefined>
+  tint?: Accessor<string | undefined>
   isWorking: Accessor<boolean>
   hasPermissions: Accessor<boolean>
   hasError: Accessor<boolean>
   unseenCount: Accessor<number>
-  sidebarOpened: Accessor<boolean>
-  select: () => void
-  warmHover: () => void
-  warmPress: () => void
-  warmFocus: () => void
-  cancelHoverPrefetch: () => void
-  detail?: Accessor<boolean | undefined>
+  select?: () => void
+  warmPress?: () => void
+  warmFocus?: () => void
   reduced?: boolean
-  shimmer: Accessor<boolean>
-  editingTitle: Accessor<boolean>
-  InlineEditor: SessionInlineEditorComponent
-  renameSession: (next: string) => void
+  shimmer?: Accessor<boolean>
+  editingTitle?: Accessor<boolean>
+  InlineEditor?: SessionInlineEditorComponent
+  renameSession?: (next: string) => void
 }): JSX.Element => {
   const scheduled = createMemo(() => isScheduledSessionTitle(props.session.title))
   const titleSync = useGlobalSync()
@@ -489,7 +487,7 @@ const SessionRow = (props: {
       }) ?? props.session.title,
     ),
   )
-  const shimmering = createMemo(() => props.shimmer())
+  const shimmering = createMemo(() => !!props.shimmer?.())
   const language = useLanguage()
   const channelID = createMemo(() => props.session.channel?.advisor ?? NATIVE_CHANNEL_ID)
   const channelLabel = createMemo(() =>
@@ -519,23 +517,23 @@ const SessionRow = (props: {
 
   return (
     <A
-      href={`/${base64Encode(props.session.directory)}/session/${props.session.id}`}
-      draggable={props.editingTitle() ? "false" : undefined}
+      href={props.href ?? `/${base64Encode(props.session.directory)}/session/${props.session.id}`}
+      draggable={props.editingTitle?.() ? "false" : undefined}
       class={`flex items-center gap-1 min-w-0 w-full text-left focus:outline-none ${props.dense ? "py-0.5" : "py-1"}`}
       onPointerDown={(event) => {
         if (isPlainPrimaryPointer(event)) {
           startSessionProfile(props.session.id, "pointerdown")
-          props.select()
+          props.select?.()
         }
-        props.warmPress()
+        props.warmPress?.()
       }}
       onFocus={props.warmFocus}
       onClick={(event) => {
         if (isPlainPrimaryMouse(event)) {
           ensureSessionProfile(props.session.id, "click")
-          props.select()
+          props.onOpen?.()
+          props.select?.()
         }
-        if (props.sidebarOpened()) return
       }}
     >
       <div class="flex items-center gap-1 w-full">
@@ -543,7 +541,7 @@ const SessionRow = (props: {
           <div
             class="shrink-0 size-6 flex items-center justify-center"
             style={{
-              color: props.active ? "var(--sidebar-session-accent)" : (props.tint() ?? "var(--icon-interactive-base)"),
+              color: props.active ? "var(--sidebar-session-accent)" : (props.tint?.() ?? "var(--icon-interactive-base)"),
             }}
           >
             <Switch>
@@ -587,7 +585,8 @@ const SessionRow = (props: {
           />
         </Show>
         <Show
-          when={props.editingTitle()}
+          keyed
+          when={props.editingTitle?.() && props.InlineEditor}
           fallback={
             <span
               ref={(el) => {
@@ -607,16 +606,18 @@ const SessionRow = (props: {
             </span>
           }
         >
-          <props.InlineEditor
-            id={`session:${props.session.id}`}
-            value={displayTitle}
-            onSave={props.renameSession}
-            class="text-16-medium grow-1 min-w-0 w-full bg-transparent outline-none border-none p-0"
-            displayClass="text-16-medium grow-1 min-w-0 overflow-hidden text-ellipsis truncate"
-            editing
-            stopPropagation
-            openOnDblClick={false}
-          />
+          {(InlineEditor) => (
+            <InlineEditor
+              id={`session:${props.session.id}`}
+              value={displayTitle}
+              onSave={(next) => props.renameSession?.(next)}
+              class="text-16-medium grow-1 min-w-0 w-full bg-transparent outline-none border-none p-0"
+              displayClass="text-16-medium grow-1 min-w-0 overflow-hidden text-ellipsis truncate"
+              editing
+              stopPropagation
+              openOnDblClick={false}
+            />
+          )}
         </Show>
       </div>
     </A>
@@ -1158,16 +1159,12 @@ export const SessionItem = (props: SessionItemProps): JSX.Element => {
       hasPermissions={hasPermissions}
       hasError={hasError}
       unseenCount={unseenCount}
-      sidebarOpened={layout.sidebar.opened}
       select={() => {
         closeHoverNow()
         props.selectSession(props.session)
       }}
-      warmHover={() => undefined}
       warmPress={() => warm("high")}
       warmFocus={() => warm("high")}
-      cancelHoverPrefetch={cancelHoverPrefetch}
-      detail={detail}
       reduced={props.reduced}
       shimmer={titleShimmer}
       editingTitle={editingTitle}

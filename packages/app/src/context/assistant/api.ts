@@ -44,6 +44,7 @@ export type AssistantSession = {
   startReason: string
   endReason?: string
   timeStarted: number
+  timeUpdated?: number
   timeEnded?: number
   current: boolean
   title: string

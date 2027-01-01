@@ -94,7 +94,7 @@ it.instance(
       expect(next.sessionID).toBe(rotated.currentSessionID)
       expect(yield* assistant.sessions(primary.id)).toMatchObject([
         { sessionID: next.sessionID, generation: 2, current: true, startReason: "manual", title: "Primary" },
-        { sessionID: first.sessionID, generation: 1, current: false, startReason: "initial", endReason: "manual", preview: "model" },
+        { sessionID: first.sessionID, generation: 1, current: false, startReason: "initial", endReason: "manual", timeUpdated: expect.any(Number), preview: "model" },
       ])
       expect((yield* assistant.activate(primary.id, ordinary.id).pipe(Effect.flip)).code).toBe(404)
       const prompts = yield* SessionPrompt.Service

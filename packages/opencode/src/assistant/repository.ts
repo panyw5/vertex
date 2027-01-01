@@ -41,6 +41,7 @@ export function listBrainSessions(row: typeof A.$inferSelect) {
       startReason: S.start_reason,
       endReason: S.end_reason,
       timeStarted: S.time_started,
+      timeUpdated: SessionTable.time_updated,
       timeEnded: S.time_ended,
       title: SessionTable.title,
       preview: sql<string | null>`(

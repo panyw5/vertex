@@ -521,12 +521,22 @@ function sessionGroupKeyFromTime(t: number, now: number): SessionGroupKey {
   return "older"
 }
 
-function sessionGroupKey(session: Session, now: number): SessionGroupKey {
+export const GROUP_LABEL_KEYS: Record<SessionGroupKey, string> = {
+  today: "sidebar.group.today",
+  yesterday: "sidebar.group.yesterday",
+  thisWeek: "sidebar.group.thisWeek",
+  thisMonth: "sidebar.group.thisMonth",
+  older: "sidebar.group.older",
+}
+
+type GroupSession = { id: string; time: { created: number; updated?: number } }
+
+function sessionGroupKey(session: GroupSession, now: number): SessionGroupKey {
   return sessionGroupKeyFromTime(session.time.updated ?? session.time.created, now)
 }
 
 /** Returns a Map from session ID to its group key, only for sessions that START a new group. */
-export function sessionGroupBoundaries(sessions: Session[], now: number): Map<string, SessionGroupKey> {
+export function sessionGroupBoundaries(sessions: GroupSession[], now: number): Map<string, SessionGroupKey> {
   const headers = new Map<string, SessionGroupKey>()
   let lastKey: SessionGroupKey | undefined
   for (const session of sessions) {

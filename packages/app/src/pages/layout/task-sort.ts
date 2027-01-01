@@ -2,7 +2,7 @@ export type TaskSort = "created" | "recent"
 
 type TaskTime = { id: string; time: { created: number } }
 
-function sortTasks<T extends TaskTime>(
+export function sortTasks<T extends TaskTime>(
   tasks: readonly T[],
   sort: TaskSort,
   recent: (task: T) => number | undefined,

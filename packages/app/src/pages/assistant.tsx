@@ -5,7 +5,7 @@ import { useAssistants } from "@/context/assistant/store"
 import type { createAssistantApi } from "@/context/assistant/api"
 import { AssistantError } from "./assistant/controls"
 import { AssistantDetails } from "./assistant/details"
-import { assistantSessionHref } from "./assistant/session-extras"
+import { assistantSessionHref } from "./assistant/session-list"
 
 export default function AssistantRoute() {
   const params = useParams()

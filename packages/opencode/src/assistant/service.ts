@@ -395,7 +395,7 @@ const make = Effect.gen(function* () {
     sessions: Effect.fn("Assistant.listBrainSessions")(function* (id: AssistantID) {
       const row = yield* getRow(id)
       const history = Store.listBrainSessions(row)
-      log.info("brain sessions listed", { assistantID: id, count: history.length, current: row.current_session_id })
+      log.info("brain sessions listed", { assistantID: id, count: history.length, latestUpdate: history[0]?.timeUpdated, current: row.current_session_id })
       return history
     }),
     activate: (id: AssistantID, sessionID: SessionID) => mutations.withPermit(

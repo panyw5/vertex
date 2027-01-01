@@ -61,6 +61,7 @@ export const AssistantApi = HttpApi.make("assistant").add(
           startReason: Schema.String,
           endReason: Schema.optional(Schema.String),
           timeStarted: Schema.Number,
+          timeUpdated: Schema.Number,
           timeEnded: Schema.optional(Schema.Number),
           current: Schema.Boolean,
           title: Schema.String,
