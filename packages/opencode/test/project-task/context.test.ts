@@ -430,6 +430,25 @@ describe("formatProjectTaskDeltaContext", () => {
     expect(text).toContain("task workspace files changed")
     expect(text).toContain(".project-tasks/ptask_test/notes.md")
   })
+
+  test("reports a changed workspace summary even when file size is unchanged", () => {
+    const detail = makeDetail()
+    const file = { relativePath: "risk.md", name: "risk.md", isDescription: false, summary: "Safe", bytes: 4 }
+    const prev = buildTaskContextSnapshot(detail, [file])
+    const delta = formatProjectTaskDeltaContext(detail, prev, [{ ...file, summary: "Risk" }])
+    expect(delta ?? "").toContain("Risk")
+  })
+
+  test("session activity alone does not inject a delta when open todos reorder", () => {
+    const detail = makeDetail({
+      sessionCount: 2,
+      progress: { total: 4, completed: 2, inProgress: 2, pending: 0, cancelled: 0 },
+    })
+    detail.sessions.push({ ...detail.sessions[0], sessionID: SessionID.make("ses_b") })
+    const prev = buildTaskContextSnapshot(detail)
+    detail.sessions.reverse()
+    expect(formatProjectTaskDeltaContext(detail, prev)).toBeNull()
+  })
 })
 
 describe("project-task template locales", () => {

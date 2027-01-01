@@ -173,8 +173,11 @@ describe("ProjectTaskRepository", () => {
         const first = yield* ProjectTaskRepository.create(projectID, { title: "First" }, 100)
         const second = yield* ProjectTaskRepository.create(otherID, { title: "Second" }, 200)
         yield* ProjectTaskRepository.create(hiddenID, { title: "Hidden" }, 300)
+        seedSession({ mountedTaskID: second.id, updated: 500 })
         const tasks = yield* ProjectTaskRepository.recent()
         expect(tasks.map((task) => task.id)).toEqual([second.id, first.id])
+        expect(tasks[0].recentAt).toBe(200)
+        expect(tasks[0].sessionCount).toBe(0)
         expect(tasks[0].directory).toBe("/tmp/other-project")
         expect(tasks[0].projectName).toBe("Other project")
       }).pipe(

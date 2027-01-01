@@ -2248,12 +2248,13 @@ export default function Layout(props: ParentProps) {
     // without navigating when it has no sessions, so params.dir may be empty.
     const directory = layout.sidebar.project() ?? routeDir()
     console.debug(
-      `[layout] open-project-tasks directory=${directory || "none"} route-dir=${params.dir ?? "none"} pathname=${location.pathname}`,
+      `[layout] open-project-tasks directory=${directory || "none"} route-dir=${params.dir ?? "none"} pathname=${location.pathname} desktopSidebar=${desktopSidebar()}`,
     )
     if (!directory) return
     clearStashedPanel("projectTasks")
     setStore("sidebarPanel", "projectTasks")
-    layout.sidebar.open()
+    if (desktopSidebar()) layout.sidebar.open()
+    else layout.mobileSidebar.show()
   }
 
   function openScheduledPanel() {

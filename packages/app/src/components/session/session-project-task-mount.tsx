@@ -4,7 +4,7 @@ import { Icon } from "@opencode-ai/ui/icon"
 import { IconButton } from "@opencode-ai/ui/icon-button"
 import { Spinner } from "@opencode-ai/ui/spinner"
 import { showToast } from "@opencode-ai/ui/toast"
-import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js"
 import { createStore, produce } from "solid-js/store"
 import { useGlobalSDK } from "@/context/global-sdk"
 import { useSDK } from "@/context/sdk"
@@ -12,6 +12,7 @@ import { useLanguage } from "@/context/language"
 import { useSync } from "@/context/sync"
 import { useSessionLayout } from "@/pages/session/session-layout"
 import { openPresentedTask } from "@/pages/layout/open-task"
+import { projectTaskErrorMessage } from "@/pages/project-tasks-utils"
 import { pendingProjectTaskMount, setPendingProjectTaskMount } from "@/components/session/pending-project-task-mount"
 import { Binary } from "@opencode-ai/core/util/binary"
 
@@ -138,7 +139,7 @@ export function SessionProjectTaskMount(props: {
     run = (async () => {
       try {
         const result = await sdk.client.projectTask.list({ includeArchived: "true" })
-        if (disposed || targetDir !== directory()) return
+        if (disposed || current !== taskRequest || targetDir !== directory()) return
         const next = result.data ?? []
         setState({
           allTasks: next,
@@ -149,14 +150,14 @@ export function SessionProjectTaskMount(props: {
           `[project-task-mount] load-end request=${current} total=${next.length} mounted=${mountedID() ?? "none"}`,
         )
       } catch (error) {
-        if (disposed || targetDir !== directory()) return
-        const message = error instanceof Error ? error.message : String(error)
+        if (disposed || current !== taskRequest || targetDir !== directory()) return
+        const message = projectTaskErrorMessage(error, language.t)
         console.warn(`[project-task-mount] load-failed request=${current} error=${message}`)
         setState({ loaded: true, error: message })
       } finally {
-        if (!disposed) setState("loading", false)
+        if (!disposed && current === taskRequest) setState("loading", false)
         if (inFlight === run) inFlight = undefined
-        if (queuedRefresh && !disposed) {
+        if (queuedRefresh && !disposed && current === taskRequest) {
           queuedRefresh = false
           if (refreshTimer !== undefined) clearTimeout(refreshTimer)
           refreshTimer = setTimeout(() => {
@@ -169,6 +170,30 @@ export function SessionProjectTaskMount(props: {
     inFlight = run
     return run
   }
+
+  // Clear stale tasks and invalidate in-flight requests whenever the project directory changes.
+  createEffect(
+    on(
+      directory,
+      (next, prev) => {
+        console.debug(`[project-task-mount] directory-changed from=${prev} to=${next}`)
+        taskRequest++
+        inFlight = undefined
+        queuedRefresh = false
+        if (refreshTimer !== undefined) {
+          clearTimeout(refreshTimer)
+          refreshTimer = undefined
+        }
+        setState({
+          allTasks: [],
+          loaded: false,
+          loading: false,
+          error: "",
+        })
+      },
+      { defer: true },
+    ),
+  )
 
   // Keep list warm when switching session, workspace, or mounted task.
   createEffect(() => {
@@ -190,7 +215,8 @@ export function SessionProjectTaskMount(props: {
       "properties" in event.details
         ? (event.details.properties as { projectID?: string } | undefined)
         : undefined
-    const sameProject = !properties?.projectID || properties.projectID === session()?.projectID
+    const currentProjectID = session()?.projectID ?? sync.project?.id
+    const sameProject = !properties?.projectID || properties.projectID === currentProjectID
     if (!sameProject) return
     void loadTasks({ silent: true })
   })
@@ -219,7 +245,7 @@ export function SessionProjectTaskMount(props: {
       showToast({
         variant: "error",
         title: language.t("common.requestFailed"),
-        description: error instanceof Error ? error.message : String(error),
+        description: projectTaskErrorMessage(error, language.t),
       })
     } finally {
       setState("pending", false)
@@ -245,7 +271,7 @@ export function SessionProjectTaskMount(props: {
       showToast({
         variant: "error",
         title: language.t("common.requestFailed"),
-        description: error instanceof Error ? error.message : String(error),
+        description: projectTaskErrorMessage(error, language.t),
       })
     } finally {
       setState("pending", false)
@@ -322,7 +348,7 @@ export function SessionProjectTaskMount(props: {
             <Show when={state.error}>
               <div class="px-2 py-2 text-12-regular text-text-danger">{state.error}</div>
             </Show>
-            <Show when={!state.loading && availableTasks().length === 0}>
+            <Show when={!state.loading && !state.error && availableTasks().length === 0}>
               <div class="px-2 py-2 text-12-regular text-text-weak">{language.t("projectTask.mount.empty")}</div>
             </Show>
             <For each={availableTasks()}>

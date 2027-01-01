@@ -40,6 +40,7 @@ import { promptLength } from "@/components/prompt-input/history"
 import { appendSelectionToPrompt } from "@/utils/selection-prompt"
 import { NewSessionView } from "@/components/session"
 import { StatusPopover } from "@/components/status-popover"
+import { SessionProjectTaskMount } from "@/components/session/session-project-task-mount"
 import { PendingSessionBanner } from "@/components/session/pending-session-view"
 import { pendingSessionSubmissions } from "@/components/prompt-input/pending-session"
 import { useComments } from "@/context/comments"
@@ -3751,6 +3752,11 @@ export default function Page() {
       left={railPadLeft()}
       right={statusPadRight()}
       header={<StatusPopover />}
+      projectTask={
+        <Show when={platform.platform !== "desktop"}>
+          <SessionProjectTaskMount variant="icon" sessionID={params.id} />
+        </Show>
+      }
       activeTerminal={terminal.active}
       mobile={
         <Show when={!isDesktop() && !!params.id}>

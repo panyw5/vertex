@@ -540,6 +540,9 @@ export const dict = {
   "projectTask.sessions.count": "{{count}} sessions",
   "projectTask.sessions.new": "New task session",
   "projectTask.error.titleRequired": "Title is required",
+  "projectTask.error.unauthorized": "Unauthorized. Check your server authentication and try again.",
+  "projectTask.error.permissionDenied": "You don't have permission to access this project task.",
+  "projectTask.error.notFound": "Project task not found. It may have been deleted or belongs to another project.",
   "projectTask.mount.tooltip": "Mount project task",
   "projectTask.mount.menuTitle": "Mount project task",
   "projectTask.mount.sectionTitle": "Mounted project task",
@@ -552,6 +555,7 @@ export const dict = {
   "projectTask.inject.hint":
     "When enabled, each LLM turn receives the mounted task description, linked sessions, and open todos. Default is on.",
   "projectTask.done.title": "Done ({{count}})",
+  "projectTask.done.confirm": "Mark {{title}} as done?",
   "projectTask.archived.title": "Archived ({{count}})",
   "projectTask.worktree.title": "Worktree: {{name}}",
   "command.projectTask.open": "Open project tasks",

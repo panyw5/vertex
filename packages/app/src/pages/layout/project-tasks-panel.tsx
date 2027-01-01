@@ -33,10 +33,9 @@ import { useGlobalSDK } from "@/context/global-sdk"
 import { useLanguage } from "@/context/language"
 import { sessionTabsTargetHref, useSessionTabs } from "@/context/session-tabs"
 import { setPendingProjectTaskMount } from "@/components/session/pending-project-task-mount"
-import { errorMessage } from "./helpers"
 import { directoriesFromSessions, groupProjectTasksByWorktree, taskNeedsDirectoryHydrate } from "./project-task-groups"
 import { projectTaskEventMatchesScope, sameProjectTaskPanelScope } from "./project-tasks-panel-scope"
-import { canLeaveProjectTaskDetail, mergeProjectTaskDetailLoad } from "../project-tasks-utils"
+import { canLeaveProjectTaskDetail, mergeProjectTaskDetailLoad, projectTaskErrorMessage } from "../project-tasks-utils"
 import { filterTasks } from "./task-search"
 import { TaskSearchField } from "./task-search-field"
 import { sortProjectTasks, type TaskSort } from "./task-sort"
@@ -50,10 +49,15 @@ import {
   progressKindForStatus,
 } from "./task-panel-shared"
 
-const progressText = (task: Pick<ProjectTask, "progress">) => {
+const progressText = (
+  task: Pick<ProjectTask, "progress">,
+  t: ReturnType<typeof useLanguage>["t"],
+) => {
   const { completed, total, inProgress } = task.progress
-  if (total === 0) return "0 todos"
-  return `${completed}/${total}${inProgress ? ` · ${inProgress} active` : ""}`
+  if (total === 0) return t("home.overview.projectTasks.none")
+  const base = t("home.overview.projectTasks.todos", { completed, total })
+  if (!inProgress) return base
+  return `${base} · ${inProgress} ${t("home.overview.projectTasks.inProgress")}`
 }
 
 export function newProjectTaskSession(
@@ -137,7 +141,11 @@ export function NewProjectTaskDialog(props: {
       throw new Error(message)
     }
     setNameError(undefined)
-    await props.onCreate(title, body)
+    try {
+      await props.onCreate(title, body)
+    } catch (error) {
+      throw new Error(projectTaskErrorMessage(error, language.t))
+    }
     removeNewProjectTaskDraft(props.directory)
   }
 
@@ -248,6 +256,7 @@ export function ProjectTaskCard(props: {
 
 /** Editing state worth carrying across a minimize/restore round-trip. */
 export type ProjectTaskDetailSnapshot = {
+  titleDraft?: string
   draft: string
   mode: "preview" | "edit"
   dirty: boolean
@@ -303,7 +312,7 @@ export function ProjectTaskDetailDialog(props: {
   let disposed = false
   let pendingRestore = props.initialState
   const [state, setState] = createStore({
-    titleDraft: props.task.title,
+    titleDraft: pendingRestore?.titleDraft ?? props.task.title,
     detail: undefined as ProjectTaskDetail | undefined,
     loading: true,
     refreshing: false,
@@ -424,7 +433,7 @@ export function ProjectTaskDetailDialog(props: {
       console.error(
         `[project-task] editor load-failed task=${props.task.id} background=${background} request=${requestID} error=${error instanceof Error ? error.message : String(error)}`,
       )
-      setState("error", error instanceof Error ? error.message : String(error))
+      setState("error", projectTaskErrorMessage(error, language.t))
     } finally {
       if (!disposed && requestID === loadRequest) {
         setState({ loading: false, refreshing: false })
@@ -436,6 +445,7 @@ export function ProjectTaskDetailDialog(props: {
   async function minimize(event: MouseEvent & { currentTarget: HTMLElement }) {
     if (!props.onMinimize || state.pending || state.loading) return
     const snapshot: ProjectTaskDetailSnapshot = {
+      titleDraft: state.titleDraft,
       draft: state.draft,
       mode: state.mode,
       dirty: state.dirty,
@@ -468,7 +478,7 @@ export function ProjectTaskDetailDialog(props: {
       setState("pending", false)
       console.debug(`[project-task] archive-success task=${props.task.id}`)
     } catch (error) {
-      setState("error", error instanceof Error ? error.message : String(error))
+      setState("error", projectTaskErrorMessage(error, language.t))
       setState("pending", false)
     }
   }
@@ -478,7 +488,7 @@ export function ProjectTaskDetailDialog(props: {
     const document = state.document
     const draft = state.draft
     const titleDraft = state.titleDraft.trim()
-    const titleChanged = props.embedded && titleDraft !== title()
+    const titleChanged = titleDraft !== title()
     if (titleChanged && !titleDraft) {
       setState("error", language.t("projectTask.error.titleRequired"))
       return false
@@ -535,7 +545,7 @@ export function ProjectTaskDetailDialog(props: {
       )
       return true
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
+      const message = projectTaskErrorMessage(error, language.t)
       console.error(`[project-task] document-save failed task=${props.task.id} document=${document} error=${message}`)
       setState("error", message)
       return false
@@ -560,6 +570,8 @@ export function ProjectTaskDetailDialog(props: {
 
   async function setStatus(next: ProjectTaskStatus) {
     if (state.pending || state.loading) return
+    if (next === status()) return
+    if (next === "done" && !window.confirm(language.t("projectTask.done.confirm", { title: title() }))) return
     console.debug(`[project-task] status-start task=${props.task.id} status=${next}`)
     loadRequest++
     setState({ pending: true, refreshing: false, error: "" })
@@ -577,7 +589,7 @@ export function ProjectTaskDetailDialog(props: {
       console.debug(`[project-task] status-success task=${props.task.id} status=${next}`)
     } catch (error) {
       console.error(`[project-task] status-failed task=${props.task.id} status=${next}`, error)
-      setState("error", error instanceof Error ? error.message : String(error))
+      setState("error", projectTaskErrorMessage(error, language.t))
     } finally {
       setState("pending", false)
     }
@@ -620,7 +632,7 @@ export function ProjectTaskDetailDialog(props: {
         showToast({
           variant: "error",
           title: language.t("common.requestFailed"),
-          description: err instanceof Error ? err.message : String(err),
+          description: projectTaskErrorMessage(err, language.t),
         })
       },
     )
@@ -645,7 +657,7 @@ export function ProjectTaskDetailDialog(props: {
 
   const closeDialog = async () => {
     if (state.pending) return
-    if (state.dirty || (props.embedded && state.titleDraft.trim() !== title())) {
+    if (state.dirty || state.titleDraft.trim() !== title()) {
       const ok = await saveDocument()
       if (!ok) return
     }
@@ -745,24 +757,15 @@ export function ProjectTaskDetailDialog(props: {
                 onCleanup(() => cancelAnimationFrame(frame))
               }}
             >
-              <Show
-                when={props.embedded}
-                fallback={
-                  <div data-slot="project-task-title" class="min-w-0 max-w-full truncate" title={title()}>
-                    {title()}
-                  </div>
-                }
-              >
-                <input
-                  data-slot="project-task-title"
-                  class="min-w-0 w-full rounded-md border border-border-weak-base bg-transparent px-3 py-1 text-16-medium outline-none focus:border-border-focus sm:w-0 sm:flex-1"
-                  aria-label={language.t("projectTask.field.title")}
-                  title={state.titleDraft}
-                  value={state.titleDraft}
-                  disabled={state.pending || state.loading}
-                  onInput={(event) => setState("titleDraft", event.currentTarget.value)}
-                />
-              </Show>
+              <input
+                data-slot="project-task-title"
+                class="min-w-0 w-full rounded-md border border-border-weak-base bg-transparent px-3 py-1 text-16-medium outline-none focus:border-border-focus sm:w-0 sm:flex-1"
+                aria-label={language.t("projectTask.field.title")}
+                title={state.titleDraft}
+                value={state.titleDraft}
+                disabled={state.pending || state.loading}
+                onInput={(event) => setState("titleDraft", event.currentTarget.value)}
+              />
               <span
                 data-slot="project-task-project-name"
                 class="max-w-full shrink-0 truncate rounded-full bg-surface-base px-2.5 py-0.5 text-16-medium leading-6 text-text-weak sm:max-w-[45%]"
@@ -798,7 +801,7 @@ export function ProjectTaskDetailDialog(props: {
         data-maximized={maximized() ? "" : undefined}
         action={
           <div data-slot="project-task-actions" class="flex min-h-8 shrink-0 items-center gap-2">
-            <Show when={props.embedded && state.mode === "preview" && state.titleDraft.trim() !== title()}>
+            <Show when={state.mode === "preview" && state.titleDraft.trim() !== title()}>
               <Button size="small" disabled={state.pending || state.loading} onClick={() => void saveDocument()}>
                 {language.t("trellis.tasks.save")}
               </Button>
@@ -983,7 +986,7 @@ export function ProjectTaskDetailDialog(props: {
                 <button
                   type="button"
                   class="rounded-md bg-surface-interactive-base px-4 py-1.5 text-12-medium text-text-on-interactive transition-colors hover:bg-surface-interactive-base-hover disabled:cursor-not-allowed disabled:opacity-50"
-                  disabled={state.pending || !state.dirty}
+                  disabled={state.pending || state.loading || (!state.dirty && state.titleDraft.trim() === title())}
                   data-action="project-task-save-document"
                   onClick={() => void saveDocument()}
                 >
@@ -1034,9 +1037,7 @@ export function ProjectTaskDetailDialog(props: {
                         >
                           <div class="min-w-0">
                             <div class="truncate text-13-medium text-text-strong">{session.title}</div>
-                            <div class="text-11-regular text-text-weak">
-                              {progressText(session)} · {session.todos.length} todos
-                            </div>
+                            <div class="text-11-regular text-text-weak">{progressText(session, language.t)}</div>
                           </div>
                           <Icon name="arrow-right" size="small" class="text-icon-weak" />
                         </button>
@@ -1244,7 +1245,7 @@ export function ProjectTasksPanel(props: {
       setState({ tasks, error: "" })
     } catch (error) {
       if (current !== request) return
-      setState("error", errorMessage(error, language.t("common.requestFailed")))
+      setState("error", projectTaskErrorMessage(error, language.t))
     } finally {
       if (current !== request) return
       setState("loading", false)
@@ -1304,7 +1305,11 @@ export function ProjectTasksPanel(props: {
       const result = await client().projectTask.archive({ taskID: task.id })
       if (result.data) upsertTask(result.data)
     } catch (error) {
-      setState("error", errorMessage(error, language.t("common.requestFailed")))
+      showToast({
+        variant: "error",
+        title: language.t("common.requestFailed"),
+        description: projectTaskErrorMessage(error, language.t),
+      })
     }
   }
 
@@ -1341,7 +1346,8 @@ export function ProjectTasksPanel(props: {
 
   createEffect(() => {
     scope()
-    setState("query", "")
+    request++
+    setState({ tasks: [], query: "", error: "" })
     void load()
   })
 

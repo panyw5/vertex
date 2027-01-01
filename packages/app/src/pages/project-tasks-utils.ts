@@ -1,5 +1,60 @@
 import type { ProjectTaskDetail, ProjectTaskStatus, RecentProjectTask } from "@opencode-ai/sdk/v2/client"
+import { formatServerError, permissionNotice } from "@/utils/server-errors"
 import { filterTasks } from "./layout/task-search"
+
+type ProjectTaskTranslator = (key: string, params?: Record<string, string | number>) => string
+
+function extractHttpStatus(error: unknown, seen = new Set<unknown>()): number | undefined {
+  if (!error || typeof error !== "object") return undefined
+  if (seen.has(error)) return undefined
+  seen.add(error)
+
+  const obj = error as Record<string, unknown>
+  for (const key of ["status", "statusCode"] as const) {
+    const value = obj[key]
+    if (typeof value === "number" && Number.isFinite(value)) return value
+  }
+  for (const key of ["cause", "response", "data", "error"] as const) {
+    const nested = extractHttpStatus(obj[key], seen)
+    if (nested !== undefined) return nested
+  }
+  return undefined
+}
+
+function translateOrFallback(t: ProjectTaskTranslator | undefined, key: string, fallback: string): string {
+  if (!t) return fallback
+  const out = t(key)
+  if (!out || out === key) return fallback
+  return out
+}
+
+export function projectTaskErrorMessage(error: unknown, t?: ProjectTaskTranslator): string {
+  const status = extractHttpStatus(error)
+  if (status === 401) {
+    return translateOrFallback(
+      t,
+      "projectTask.error.unauthorized",
+      "Unauthorized. Check your server authentication and try again.",
+    )
+  }
+  if (status === 403) {
+    return translateOrFallback(
+      t,
+      "projectTask.error.permissionDenied",
+      "You don't have permission to access this project task.",
+    )
+  }
+  if (status === 404) {
+    return translateOrFallback(
+      t,
+      "projectTask.error.notFound",
+      "Project task not found. It may have been deleted or belongs to another project.",
+    )
+  }
+  const notice = permissionNotice(error, t)
+  if (notice) return notice
+  return formatServerError(error, t, translateOrFallback(t, "common.requestFailed", "Request failed"))
+}
 
 export type ProjectTaskFilter = "active" | "all" | ProjectTaskStatus
 export type ProjectTaskDocumentKind = "description" | "progress"
@@ -99,12 +154,12 @@ export function canLeaveProjectTaskDetail(input: {
   pending: boolean
   loading: boolean
   dirty: boolean
-  embedded: boolean
+  embedded?: boolean
   titleDraft: string
   currentTitle: string
 }): "allow" | "save" | "block" {
   if (input.pending) return "block"
-  const titleDirty = input.embedded && input.titleDraft.trim() !== input.currentTitle
+  const titleDirty = input.titleDraft.trim() !== input.currentTitle
   if (!input.dirty && !titleDirty) return "allow"
   if (input.loading) return "block"
   return "save"

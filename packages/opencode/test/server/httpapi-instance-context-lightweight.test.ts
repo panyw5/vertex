@@ -17,8 +17,10 @@ import { Session } from "../../src/session/session"
 import { ServerAuth } from "../../src/server/auth"
 import { ExperimentalPaths } from "../../src/server/routes/instance/httpapi/groups/experimental"
 import { ProjectTaskApi, ProjectTaskPaths } from "../../src/server/routes/instance/httpapi/groups/project-task"
+import { projectTaskHandlers } from "../../src/server/routes/instance/httpapi/handlers/project-task"
 import { QueryBoolean } from "../../src/server/routes/instance/httpapi/groups/query"
 import { Authorization, authorizationLayer } from "../../src/server/routes/instance/httpapi/middleware/authorization"
+import { schemaErrorLayer } from "../../src/server/routes/instance/httpapi/middleware/schema-error"
 import {
   canUseLightweightInstanceContext,
   instanceContextLayer,
@@ -30,7 +32,7 @@ import {
   workspaceRoutingLayer,
 } from "../../src/server/routes/instance/httpapi/middleware/workspace-routing"
 import { resetDatabase } from "../fixture/db"
-import { disposeAllInstances, tmpdirScoped } from "../fixture/fixture"
+import { disposeAllInstances, provideInstance, tmpdirScoped } from "../fixture/fixture"
 import { workspaceLayerWithRuntimeFlags } from "../fixture/workspace"
 import { testEffect } from "../lib/effect"
 
@@ -171,6 +173,56 @@ function serveProjectTaskLightweightProbe() {
 }
 
 describe("HttpApi lightweight instance context routes", () => {
+  it.live("production project task handlers reject foreign reads, updates and mounts", () =>
+    Effect.gen(function* () {
+      const a = yield* tmpdirScoped()
+      const b = yield* tmpdirScoped()
+      const projectA = yield* Project.use.fromDirectory(a, { visibility: "user" })
+      const projectB = yield* Project.use.fromDirectory(b, { visibility: "user" })
+      expect(projectA.project.id).not.toBe(projectB.project.id)
+      const chat = yield* Session.use.create({ title: "Session B" }).pipe(provideInstance(b))
+      yield* HttpApiBuilder.layer(ProjectTaskApi).pipe(
+        Layer.provide(projectTaskHandlers),
+        Layer.provide([
+          schemaErrorLayer,
+          ProjectTask.layer,
+          authorizationLayer.pipe(Layer.provide(ServerAuth.Config.defaultLayer)),
+          workspaceRoutingLayer.pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal)),
+          instanceContextLayer.pipe(Layer.provide(LocationLifecycle.layer)),
+        ]),
+        HttpRouter.serve,
+        Layer.build,
+      )
+      const send = (directory: string, request: HttpClientRequest.HttpClientRequest) =>
+        request.pipe(HttpClientRequest.setHeader("x-opencode-directory", directory), HttpClient.execute)
+      const create = (directory: string, title: string) =>
+        send(directory, HttpClientRequest.post(ProjectTaskPaths.list).pipe(HttpClientRequest.bodyJsonUnsafe({ title })))
+      const first = yield* create(a, "Task A")
+      const second = yield* create(b, "Task B")
+      expect(first.status).toBe(200)
+      expect(second.status).toBe(200)
+      const taskA = (yield* first.json) as { id: string }
+      const taskB = (yield* second.json) as { id: string }
+      const pathA = `${ProjectTaskPaths.list}/${taskA.id}`
+      const mount = (taskID: string) =>
+        send(
+          b,
+          HttpClientRequest.put(`/session/${chat.id}/project-task`).pipe(HttpClientRequest.bodyJsonUnsafe({ taskID })),
+        )
+      expect((yield* mount(taskB.id)).status).toBe(200)
+      expect((yield* send(b, HttpClientRequest.get(pathA))).status).toBe(404)
+      expect((yield* send(b, HttpClientRequest.get(`${pathA}/detail`))).status).toBe(404)
+      const patch = HttpClientRequest.patch(pathA).pipe(HttpClientRequest.bodyJsonUnsafe({ title: "Wrong project" }))
+      expect((yield* send(b, patch)).status).toBe(404)
+      expect((yield* mount(taskA.id)).status).toBe(404)
+      const original = yield* send(a, HttpClientRequest.get(pathA))
+      expect(yield* original.json).toMatchObject({ title: "Task A" })
+      const local = yield* send(b, HttpClientRequest.get(`${ProjectTaskPaths.list}/${taskB.id}/detail`))
+      expect(yield* local.json).toMatchObject({ sessions: [{ sessionID: chat.id }] })
+    }),
+    { timeout: 30000 },
+  )
+
   test("preserves internal project registration for background HTTP requests", () => {
     expect(internalProjectRegistration({ visibility: "internal", kind: "math" })).toEqual({
       visibility: "internal",
@@ -331,5 +383,6 @@ describe("HttpApi lightweight instance context routes", () => {
       expect(unmountRes.status).toBe(404)
       expect(fullContextCalls).toHaveLength(5)
     }),
+    { timeout: 30000 },
   )
 })

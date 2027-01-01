@@ -1,5 +1,5 @@
 import path from "path"
-import { mkdir, readdir, rename, rmdir } from "fs/promises"
+import { mkdir, readdir, rename, rmdir, writeFile } from "fs/promises"
 import { Filesystem } from "@/util/filesystem"
 import type { ProjectTaskID } from "./schema"
 
@@ -203,6 +203,20 @@ export async function readDescriptionFile(projectDirectory: string, relativePath
   const abs = absoluteFromProject(projectDirectory, relativePath)
   if (!(await Filesystem.exists(abs))) return undefined
   return Filesystem.readText(abs)
+}
+
+export async function createTaskFile(projectDirectory: string, relativePath: string, content: string): Promise<string> {
+  const file = absoluteFromProject(projectDirectory, relativePath)
+  await mkdir(path.dirname(file), { recursive: true })
+  try {
+    await writeFile(file, content, { flag: "wx" })
+    console.debug(`[project-task] created file path=${relativePath}`)
+    return content
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
+    console.debug(`[project-task] preserving existing file path=${relativePath}`)
+    return Filesystem.readText(file)
+  }
 }
 
 export async function writeDescriptionFile(

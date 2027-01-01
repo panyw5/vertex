@@ -8,6 +8,7 @@ import {
   createProjectTasksCache,
   filterManagedProjectTasks,
   mergeProjectTaskDetailLoad,
+  projectTaskErrorMessage,
 } from "./project-tasks-utils"
 
 const task = (id: string, overrides: Partial<RecentProjectTask> = {}): RecentProjectTask => ({
@@ -253,6 +254,16 @@ describe("project task detail background refresh & leave protection", () => {
         loading: false,
         dirty: false,
         embedded: true,
+        titleDraft: "Task A renamed",
+        currentTitle: "Task A",
+      }),
+    ).toBe("save")
+    expect(
+      canLeaveProjectTaskDetail({
+        pending: false,
+        loading: false,
+        dirty: false,
+        embedded: false,
         titleDraft: "Task A renamed",
         currentTitle: "Task A",
       }),
@@ -528,5 +539,29 @@ describe("project tasks memory cache isolation & stale response guard", () => {
     cache.invalidate(keyA)
     expect(cache.get(keyA)).toBeUndefined()
     expect(cache.commit(keyA, seq3, [task("late-after-invalidate")])).toBe(false)
+  })
+})
+
+describe("projectTaskErrorMessage", () => {
+  const dict: Record<string, string> = {
+    "projectTask.error.unauthorized": "未授权",
+    "projectTask.error.permissionDenied": "没有权限",
+    "projectTask.error.notFound": "未找到",
+    "error.permission.fileProtected": "目录受系统保护",
+    "common.requestFailed": "请求失败",
+  }
+  const t = (key: string) => dict[key] ?? key
+
+  test("maps HTTP 401/403/404 from SDK wrapped error cause.status and direct status", () => {
+    expect(projectTaskErrorMessage(new Error("raw 401", { cause: { status: 401 } }), t)).toBe("未授权")
+    expect(projectTaskErrorMessage(new Error("raw 403", { cause: { status: 403 } }), t)).toBe("没有权限")
+    expect(projectTaskErrorMessage(new Error("raw 404", { cause: { status: 404 } }), t)).toBe("未找到")
+    expect(projectTaskErrorMessage({ status: 404, message: "NotFoundError" }, t)).toBe("未找到")
+  })
+
+  test("falls back to permissionNotice and formatServerError for non-401/403/404 errors", () => {
+    expect(projectTaskErrorMessage(new Error("EPERM: operation not permitted"), t)).toBe("目录受系统保护")
+    expect(projectTaskErrorMessage(new Error("Server exploded"), t)).toBe("Server exploded")
+    expect(projectTaskErrorMessage(null, t)).toBe("请求失败")
   })
 })

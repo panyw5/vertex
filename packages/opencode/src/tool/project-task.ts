@@ -50,7 +50,8 @@ const UpdateParams = Schema.Struct({
     description: "New description body; overwrites `.project-tasks/<taskID>/prd.md`",
   }),
   status: Schema.optional(Status).annotate({
-    description: "New status: open, in_progress, done, or archived",
+    description:
+      "New status: open, in_progress, done, or archived. Both done and archived require explicit user approval.",
   }),
 })
 
@@ -174,13 +175,14 @@ export const ProjectTaskUpdateTool = Tool.define<typeof UpdateParams, { task: un
       parameters: UpdateParams,
       execute: (params, ctx) =>
         Effect.gen(function* () {
+          const taskID = ProjectTaskID.make(params.taskID.trim())
+          console.debug(`[project-task] request update taskID=${taskID} status=${params.status ?? "unchanged"}`)
           yield* ctx.ask({
             permission: "project_task_update",
             patterns: ["*"],
             always: ["*"],
-            metadata: {},
+            metadata: { taskID, status: params.status },
           })
-          const taskID = ProjectTaskID.make(params.taskID.trim())
           if (params.title === undefined && params.description === undefined && params.status === undefined) {
             return {
               title: "No project task fields to update",

@@ -28,11 +28,8 @@ export type TaskContextSnapshot = {
     status: string
     content: string
   }>
-  /**
-   * Fingerprint of task-workspace files (path + bytes). Used so adding/removing
-   * files under `.project-tasks/<id>/` triggers a delta inject.
-   */
-  workspaceFiles: Array<{ relativePath: string; bytes: number }>
+  /** Track changes to the visible summary even when the file size stays the same. */
+  workspaceFiles: Array<Pick<TaskWorkspaceFile, "relativePath" | "bytes" | "summary">>
 }
 
 /**
@@ -116,8 +113,12 @@ function progressLine(progress: TaskContextSnapshot["progress"]): string {
 
 function collectOpenTodos(detail: Detail, sessionLimit: number, todoLimit: number): TaskContextSnapshot["openTodos"] {
   const out: TaskContextSnapshot["openTodos"] = []
-  for (const session of detail.sessions.slice(0, sessionLimit)) {
-    const open = session.todos.filter((t) => t.status === "pending" || t.status === "in_progress")
+  // Sort before applying the snapshot limits; the full brief keeps its display order.
+  const sessions = detail.sessions.toSorted((a, b) => a.sessionID.localeCompare(b.sessionID))
+  for (const session of sessions.slice(0, sessionLimit)) {
+    const open = session.todos
+      .filter((t) => t.status === "pending" || t.status === "in_progress")
+      .sort((a, b) => a.content.localeCompare(b.content) || a.status.localeCompare(b.status))
     for (const todo of open.slice(0, todoLimit)) {
       out.push({
         sessionID: session.sessionID,
@@ -150,7 +151,7 @@ export function buildTaskContextSnapshot(
     },
     sessionCount: detail.sessionCount,
     openTodos: collectOpenTodos(detail, FULL_SESSION_LIMIT, FULL_TODO_LIMIT),
-    workspaceFiles: workspaceFiles.map((f) => ({ relativePath: f.relativePath, bytes: f.bytes })),
+    workspaceFiles: workspaceFiles.map((f) => ({ relativePath: f.relativePath, bytes: f.bytes, summary: f.summary })),
   }
 }
 
@@ -162,7 +163,9 @@ function workspaceFilesEqual(
   const right = b ?? []
   if (left.length !== right.length) return false
   for (let i = 0; i < left.length; i++) {
-    if (left[i].relativePath !== right[i].relativePath || left[i].bytes !== right[i].bytes) return false
+    const x = left[i]
+    const y = right[i]
+    if (x.relativePath !== y.relativePath || x.bytes !== y.bytes || x.summary !== y.summary) return false
   }
   return true
 }
@@ -402,6 +405,7 @@ export function formatProjectTaskDeltaContext(
   }
 
   if (!workspaceFilesEqual(prev.workspaceFiles, next.workspaceFiles)) {
+    console.debug(`[project-task] workspace files changed taskID=${detail.id} count=${workspaceFiles.length}`)
     lines.push("- task workspace files changed:")
     if (workspaceFiles.length === 0) {
       lines.push("    · (no files currently listed)")

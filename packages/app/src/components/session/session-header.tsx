@@ -16,7 +16,11 @@ import { decode64 } from "@/utils/base64"
 import { useComponentMountProfile } from "@/utils/component-mount-profile"
 import { SessionPanelMenu } from "./session-panel-menu"
 
-export function SessionHeader(props: { status: JSX.Element; activeTerminal: () => string | undefined }) {
+export function SessionHeader(props: {
+  status: JSX.Element
+  projectTask?: JSX.Element
+  activeTerminal: () => string | undefined
+}) {
   const layout = useLayout()
   const command = useCommand()
   const server = useServer()
@@ -50,6 +54,7 @@ export function SessionHeader(props: { status: JSX.Element; activeTerminal: () =
       {(mount) => (
         <Portal mount={mount()}>
           <div class="flex items-center gap-2">
+            <Show when={platform.platform !== "desktop" && props.projectTask}>{props.projectTask}</Show>
             <Tooltip placement="bottom" value={language.t("status.popover.trigger")}>
               {props.status}
             </Tooltip>

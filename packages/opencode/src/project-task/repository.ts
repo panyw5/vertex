@@ -22,6 +22,13 @@ import {
 
 type TaskRow = typeof ProjectTaskTable.$inferSelect
 
+function mountedTaskJoin() {
+  return and(
+    eq(SessionTable.mounted_task_id, ProjectTaskTable.id),
+    eq(SessionTable.project_id, ProjectTaskTable.project_id),
+  )
+}
+
 const emptyProgress = (): Progress => ({
   total: 0,
   completed: 0,
@@ -258,6 +265,7 @@ export function listGlobal(input: { includeArchived?: boolean; limit?: number } 
           lastSessionAt: sql<number>`max(${SessionTable.time_updated})`.as("last_session_at"),
         })
         .from(SessionTable)
+        .innerJoin(ProjectTaskTable, mountedTaskJoin())
         .where(isNotNull(SessionTable.mounted_task_id))
         .groupBy(SessionTable.mounted_task_id)
         .as("task_activity"),
@@ -366,7 +374,7 @@ export function archive(id: ProjectTaskID, now = Date.now()): Effect.Effect<Info
       if (!current) return undefined
       db.update(SessionTable)
         .set({ mounted_task_id: null, time_updated: now })
-        .where(eq(SessionTable.mounted_task_id, id))
+        .where(and(eq(SessionTable.mounted_task_id, id), eq(SessionTable.project_id, current.project_id)))
         .run()
       db.update(ProjectTaskTable)
         .set({
@@ -400,7 +408,7 @@ export function detailRow(
       db
         .select()
         .from(SessionTable)
-        .where(eq(SessionTable.mounted_task_id, id))
+        .where(and(eq(SessionTable.mounted_task_id, id), eq(SessionTable.project_id, row.project_id)))
         .orderBy(desc(SessionTable.time_updated))
         .all(),
     )
@@ -502,6 +510,7 @@ function aggregatesForTasks(taskIDs: ProjectTaskID[]): Map<ProjectTaskID, TaskAg
         time_updated: SessionTable.time_updated,
       })
       .from(SessionTable)
+      .innerJoin(ProjectTaskTable, mountedTaskJoin())
       .where(and(inArray(SessionTable.mounted_task_id, taskIDs), isNotNull(SessionTable.mounted_task_id)))
       .orderBy(desc(SessionTable.time_updated))
       .all(),

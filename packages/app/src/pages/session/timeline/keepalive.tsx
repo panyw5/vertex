@@ -56,6 +56,7 @@ type FrameProps = {
   onHover: (event: MouseEvent) => void
   onContextMenu: (event: MouseEvent) => void
   header: JSX.Element
+  projectTask?: JSX.Element
   activeTerminal: () => string | undefined
   mobile: JSX.Element
   overlay: JSX.Element
@@ -262,7 +263,11 @@ export function createSessionViews() {
         style={{ display: frame() ? "flex" : "none" }}
       >
         <Show when={frame()}>
-          <SessionHeader status={frame()?.header} activeTerminal={() => frame()?.activeTerminal()} />
+          <SessionHeader
+            status={frame()?.header}
+            projectTask={frame()?.projectTask}
+            activeTerminal={() => frame()?.activeTerminal()}
+          />
         </Show>
         <div data-slot="session-workspace" class="flex-1 min-h-0 flex flex-col md:flex-row">
           {frame()?.mobile}
@@ -353,8 +358,18 @@ export function SessionFrame(props: FrameProps) {
   // contexts are disposed with that route, even though the DOM frame survives.
   // A hidden Show resolves to undefined. Keep the original JSX getters out of
   // mergeProps so it cannot recreate a hidden component under the outer shell.
-  const [slots, rest] = splitProps(props, ["header", "mobile", "overlay", "floats", "composer", "side", "footer"])
+  const [slots, rest] = splitProps(props, [
+    "header",
+    "projectTask",
+    "mobile",
+    "overlay",
+    "floats",
+    "composer",
+    "side",
+    "footer",
+  ])
   const header = children(() => slots.header)
+  const projectTask = children(() => slots.projectTask)
   const mobile = children(() => slots.mobile)
   const overlay = children(() => slots.overlay)
   const floats = children(() => slots.floats)
@@ -364,6 +379,9 @@ export function SessionFrame(props: FrameProps) {
   const frame = mergeProps(rest, {
     get header() {
       return header()
+    },
+    get projectTask() {
+      return projectTask()
     },
     get mobile() {
       return mobile()

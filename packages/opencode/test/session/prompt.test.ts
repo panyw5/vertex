@@ -57,11 +57,12 @@ import { Truncate } from "@/tool/truncate"
 import * as Log from "@opencode-ai/core/util/log"
 import { CrossSpawnSpawner } from "@opencode-ai/core/cross-spawn-spawner"
 import * as Database from "../../src/storage/db"
+import { Storage } from "@/storage/storage"
 import { Ripgrep } from "../../src/file/ripgrep"
 import { Format } from "../../src/format"
 import { Reference } from "../../src/reference/reference"
 import { RepositoryCache } from "../../src/reference/repository-cache"
-import { TestInstance, testInstanceStoreLayer, tmpdirScoped } from "../fixture/fixture"
+import { provideTmpdirInstance, TestInstance, testInstanceStoreLayer, tmpdirScoped } from "../fixture/fixture"
 import { awaitWithTimeout, pollWithTimeout, testEffect } from "../lib/effect"
 import { reply, TestLLMServer } from "../lib/llm-server"
 import { SyncEvent } from "@/sync"
@@ -69,6 +70,8 @@ import { RuntimeFlags } from "@/effect/runtime-flags"
 import { EventV2Bridge } from "@/event-v2-bridge"
 import { ScheduledTaskRepository } from "@/scheduled-task/repository"
 import { ProjectTask } from "@/project-task/service"
+import { isProjectTaskInjectionPart } from "@/project-task/context"
+import { clearTaskContextFullInject, getTaskContextInjectState } from "@/project-task/inject-state"
 import { setContextLocale } from "@/session/context-locale"
 import { InstanceState } from "@/effect/instance-state"
 import { IMOwner } from "@/im/owner"
@@ -247,6 +250,8 @@ function makePrompt(input?: { processor?: "blocking"; browser?: Layer.Layer<Brow
   )
   const trunc = Truncate.layer.pipe(Layer.provideMerge(deps))
   const channel = SessionChannel.layer.pipe(
+    Layer.provide(SessionHistory.defaultLayer),
+    Layer.provide(Storage.defaultLayer),
     Layer.provideMerge(registry),
     Layer.provideMerge(trunc),
     Layer.provideMerge(deps),
@@ -1788,6 +1793,76 @@ it.instance("loop continues when finish is tool-calls", () =>
       expect(result.info.finish).toBe("stop")
     }
   }),
+)
+
+it.instance(
+  "project task turns inject full once, delta on edit, skip on remount and reject foreign context",
+  () =>
+    Effect.gen(function* () {
+      const { dir, llm } = yield* useServerConfig(providerCfg)
+      const prompt = yield* SessionPrompt.Service
+      const sessions = yield* Session.Service
+      const tasks = yield* ProjectTask.Service
+      const chat = yield* sessions.create({ title: "Project task turns" })
+      const first = yield* tasks.create({ title: "Local A", description: "LOCAL_BRIEF_A" })
+      const second = yield* tasks.create({ title: "Local B", description: "LOCAL_BRIEF_B" })
+      const foreign = yield* provideTmpdirInstance(() =>
+        tasks.create({ title: "FOREIGN_TITLE", description: "FOREIGN_BRIEF" }),
+      )
+      expect(foreign.projectID).not.toBe(first.projectID)
+
+      const turn = Effect.fn("test.projectTaskTurn")(function* (text: string) {
+        yield* llm.text("ack")
+        const result = yield* prompt.prompt({ sessionID: chat.id, agent: "build", parts: [{ type: "text", text }] })
+        expect(result.parts.some((part) => part.type === "text" && part.text === "ack")).toBe(true)
+        const history = yield* MessageV2.filterCompactedEffect(chat.id)
+        const user = history.findLast((message) => message.info.role === "user")
+        if (!user) throw new Error("Missing user turn")
+        const parts = user.parts.filter(
+          (part): part is MessageV2.TextPart => part.type === "text" && isProjectTaskInjectionPart(part),
+        )
+        const request = JSON.stringify((yield* llm.inputs).at(-1)?.messages)
+        expect(request).toContain(text)
+        for (const marker of [foreign.id, foreign.title, foreign.description]) expect(request).not.toContain(marker)
+        for (const part of parts) expect(request).toContain(JSON.stringify(part.text).slice(1, -1))
+        return parts
+      })
+
+      yield* tasks.mount({ sessionID: chat.id, taskID: first.id })
+      const full = yield* turn("First local turn")
+      expect(full).toHaveLength(1)
+      expect(full[0].metadata).toMatchObject({ mode: "full", audience: "parent", taskID: first.id })
+      expect(full[0].text).toContain(first.description)
+      expect(yield* turn("No changes")).toEqual([])
+      yield* writeText(path.join(dir, first.descriptionPath), "LOCAL_BRIEF_C")
+      const delta = yield* turn("Read edited brief")
+      expect(delta).toHaveLength(1)
+      expect(delta[0].metadata).toMatchObject({ mode: "delta", taskID: first.id })
+      expect(delta[0].text).toContain("LOCAL_BRIEF_C")
+      expect(delta[0].text).not.toContain(first.description)
+      expect(delta[0].text).not.toContain('mode="full"')
+      yield* tasks.mount({ sessionID: chat.id, taskID: second.id })
+      const switched = yield* turn("Switch to second")
+      expect(switched).toHaveLength(1)
+      expect(switched[0].metadata).toMatchObject({ mode: "full", taskID: second.id })
+      expect(switched[0].text).toContain(second.description)
+      yield* tasks.mount({ sessionID: chat.id, taskID: null })
+      expect(yield* turn("No mount")).toEqual([])
+      yield* tasks.mount({ sessionID: chat.id, taskID: first.id })
+      expect(yield* turn("Back to first")).toEqual([])
+      expect(getTaskContextInjectState(chat.id).fullInjectedTaskIDs).toEqual([first.id, second.id])
+      clearTaskContextFullInject(chat.id)
+      const reset = yield* turn("Refresh after reset")
+      expect(reset).toHaveLength(1)
+      expect(reset[0].metadata).toMatchObject({ mode: "full", taskID: first.id })
+      expect(reset[0].text).toContain("LOCAL_BRIEF_C")
+
+      // Simulate a stale association bypassing the mount API: prompt must independently check ownership.
+      yield* sessions.setMountedTask({ sessionID: chat.id, taskID: foreign.id })
+      expect(yield* turn("Ignore stale mount")).toEqual([])
+      expect(getTaskContextInjectState(chat.id).fullInjectedTaskIDs).toEqual([first.id])
+    }),
+  30_000,
 )
 
 it.instance("mounted project task context flows into task subagent prompt", () =>

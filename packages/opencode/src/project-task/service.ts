@@ -6,6 +6,7 @@ import { SessionID } from "@/session/schema"
 import { Context, Effect, Layer, Schema } from "effect"
 import * as ProjectTaskRepository from "./repository"
 import {
+  createTaskFile,
   descriptionRelativePath,
   ensureDescriptionFile,
   INITIAL_PROGRESS_CONTENT,
@@ -158,18 +159,24 @@ export const layer = Layer.effect(
       const dir = yield* directory()
       const anchor = yield* anchorDirectory()
       const body = input.description?.trim() ?? ""
-      // Repository assigns id + description_path; write file before/after insert.
       const task = yield* ProjectTaskRepository.create(pid, {
         ...input,
         title,
         description: body,
       })
-      yield* Effect.promise(() => writeDescriptionFile(anchor, task.descriptionPath, body))
-      yield* Effect.promise(() => writeDescriptionFile(anchor, progressRelativePath(task.id), INITIAL_PROGRESS_CONTENT))
-      // Return with body already known (file write succeeded).
-      const created: Info = { ...task, description: body }
+      const description = yield* Effect.promise(() => createTaskFile(anchor, task.descriptionPath, body))
+      yield* Effect.promise(() => createTaskFile(anchor, progressRelativePath(task.id), INITIAL_PROGRESS_CONTENT))
+      const created: Info = { ...task, description }
       yield* emit(dir, { type: Event.Created.type, properties: created })
       return created
+    })
+
+    const unmountSessions = Effect.fn("ProjectTask.unmountSessions")(function* (id: ProjectTaskID) {
+      const current = yield* detail(id)
+      for (const linked of current.sessions) {
+        console.debug(`[project-task] archive unmount taskID=${id} sessionID=${linked.sessionID}`)
+        yield* sessions.setMountedTask({ sessionID: linked.sessionID, taskID: null })
+      }
     })
 
     const update: Interface["update"] = Effect.fn("ProjectTask.update")(function* (id, input) {
@@ -203,6 +210,7 @@ export const layer = Layer.effect(
         console.debug(`[project-task] update progress-written taskID=${id} path=${rel}`)
       }
 
+      if (input.status === "archived") yield* unmountSessions(id)
       const task = yield* ProjectTaskRepository.update(id, {
         title: input.title,
         status: input.status,
@@ -222,11 +230,8 @@ export const layer = Layer.effect(
     })
 
     const archive: Interface["archive"] = Effect.fn("ProjectTask.archive")(function* (id) {
-      const current = yield* detail(id)
       const dir = yield* directory()
-      for (const linked of current.sessions) {
-        yield* sessions.setMountedTask({ sessionID: linked.sessionID, taskID: null })
-      }
+      yield* unmountSessions(id)
       const task = yield* ProjectTaskRepository.update(id, { status: "archived" })
       if (!task) return yield* new NotFoundError({ taskID: id })
       const hydrated = yield* get(id)

@@ -31,6 +31,7 @@ import {
   createProjectTaskEventTracker,
   createProjectTaskRefreshQueue,
   filterManagedProjectTasks,
+  projectTaskErrorMessage,
   projectTasksCache,
   type ProjectTaskFilter,
 } from "./project-tasks-utils"
@@ -38,6 +39,7 @@ import { filterActiveProjects, filterTasksForActiveProjects } from "./scheduled-
 import "./task-editor.css"
 
 const TASK_LIST_PAGE_SIZE = 30
+const UNMATCHED_PROJECT_ID = "__unmatched_project__"
 
 type TaskProject = { id: string; directory: string; label: string }
 
@@ -141,7 +143,14 @@ export default function ProjectTasks() {
     if (state.projectID === "all" || activeProjectIDs().has(state.projectID)) return
     setState("projectID", "all")
   })
-  const projectID = createMemo(() => projectOwner(routeDirectory(), sync.data.project)?.project.id ?? state.projectID)
+  const projectID = createMemo(() => {
+    const dir = routeDirectory()
+    if (!dir) return state.projectID
+    return projectOwner(dir, sync.data.project)?.project.id ?? UNMATCHED_PROJECT_ID
+  })
+  const creatableProjects = createMemo(() =>
+    routeDirectory() ? projects().filter((project) => project.id === projectID()) : projects(),
+  )
   const projectOptions = createMemo(() => [{ id: "all", label: language.t("scheduled.filter.all") }, ...projects()])
   const statusOptions = createMemo<Array<{ id: ProjectTaskFilter; label: string }>>(() => [
     { id: "active", label: language.t("projectTask.filter.unarchived") },
@@ -151,15 +160,29 @@ export default function ProjectTasks() {
     { id: "done", label: language.t("projectTask.status.done") },
     { id: "archived", label: language.t("projectTask.status.archived") },
   ])
-  const filtered = createMemo(() => {
+  const scopedTasks = createMemo(() => {
     const scoped = routeDirectory() ? state.tasks : filterTasksForActiveProjects(state.tasks, projects())
-    return filterManagedProjectTasks(scoped, {
+    const id = projectID()
+    return id === "all" ? scoped : scoped.filter((task) => task.projectID === id)
+  })
+  const filtered = createMemo(() =>
+    filterManagedProjectTasks(scopedTasks(), {
       projectID: projectID(),
       status: state.status,
       query: state.query,
       sort: state.sort,
-    })
-  })
+    }),
+  )
+  createEffect(
+    on(
+      routeDirectory,
+      () => {
+        selectedDetailLoadedID = ""
+        setState("selectedID", "")
+      },
+      { defer: true },
+    ),
+  )
   createEffect(
     on(
       () => [projectID(), state.status, state.query, state.sort] as const,
@@ -224,7 +247,7 @@ export default function ProjectTasks() {
     } catch (error) {
       if (disposed || generation !== request || key !== untrack(cacheKey)) return
       console.error(`[project-task-manager] list-failed request=${generation} seq=${cacheSeq}`, error)
-      setState("error", error instanceof Error ? error.message : String(error))
+      setState("error", projectTaskErrorMessage(error, language.t))
     } finally {
       if (!disposed && generation === request) {
         setState({ loading: false, refreshing: false })
@@ -256,7 +279,7 @@ export default function ProjectTasks() {
       if (state.selectedID === task.id) bumpDetailRefresh(task.id, "archive-action")
     } catch (error) {
       console.error(`[project-task-manager] archive-failed task=${task.id}`, error)
-      setState("error", error instanceof Error ? error.message : String(error))
+      setState("error", projectTaskErrorMessage(error, language.t))
     }
   }
 
@@ -264,8 +287,10 @@ export default function ProjectTasks() {
     if (guard && !(await guard())) return
     dialog.show(() => (
       <CreateProjectTask
-        projects={routeDirectory() ? projects().filter((project) => project.id === projectID()) : projects()}
-        initialID={projectID() === "all" ? (selected()?.projectID ?? "") : projectID()}
+        projects={creatableProjects()}
+        initialID={
+          projectID() === "all" || projectID() === UNMATCHED_PROJECT_ID ? (selected()?.projectID ?? "") : projectID()
+        }
         onCreated={(id, projectID) => {
           selectedDetailLoadedID = ""
           setState({ selectedID: id, projectID, status: "active", query: "" })
@@ -404,7 +429,7 @@ export default function ProjectTasks() {
             onClick={() => void load({ background: !state.loading, refreshSelectedDetail: true })}
             disabled={state.loading}
           />
-          <Button icon="plus" variant="primary" onClick={() => void createTask()} disabled={!projects().length}>
+          <Button icon="plus" variant="primary" onClick={() => void createTask()} disabled={!creatableProjects().length}>
             {language.t("projectTask.create")}
           </Button>
         </div>
@@ -489,7 +514,16 @@ export default function ProjectTasks() {
               <Show
                 when={filtered().length}
                 fallback={
-                  <div class="p-6 text-center text-13-regular text-text-weak">{language.t("task.search.empty")}</div>
+                  <Show
+                    when={!state.error}
+                    fallback={<div class="p-6 text-center text-13-regular text-text-danger">{state.error}</div>}
+                  >
+                    <div class="p-6 text-center text-13-regular text-text-weak">
+                      {language.t(
+                        state.query.trim() || scopedTasks().length > 0 ? "task.search.empty" : "projectTask.empty",
+                      )}
+                    </div>
+                  </Show>
                 }
               >
                 <div class="flex flex-col gap-2">
