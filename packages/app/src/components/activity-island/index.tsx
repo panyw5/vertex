@@ -1,6 +1,6 @@
 import { getFilename } from "@opencode-ai/core/util/path"
 import { Mark } from "@opencode-ai/ui/logo"
-import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js"
 import { createStore } from "solid-js/store"
 import { delegateEvents } from "solid-js/web"
 import { PopupPortal } from "./popup-portal"
@@ -481,7 +481,10 @@ function IslandContent(props: {
     if (unmountDrawerTimer) clearTimeout(unmountDrawerTimer)
     unmountDrawerTimer = setTimeout(() => {
       unmountDrawerTimer = undefined
-      if (!state.expanded) setDrawerMounted(false)
+      if (!state.expanded) {
+        console.debug(`[activity-island] drawer unmounting pending=${pendingCount()} note=${Boolean(state.note)}`)
+        setDrawerMounted(false)
+      }
     }, SHRINK_DELAY_MS)
     syncWindowBounds(false, false)
   }
@@ -935,50 +938,48 @@ function IslandContent(props: {
                       <div class="session-list" data-compact={props.sessions.length > 4}>
                         <For each={sessionKeys()}>
                           {(key) => {
-                            const row = () => sessionMap().get(key)
+                            const initial = untrack(() => sessionMap().get(key))
+                            if (!initial) return null
+                            const item = () => sessionMap().get(key) ?? initial
                             return (
-                              <Show when={row()}>
-                                {(item) => (
-                                  <button
-                                    type="button"
-                                    class="session-row"
-                                    data-waiting={Boolean(item().requestID)}
-                                    title={item().directory}
-                                    onClick={() => {
-                                      const current = item()
-                                      if (current.requestID) {
-                                        lockOpenerOnInteract()
-                                        promoteSessionRequest(current.key)
-                                        setState("view", "request")
-                                      } else {
-                                        openSession(current)
-                                      }
-                                    }}
-                                  >
-                                    <div class="row-top">
-                                      <span class="row-title">{item().title}</span>
-                                      <span class="project-pill">{getFilename(item().directory) || item().directory}</span>
-                                      <span class="row-spacer" />
-                                      <span class="row-open-hint">{language.t("island.open")} ↗</span>
-                                      <span
-                                        class="row-indicator"
-                                        data-kind={item().requestID ? "waiting" : item().status === "retry" ? "retry" : "running"}
-                                        aria-hidden="true"
-                                      />
-                                    </div>
-                                    <Show when={props.sessions.length <= 4}>
-                                      <div class="row-sub">
-                                        <span
-                                          class="row-status-text"
-                                          data-kind={item().requestID ? "waiting" : item().status === "retry" ? "retry" : "running"}
-                                        >
-                                          {statusLabel(item())}
-                                        </span>
-                                      </div>
-                                    </Show>
-                                  </button>
-                                )}
-                              </Show>
+                              <button
+                                type="button"
+                                class="session-row"
+                                data-waiting={Boolean(item().requestID)}
+                                title={item().directory}
+                                onClick={() => {
+                                  const current = item()
+                                  if (current.requestID) {
+                                    lockOpenerOnInteract()
+                                    promoteSessionRequest(current.key)
+                                    setState("view", "request")
+                                  } else {
+                                    openSession(current)
+                                  }
+                                }}
+                              >
+                                <div class="row-top">
+                                  <span class="row-title">{item().title}</span>
+                                  <span class="project-pill">{getFilename(item().directory) || item().directory}</span>
+                                  <span class="row-spacer" />
+                                  <span class="row-open-hint">{language.t("island.open")} ↗</span>
+                                  <span
+                                    class="row-indicator"
+                                    data-kind={item().requestID ? "waiting" : item().status === "retry" ? "retry" : "running"}
+                                    aria-hidden="true"
+                                  />
+                                </div>
+                                <Show when={props.sessions.length <= 4}>
+                                  <div class="row-sub">
+                                    <span
+                                      class="row-status-text"
+                                      data-kind={item().requestID ? "waiting" : item().status === "retry" ? "retry" : "running"}
+                                    >
+                                      {statusLabel(item())}
+                                    </span>
+                                  </div>
+                                </Show>
+                              </button>
                             )
                           }}
                         </For>
@@ -1006,43 +1007,51 @@ function IslandContent(props: {
                   >
                     <Show
                       when={state.note}
+                      keyed
                       fallback={
                         <Show when={currentRequestKey()} keyed>
-                          {(key) => (
-                            <Show when={currentRequest()}>
-                              {(item) => (
-                                <IslandRequestCard
-                                  item={item()}
-                                  moreCount={Math.max(0, pendingCount() - 1)}
-                                  holding={state.holding}
-                                  askedAt={requestSeenAt.get(key) ?? Date.now()}
-                                  now={now()}
-                                  draft={questionDraftMap.get(key)}
-                                  onDraftChange={(draft) => {
-                                    if (
-                                      Object.keys(draft.selected).length === 0 &&
-                                      Object.keys(draft.custom).length === 0
-                                    ) {
-                                      questionDraftMap.delete(key)
-                                    } else {
-                                      questionDraftMap.set(key, draft)
-                                    }
-                                  }}
-                                  onCollapse={() => collapse("user-collapse")}
-                                  onOpenSession={openSession}
-                                  onInteract={lockOpenerOnInteract}
-                                  onResult={showNote}
-                                  registerDigitAction={(fn) => {
-                                    digitHandler = fn
-                                  }}
-                                />
-                              )}
-                            </Show>
-                          )}
+                          {(key) => {
+                            const initial = untrack(currentRequest)
+                            if (!initial) {
+                              console.debug(`[activity-island] request card mount skipped key=${key} reason=missing-request`)
+                              return null
+                            }
+                            const item = () => {
+                              const current = currentRequest()
+                              return current?.key === key ? current : initial
+                            }
+                            return (
+                              <IslandRequestCard
+                                item={item()}
+                                moreCount={Math.max(0, pendingCount() - 1)}
+                                holding={state.holding}
+                                askedAt={requestSeenAt.get(key) ?? Date.now()}
+                                now={now()}
+                                draft={questionDraftMap.get(key)}
+                                onDraftChange={(draft) => {
+                                  if (
+                                    Object.keys(draft.selected).length === 0 &&
+                                    Object.keys(draft.custom).length === 0
+                                  ) {
+                                    questionDraftMap.delete(key)
+                                  } else {
+                                    questionDraftMap.set(key, draft)
+                                  }
+                                }}
+                                onCollapse={() => collapse("user-collapse")}
+                                onOpenSession={openSession}
+                                onInteract={lockOpenerOnInteract}
+                                onResult={showNote}
+                                registerDigitAction={(fn) => {
+                                  digitHandler = fn
+                                }}
+                              />
+                            )
+                          }}
                         </Show>
                       }
                     >
-                      {(note) => <IslandNoteView note={note()} />}
+                      {(note) => <IslandNoteView note={note} />}
                     </Show>
                   </Show>
                 </div>

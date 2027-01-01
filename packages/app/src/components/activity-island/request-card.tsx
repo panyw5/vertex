@@ -1,6 +1,6 @@
 import { getFilename } from "@opencode-ai/core/util/path"
 import type { PermissionRequest, QuestionAnswer, QuestionRequest } from "@opencode-ai/sdk/v2/client"
-import { createEffect, createMemo, createSignal, Index, onCleanup, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, Index, onCleanup, Show, untrack } from "solid-js"
 import { useGlobalSDK } from "@/context/global-sdk"
 import { useLanguage } from "@/context/language"
 import { usePermission } from "@/context/permission"
@@ -98,41 +98,52 @@ export type IslandRequestCardProps = {
   registerDigitAction: (handler: ((digit: number) => boolean) | undefined) => void
 }
 
+function IslandPermissionCardBridge(props: IslandRequestCardProps) {
+  const initial = untrack(() => props.item) as Extract<IslandRequestItem, { kind: "permission" }>
+  const current = () => (props.item.kind === "permission" ? props.item : initial)
+  return (
+    <IslandPermissionCard
+      session={current().session}
+      request={current().permission}
+      moreCount={props.moreCount}
+      holding={props.holding}
+      askedAt={props.askedAt}
+      now={props.now}
+      onCollapse={props.onCollapse}
+      onOpenSession={props.onOpenSession}
+      onInteract={props.onInteract}
+      onResult={props.onResult}
+      registerDigitAction={props.registerDigitAction}
+    />
+  )
+}
+
+function IslandQuestionCardBridge(props: IslandRequestCardProps) {
+  const initial = untrack(() => props.item) as Extract<IslandRequestItem, { kind: "question" }>
+  const current = () => (props.item.kind === "question" ? props.item : initial)
+  return (
+    <IslandQuestionCard
+      session={current().session}
+      request={current().question}
+      moreCount={props.moreCount}
+      holding={props.holding}
+      askedAt={props.askedAt}
+      now={props.now}
+      draft={props.draft}
+      onDraftChange={props.onDraftChange}
+      onCollapse={props.onCollapse}
+      onOpenSession={props.onOpenSession}
+      onInteract={props.onInteract}
+      onResult={props.onResult}
+      registerDigitAction={props.registerDigitAction}
+    />
+  )
+}
+
 export function IslandRequestCard(props: IslandRequestCardProps) {
   return (
-    <Show
-      when={props.item.kind === "permission"}
-      fallback={
-        <IslandQuestionCard
-          session={props.item.session}
-          request={(props.item as Extract<IslandRequestItem, { kind: "question" }>).question}
-          moreCount={props.moreCount}
-          holding={props.holding}
-          askedAt={props.askedAt}
-          now={props.now}
-          draft={props.draft}
-          onDraftChange={props.onDraftChange}
-          onCollapse={props.onCollapse}
-          onOpenSession={props.onOpenSession}
-          onInteract={props.onInteract}
-          onResult={props.onResult}
-          registerDigitAction={props.registerDigitAction}
-        />
-      }
-    >
-      <IslandPermissionCard
-        session={props.item.session}
-        request={(props.item as Extract<IslandRequestItem, { kind: "permission" }>).permission}
-        moreCount={props.moreCount}
-        holding={props.holding}
-        askedAt={props.askedAt}
-        now={props.now}
-        onCollapse={props.onCollapse}
-        onOpenSession={props.onOpenSession}
-        onInteract={props.onInteract}
-        onResult={props.onResult}
-        registerDigitAction={props.registerDigitAction}
-      />
+    <Show when={props.item.kind === "permission"} fallback={<IslandQuestionCardBridge {...props} />}>
+      <IslandPermissionCardBridge {...props} />
     </Show>
   )
 }
@@ -153,9 +164,11 @@ function IslandPermissionCard(props: {
   const language = useLanguage()
   const manager = usePermission()
   const [error, setError] = createSignal("")
-  console.debug(`[activity-island] permission card mounted id=${props.request.id} session=${props.session.id}`)
+  const requestID = props.request.id
+  const sessionID = props.session.id
+  console.debug(`[activity-island] permission card mounted id=${requestID} session=${sessionID}`)
   onCleanup(() => {
-    console.debug(`[activity-island] permission card unmounted id=${props.request.id}`)
+    console.debug(`[activity-island] permission card unmounted id=${requestID} session=${sessionID}`)
   })
 
   const responding = () => manager.replyState(props.request, props.session.directory) === "responding"
@@ -209,14 +222,16 @@ function IslandPermissionCard(props: {
     props.onInteract()
     setError("")
     const snapshot = { ...props.request }
-    console.debug(`[activity-island] permission respond id=${snapshot.id} response=${response}`)
+    const directory = props.session.directory
+    console.debug(`[activity-island] permission respond id=${snapshot.id} session=${snapshot.sessionID} response=${response}`)
     try {
       await manager.respond({
-        directory: props.session.directory,
+        directory,
         sessionID: snapshot.sessionID,
         permissionID: snapshot.id,
         response,
       })
+      console.debug(`[activity-island] permission respond settled id=${snapshot.id} response=${response}`)
       props.onResult({
         ok: true,
         text: response === "reject" ? language.t("island.denied") : language.t("island.approved"),

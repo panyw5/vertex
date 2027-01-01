@@ -1976,8 +1976,10 @@ function SessionTabPermissionCapsule(props: {
   }
 
   createEffect(() => {
+    const requestID = props.request.id
+    const sessionID = props.request.sessionID
     console.debug(
-      `[session-tab-permission] show request=${props.request.id} session=${props.request.sessionID} directory=${props.directory}`,
+      `[session-tab-permission] show request=${requestID} session=${sessionID} directory=${props.directory}`,
     )
     const frame = window.requestAnimationFrame(() => {
       position()
@@ -1998,7 +2000,7 @@ function SessionTabPermissionCapsule(props: {
       window.removeEventListener("scroll", position, true)
       window.removeEventListener(sessionTabPermissionLayoutEvent, position)
       window.requestAnimationFrame(() => window.dispatchEvent(new Event(sessionTabPermissionLayoutEvent)))
-      console.debug(`[session-tab-permission] hide request=${props.request.id} session=${props.request.sessionID}`)
+      console.debug(`[session-tab-permission] hide request=${requestID} session=${sessionID}`)
     })
   })
 
