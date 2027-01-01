@@ -106,7 +106,8 @@ import { syncSessionModel } from "@/pages/session/session-model-helpers"
 import { createReviewDataService } from "@/pages/session/review-data-service"
 import { DraftWorkspaceReview } from "@/pages/session/draft-workspace-review"
 import { SessionSidePanel } from "@/pages/session/session-side-panel"
-import { AssistantSessionHeader, AssistantSessionPanels, assistantSessionHref } from "@/pages/assistant/session-extras"
+import { AssistantSessionHeader, AssistantSessionPanels } from "@/pages/assistant/session-extras"
+import { isPastAssistantSession } from "@/context/assistant/reducers"
 import { useAssistants } from "@/context/assistant/store"
 import { SessionUserMessageRail, type SessionUserMessageEntry } from "@/pages/session/session-user-message-rail"
 import { EmptyForkNotice } from "@/components/session-graph/empty-fork-notice"
@@ -294,15 +295,10 @@ export default function Page() {
     const api = assistants.api()
     return item?.brain && api ? { id: item.id, api } : undefined
   }, undefined, { equals: (a, b) => a?.id === b?.id && a?.api === b?.api })
-  createEffect(() => {
+  const pastAssistantSession = () => {
     const item = assistant()
-    if (!item) return
-    if (!item.currentSessionID) {
-      navigate(`/assistant/${encodeURIComponent(item.id)}`, { replace: true })
-    } else if (item.currentSessionID !== params.id) {
-      navigate(assistantSessionHref({ directory: item.directory, sessionID: item.currentSessionID }), { replace: true })
-    }
-  })
+    return !!item && !!params.id && isPastAssistantSession(item, params.id)
+  }
   onCleanup(assistants.listen((event) => {
     if (event.type !== "assistant.event") return
     const item = assistant()
@@ -3467,7 +3463,7 @@ export default function Page() {
 
   const followupDock = createMemo(() => outbox().state.items.map((item) => ({ id: item.id, text: followupText(item) })))
   const sendFollowup = async (id: string, manual = false) => {
-    if (!params.id || followupBusy(params.id)) return
+    if (!params.id || pastAssistantSession() || followupBusy(params.id)) return
     const session = prompt.capture()
     try {
       const transport = session.transport()
@@ -3517,7 +3513,7 @@ export default function Page() {
   // the current model call or tool run to finish.
   const flushQueued = () => {
     const sessionID = params.id
-    if (!sessionID) return
+    if (!sessionID || pastAssistantSession()) return
     if (composer.blocked()) return
 
     void stopCurrentMathWorkerOnAbort().catch(() => {})
@@ -3782,7 +3778,7 @@ export default function Page() {
       header={<StatusPopover />}
       identity={
         <Show when={assistantScope()} keyed>
-          {(scope) => <Show when={assistant()}>{(item) => <AssistantSessionHeader assistant={item()} api={scope.api} />}</Show>}
+          {(scope) => <Show when={assistant()}>{(item) => <AssistantSessionHeader assistant={item()} api={scope.api} sessionID={params.id ?? ""} />}</Show>}
         </Show>
       }
       projectTask={
@@ -4038,7 +4034,8 @@ export default function Page() {
       }
       composer={
         <>
-          <Show when={queue().next()}>
+           <Show when={!pastAssistantSession()}>
+           <Show when={queue().next()}>
             {(item) => (
               <div
                 data-component="queued-prompt-recovery"
@@ -4129,8 +4126,9 @@ export default function Page() {
             mathModeActive={mathModeAgentLocked() && !mathDisabled()}
             setPromptDockRef={(el) => {
               promptDock = el
-            }}
-          />
+             }}
+           />
+           </Show>
 
 
           <Show when={desktopWidePanelOpen()}>

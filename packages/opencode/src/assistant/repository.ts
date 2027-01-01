@@ -1,6 +1,7 @@
 import { Database, and, asc, desc, eq, isNull, lt, sql } from "@/storage/db"
 import { ulid } from "ulid"
 import type { SessionID } from "@/session/schema"
+import { MessageTable as M, PartTable as P, SessionTable } from "@/session/session.sql"
 import {
   AssistantTable as A,
   AssistantSessionTable as S,
@@ -29,6 +30,64 @@ export const bySession = (id: string) =>
       .where(and(eq(A.current_session_id, sql`${id}`), isNull(A.archived_at)))
       .get(),
   )
+export const getBrainSession = (id: AssistantID, sessionID: SessionID) =>
+  Database.use((db) => db.select().from(S).where(and(eq(S.assistant_id, id), eq(S.session_id, sessionID))).get())
+
+export function listBrainSessions(row: typeof A.$inferSelect) {
+  return Database.use((db) => db
+    .select({
+      sessionID: SessionTable.id,
+      generation: S.generation,
+      startReason: S.start_reason,
+      endReason: S.end_reason,
+      timeStarted: S.time_started,
+      timeEnded: S.time_ended,
+      title: SessionTable.title,
+      preview: sql<string | null>`(
+        select substr(json_extract(${P.data}, '$.text'), 1, 160)
+        from ${M} join ${P} on ${P.message_id} = ${M.id}
+        where ${M.session_id} = ${S.session_id} and json_extract(${M.data}, '$.role') = 'user'
+          and json_extract(${P.data}, '$.type') = 'text'
+          and not coalesce(json_extract(${P.data}, '$.synthetic'), 0)
+          and not coalesce(json_extract(${P.data}, '$.ignored'), 0)
+          and trim(json_extract(${P.data}, '$.text')) != ''
+          and json_extract(${P.data}, '$.text') not like '[Assistant handoff]%'
+        order by ${M.time_created}, ${M.id}, ${P.id} limit 1
+      )`,
+    })
+    .from(S)
+    .innerJoin(SessionTable, eq(SessionTable.id, S.session_id))
+    .where(eq(S.assistant_id, row.id))
+    .orderBy(desc(S.generation))
+    .all()
+    .map(({ endReason, timeEnded, preview, ...item }) => ({
+      ...item,
+      current: item.sessionID === row.current_session_id,
+      endReason: endReason ?? undefined,
+      timeEnded: timeEnded ?? undefined,
+      preview: preview?.trim() || undefined,
+    })),
+  )
+}
+
+export function activate(row: typeof A.$inferSelect, target: typeof S.$inferSelect, sessionID: SessionID) {
+  return Database.transaction((db) => {
+    const now = Date.now()
+    if (row.current_session_id) {
+      db.update(S)
+        .set({ end_reason: "switched", time_ended: now })
+        .where(and(eq(S.assistant_id, row.id), eq(S.session_id, row.current_session_id), isNull(S.time_ended)))
+        .run()
+    }
+    db.update(S).set({ end_reason: null, time_ended: null }).where(eq(S.id, target.id)).run()
+    return db.update(A)
+      .set({ current_session_id: sessionID, generation: target.generation, time_updated: now })
+      .where(eq(A.id, row.id))
+      .returning()
+      .get()
+  })
+}
+
 export const create = (row: typeof A.$inferInsert) => Database.use((db) => db.insert(A).values(row).returning().get())
 export const update = (id: AssistantID, data: Partial<typeof A.$inferInsert>) =>
   Database.use((db) =>
@@ -47,7 +106,10 @@ export function begin(
 ) {
   return Database.transaction((db) => {
     const now = Date.now()
-    const generation = row.generation + 1
+    // The active generation can move backwards; new generations still advance past all history.
+    const latest = db.select({ generation: S.generation }).from(S).where(eq(S.assistant_id, row.id))
+      .orderBy(desc(S.generation)).limit(1).get()
+    const generation = (latest?.generation ?? row.generation) + 1
     db.insert(S)
       .values({
         id: ulid(),

@@ -52,4 +52,18 @@ describe("assistant API", () => {
     const oldServer = mock(() => new Response("<!doctype html>"))
     await expect(oldServer.api.list()).rejects.toBeInstanceOf(AssistantApiError)
   })
+
+  test("lists history and activates a specific historical session", async () => {
+    const history = [{ sessionID: "ses/one", generation: 1, current: false, startReason: "initial", timeStarted: 1, title: "Root", preview: "Hello" }]
+    const listing = mock(() => Response.json(history))
+    expect(await listing.api.sessions("ast/root")).toEqual(history)
+    expect(listing.requests[0]?.method).toBe("GET")
+    expect(listing.requests[0]?.url).toBe("http://localhost:4096/assistant/ast%2Froot/sessions")
+    const result = { currentSessionID: "ses/one", generation: 1 }
+    const activation = mock(() => Response.json(result))
+    expect(await activation.api.activate("ast/root", "ses/one")).toMatchObject(result)
+    expect(activation.requests[0]?.method).toBe("POST")
+    expect(activation.requests[0]?.url).toBe("http://localhost:4096/assistant/ast%2Froot/sessions/ses%2Fone/activate")
+    expect(activation.requests[0]?.body).toBeNull()
+  })
 })

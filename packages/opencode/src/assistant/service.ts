@@ -392,6 +392,33 @@ const make = Effect.gen(function* () {
       ),
     timeline: (id: AssistantID, before?: number, limit?: number) =>
       getRow(id).pipe(Effect.map(() => Store.timeline(id, before, limit))),
+    sessions: Effect.fn("Assistant.listBrainSessions")(function* (id: AssistantID) {
+      const row = yield* getRow(id)
+      const history = Store.listBrainSessions(row)
+      log.info("brain sessions listed", { assistantID: id, count: history.length, current: row.current_session_id })
+      return history
+    }),
+    activate: (id: AssistantID, sessionID: SessionID) => mutations.withPermit(
+      Effect.gen(function* () {
+        const row = yield* getRow(id)
+        const target = Store.getBrainSession(id, sessionID)
+        if (!target) return yield* missing("Brain session not found")
+        if (row.current_session_id === sessionID) return response(row)
+        log.info("brain session activation requested", { assistantID: id, sessionID, generation: target.generation })
+        if (status(row) !== "idle") return yield* conflict("Assistant must be idle to switch sessions")
+        if (resumeLost.has(sessionID)) return yield* conflict("Brain session can no longer be resumed")
+        const existing = yield* sessions.get(sessionID).pipe(Effect.option)
+        if (existing._tag === "None" || existing.value.channel?.kind !== "acp")
+          return yield* missing("Brain session not found")
+        yield* validate(target.binding)
+        yield* inDirectory(row.directory, hideLegacyHandoff(sessions, sessionID))
+        if (status(row) !== "idle") return yield* conflict("Assistant must be idle to switch sessions")
+        const next = Store.activate(row, target, sessionID)
+        append(id, "session_boundary", { generation: next.generation, reason: "activated" }, sessionID)
+        log.info("brain session activated", { assistantID: id, sessionID, generation: next.generation, previous: row.current_session_id })
+        return updated(next)
+      }),
+    ),
     session: (id: AssistantID) => mutations.withPermit(Effect.gen(function* () {
       const row = yield* ensure(yield* getRow(id))
       const sessionID = row.current_session_id

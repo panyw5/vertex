@@ -1,5 +1,8 @@
 import type { Assistant, AssistantBusEvent, AssistantEvent, AssistantWork } from "./api"
 
+export const isPastAssistantSession = (assistant: Assistant, sessionID: string) =>
+  !!assistant.brain && assistant.currentSessionID !== sessionID
+
 export function updateAssistants(list: Assistant[], event: AssistantBusEvent): Assistant[] {
   if (event.type === "assistant.deleted") return list.filter((item) => item.id !== event.properties.id)
   if (event.type !== "assistant.updated") return list

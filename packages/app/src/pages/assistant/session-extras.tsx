@@ -1,12 +1,14 @@
-import { For, Show } from "solid-js"
+import { createResource, For, Show } from "solid-js"
 import { createStore } from "solid-js/store"
 import { useNavigate } from "@solidjs/router"
 import { base64Encode } from "@opencode-ai/core/util/encode"
 import { Button } from "@opencode-ai/ui/button"
+import { Popover } from "@opencode-ai/ui/popover"
 import { Tabs } from "@opencode-ai/ui/tabs"
 import { useLanguage } from "@/context/language"
 import { useAssistantWork, useAssistants } from "@/context/assistant/store"
 import type { Assistant, createAssistantApi } from "@/context/assistant/api"
+import { isPastAssistantSession } from "@/context/assistant/reducers"
 import { AssistantError, fieldClass, useAction } from "./controls"
 import { AssistantDetails } from "./details"
 import { AssistantMemory } from "./memory"
@@ -18,15 +20,34 @@ type Api = ReturnType<typeof createAssistantApi>
 export const assistantSessionHref = (target: { directory: string; sessionID: string }) =>
   `/${base64Encode(target.directory)}/session/${encodeURIComponent(target.sessionID)}`
 
-export function AssistantSessionHeader(props: { assistant: Assistant; api: Api }) {
-  const { t } = useLanguage()
+export function AssistantSessionHeader(props: { assistant: Assistant; api: Api; sessionID: string }) {
+  const { t, locale } = useLanguage()
   const store = useAssistants()
   const navigate = useNavigate()
   const action = useAction()
+  const [local, setLocal] = createStore({ historyOpen: false })
+  const [history, { refetch }] = createResource(
+    () => local.historyOpen && { id: props.assistant.id, current: props.assistant.currentSessionID },
+    async ({ id }) => {
+      try {
+        return { items: await props.api.sessions(id), error: undefined }
+      } catch (error) {
+        return { items: [], error }
+      }
+    },
+  )
+  const past = () => isPastAssistantSession(props.assistant, props.sessionID)
+  const open = (sessionID: string) => navigate(assistantSessionHref({ directory: props.assistant.directory, sessionID }))
   const rotate = () => void action.run(async () => {
+    const viewed = props.sessionID
     const assistant = await props.api.rotate(props.assistant.id)
     if (store.api() !== props.api) return
     store.apply({ type: "assistant.updated", properties: { assistant } })
+    if (props.sessionID === viewed && assistant.currentSessionID) open(assistant.currentSessionID)
+  })
+  const activate = () => void action.run(async () => {
+    const assistant = await props.api.activate(props.assistant.id, props.sessionID)
+    if (store.api() === props.api) store.apply({ type: "assistant.updated", properties: { assistant } })
   })
   return (
     <div data-component="assistant-session-header" class="shrink-0 border-b border-border-weak-base bg-background-base px-4 py-2">
@@ -41,10 +62,60 @@ export function AssistantSessionHeader(props: { assistant: Assistant; api: Api }
             {(item) => <option value={item.id}>{item.name}</option>}
           </For>
         </select>
-        <Button size="small" variant="ghost" onClick={rotate} disabled={action.state.busy || props.assistant.status !== "idle"}>
+        <Popover
+          open={local.historyOpen}
+          onOpenChange={(value) => setLocal("historyOpen", value)}
+          triggerAs={Button}
+          triggerProps={{ size: "small", variant: "ghost" }}
+          trigger={t("assistant.pastSessions")}
+          title={t("assistant.pastSessions")}
+          class="w-80 max-w-[calc(100vw-2rem)]"
+        >
+          <div class="max-h-80 overflow-y-auto px-1 pb-1 text-12-regular text-text-weak">
+            <Show when={!history.loading} fallback={<p class="px-2 py-2" role="status">{t("assistant.loading")}</p>}>
+              <Show when={history()?.error} fallback={
+                <Show when={history()?.items.length} fallback={<p class="px-2 py-2">{t("assistant.emptySessionHistory")}</p>}>
+                  <ul class="divide-y divide-border-weak-base">
+                    <For each={history()?.items}>{(item) => (
+                      <li>
+                        <button
+                          type="button"
+                          aria-current={item.sessionID === props.sessionID ? "page" : undefined}
+                          class="flex w-full flex-col gap-1 rounded-md px-2 py-2 text-left hover:bg-surface-raised-base focus-visible:outline focus-visible:outline-border-focus"
+                          onClick={() => { setLocal("historyOpen", false); open(item.sessionID) }}
+                        >
+                          <span class="flex w-full items-center justify-between gap-2">
+                            <span class="text-12-medium text-text-strong">{t("assistant.sessionGeneration", { generation: item.generation })}</span>
+                            <Show when={item.current}><span class="rounded bg-surface-inset-base px-1.5">{t("assistant.currentSession")}</span></Show>
+                          </span>
+                          <span class="w-full truncate" title={item.preview || item.title}>{item.preview || item.title}</span>
+                          <time dateTime={new Date(item.timeStarted).toISOString()}>{new Date(item.timeStarted).toLocaleString(locale())}</time>
+                        </button>
+                      </li>
+                    )}</For>
+                  </ul>
+                </Show>
+              }>{(error) => <AssistantError error={error()} retry={() => void refetch()} />}</Show>
+            </Show>
+          </div>
+        </Popover>
+        <Button size="small" variant="ghost" onClick={rotate} disabled={past() || action.state.busy || props.assistant.status !== "idle"}>
           {t("assistant.rotate")}
         </Button>
       </div>
+      <Show when={past()}>
+        <div class="mt-2 flex flex-wrap items-center gap-2 rounded-md bg-surface-inset-base px-3 py-1.5">
+          <p class="flex-1 text-12-regular text-text-base">{t("assistant.pastSessionNotice")}</p>
+          <Button size="small" variant="ghost" onClick={() => {
+            const current = props.assistant.currentSessionID
+            if (current) open(current)
+            else navigate(`/assistant/${encodeURIComponent(props.assistant.id)}`)
+          }}>{t("assistant.backToCurrentSession")}</Button>
+          <Button size="small" variant="secondary" onClick={activate} disabled={action.state.busy || props.assistant.status !== "idle"}>
+            {t("assistant.activateSession")}
+          </Button>
+        </div>
+      </Show>
       <Show when={action.state.error}><AssistantError error={action.state.error} /></Show>
     </div>
   )

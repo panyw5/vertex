@@ -38,6 +38,17 @@ export type AssistantEvent = {
   data: unknown
   time: { created: number }
 }
+export type AssistantSession = {
+  sessionID: string
+  generation: number
+  startReason: string
+  endReason?: string
+  timeStarted: number
+  timeEnded?: number
+  current: boolean
+  title: string
+  preview?: string
+}
 export type AssistantWork = {
   id: string
   assistantID: string
@@ -113,6 +124,9 @@ export function createAssistantApi(options: { server: ServerConnection.HttpBase;
     create: (body: AssistantCreate) => request<Assistant>("POST", "", body),
     get: (id: string) => request<Assistant>("GET", at(id)),
     session: (id: string) => request<{ sessionID: string; directory: string }>("POST", `${at(id)}/session`),
+    sessions: (id: string) => request<AssistantSession[]>("GET", `${at(id)}/sessions`),
+    activate: (id: string, sessionID: string) =>
+      request<Assistant>("POST", `${at(id)}/sessions/${encodeURIComponent(sessionID)}/activate`),
     patch: (id: string, body: AssistantPatch) => request<Assistant>("PATCH", at(id), body),
     delete: (id: string) => request<boolean>("DELETE", at(id)),
     timeline: (id: string, before?: number, limit = 50) => request<TimelinePage>("GET", `${at(id)}/timeline`, undefined, { before, limit: Math.min(100, limit) }),

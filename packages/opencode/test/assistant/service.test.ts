@@ -92,6 +92,11 @@ it.instance(
       expect(() => requireBrain(first.sessionID)).toThrow()
       const next = yield* assistant.session(primary.id)
       expect(next.sessionID).toBe(rotated.currentSessionID)
+      expect(yield* assistant.sessions(primary.id)).toMatchObject([
+        { sessionID: next.sessionID, generation: 2, current: true, startReason: "manual", title: "Primary" },
+        { sessionID: first.sessionID, generation: 1, current: false, startReason: "initial", endReason: "manual", preview: "model" },
+      ])
+      expect((yield* assistant.activate(primary.id, ordinary.id).pipe(Effect.flip)).code).toBe(404)
       const prompts = yield* SessionPrompt.Service
       const lifecycle = yield* LocationLifecycle.Service
       const reply = yield* lifecycle.provide({ directory: next.directory, purpose: "session-run" },
@@ -104,6 +109,27 @@ it.instance(
       expect((yield* assistant.timeline(primary.id)).events.filter((e) => e.kind === "session_boundary")).toHaveLength(
         2,
       )
+      const activated = yield* assistant.activate(primary.id, first.sessionID)
+      expect(activated).toMatchObject({ currentSessionID: first.sessionID, generation: 1 })
+      expect(yield* assistant.session(primary.id)).toEqual(target)
+      yield* assistant.activate(primary.id, first.sessionID)
+      expect((yield* assistant.sessions(primary.id)).map((item) => [item.generation, item.current, item.endReason])).toEqual([
+        [2, false, "switched"], [1, true, undefined],
+      ])
+      expect(requireBrain(first.sessionID)).toBe(primary.id)
+      expect(() => requireBrain(next.sessionID)).toThrow()
+      expect((yield* listed(first.sessionID)).map((t) => t.name)).toContain("assistant_memory_write")
+      expect((yield* listed(next.sessionID)).map((t) => t.name)).not.toContain("assistant_memory_write")
+      const continued = yield* lifecycle.provide({ directory: target.directory, purpose: "session-run" },
+        prompts.prompt({ sessionID: first.sessionID, parts: [{ type: "text", text: "continue" }] }),
+      )
+      const continuedMessages = yield* sessions.messages({ sessionID: first.sessionID })
+      expect(continuedMessages.flatMap((m) => m.parts).filter((p) => p.type === "text" && p.text.startsWith("[Assistant handoff]"))).toHaveLength(1)
+      const timeline = (yield* assistant.timeline(primary.id)).events
+      expect(timeline.filter((event) => event.kind === "session_boundary")).toHaveLength(3)
+      expect(timeline).toContainEqual(expect.objectContaining({ kind: "session_boundary", sessionID: first.sessionID, data: { generation: 1, reason: "activated" } }))
+      expect(timeline.some((event) => event.messageID === continued.info.id)).toBe(true)
+      expect((yield* assistant.rotate(primary.id)).generation).toBe(3)
       const pending = yield* assistant.delegate(primary.id, { directory: instance.directory, task: "model" })
       expect(pending.status).toBe("waiting_confirm")
       expect(pending.sessionID).toBeUndefined()
