@@ -17,7 +17,7 @@ import { Project } from "@opencode-ai/sdk/v2"
 import { Persist, persisted, removePersisted } from "@/utils/persist"
 import { decode64 } from "@/utils/base64"
 import { same } from "@/utils/same"
-import { isExtraAgentDirectory, mainDomain } from "@/pages/layout/extra-agents"
+import { domainFromDirectory, mainDomain } from "@/context/server/routing"
 import { sameWorkspacePath, workspaceKey, workspacePathContext } from "@/pages/layout/helpers"
 import { sessionTabServer } from "./session-tab-owner"
 import { createScrollPersistence, type SessionScroll } from "./layout-scroll"
@@ -869,7 +869,7 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
         return m.size > 0 ? m : undefined
       })
       return projects
-        .filter((project) => !isExtraAgentDirectory(project.worktree))
+        .filter((project) => domainFromDirectory(project.worktree) === mainDomain)
         .map((project) => {
           const color = project.icon?.color ?? colors[project.worktree] ?? cachedColors?.get(project.worktree)
           if (!color) return project

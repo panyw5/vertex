@@ -16,6 +16,7 @@ import { Mark } from "@opencode-ai/ui/logo"
 import { type LocalProject } from "@/context/layout"
 import { ScoopJoin } from "./scoop-join"
 import { RailTooltip } from "./rail-tooltip"
+import { AssistantSidebar } from "@/pages/assistant/sidebar"
 import type { StashedRailEntry } from "./sidebar-panel-stash"
 
 export type SidebarExtraAgent = {
@@ -583,6 +584,7 @@ export const SidebarContent = (props: {
           }}
           style={props.panelWidth ? { width: `${props.panelWidth()}px` } : undefined}
         >
+          <AssistantSidebar />
           {props.renderPanel()}
         </div>
       </div>

@@ -961,6 +961,8 @@ describe("workspacePathContext", () => {
       platform: "win32",
       kind: "virtual",
     })
+    expect(workspacePathContext({ os: "windows", isLocal: false, directory: "/hermes/child" }).kind).toBe("virtual")
+    expect(workspacePathContext({ os: "windows", isLocal: false, directory: "/hermes-tools" }).kind).toBe("remote-filesystem")
   })
 })
 

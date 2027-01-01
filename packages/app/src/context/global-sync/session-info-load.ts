@@ -1,6 +1,6 @@
 import { retry } from "@opencode-ai/core/util/retry"
 import type { Session } from "@opencode-ai/sdk/v2/client"
-import { domainFromDirectory, type DomainId } from "@/pages/layout/extra-agents"
+import { domainFromDirectory, type DomainId } from "@/context/server/routing"
 import { workspaceKey } from "@/pages/layout/helpers"
 
 const inflight = new Map<string, Promise<Session | undefined>>()

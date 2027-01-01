@@ -19,3 +19,13 @@ test("limits prewarming to long display-math content", () => {
   expect(isLongMathText("x".repeat(1_200) + "$$x$$")).toBe(true)
   expect(isLongMathText("x".repeat(1_200) + "\\[x\\]")).toBe(true)
 })
+
+test("ignores undefined slots in reactive virtual item arrays", () => {
+  const rows = [
+    { index: 1, start: 0, size: 100 },
+    undefined,
+    { index: 3, start: 300, size: 100 },
+    undefined,
+  ]
+  expect(pickIdlePrewarmRow(rows, 450, 200, () => true)?.index).toBe(3)
+})

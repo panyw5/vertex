@@ -5,7 +5,7 @@ import { Spinner } from "@opencode-ai/ui/spinner"
 import { forkDraftKey, legacyForkDraftKey } from "@/components/session-graph/fork-draft"
 import "@/components/session-graph/session-graph.css"
 import { useGlobalSDK } from "./global-sdk"
-import { domainFromDirectory } from "@/pages/layout/extra-agents"
+import { domainFromDirectory } from "@/context/server/routing"
 import { Persist, persisted } from "@/utils/persist"
 import type { Prompt } from "./prompt"
 

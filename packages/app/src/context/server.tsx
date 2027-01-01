@@ -3,15 +3,30 @@ import { type Accessor, batch, createEffect, createMemo, createSignal, onCleanup
 import { createStore, produce } from "solid-js/store"
 import { Persist, persisted } from "@/utils/persist"
 import { useCheckServerHealth } from "@/utils/server-health"
-import {
-  domainFromIntegration,
-  extraAgentByDirectory,
-  isExtraAgentIntegration,
-  mainDomain,
-  type DomainId,
-  type ExtraAgentId,
-} from "@/pages/layout/extra-agents"
 import { sameWorkspacePath, workspaceKey, workspacePathAliases } from "@/pages/layout/helpers"
+import {
+  hostnameFromUrl,
+  isLocalHost,
+  isOtherServerBucket,
+  isServerBucket,
+  mainDomain,
+  makeServerKey,
+  projectsKey,
+  type DomainId,
+  type ServerKey,
+} from "./server/domain"
+import type { LegacyIntegrationFields } from "./server/legacy-extra-agent"
+import {
+  domainFromServer,
+  firstRegularServer,
+  firstServerForDomain,
+  lastRegularServerKey,
+  projectBucketForServer,
+  serverKey,
+  workspaceBucketOverride,
+} from "./server/routing"
+
+export { isOtherServerBucket, isServerBucket, projectsKey } from "./server/domain"
 
 type StoredProject = { worktree: string; expanded: boolean }
 type StoredServer = string | ServerConnection.HttpBase | ServerConnection.Http
@@ -34,44 +49,6 @@ export function serverName(conn?: ServerConnection.Any, ignoreDisplayName = fals
   if (!conn) return ""
   if (conn.displayName && !ignoreDisplayName) return conn.displayName
   return conn.http.url.replace(/^https?:\/\//, "").replace(/\/+$/, "")
-}
-
-/** Buckets that hold one real server's projects (this machine or an SSH host). */
-export function isServerBucket(key: string) {
-  return key === "local" || key.startsWith("ssh:")
-}
-
-/** A server bucket other than the ones being closed in; never scrubbed by alias cleanup. */
-export function isOtherServerBucket(bucket: string, own: ReadonlySet<string>) {
-  return isServerBucket(bucket) && !own.has(bucket)
-}
-
-export function projectsKey(key: string) {
-  if (!key) return ""
-  if (key === "sidecar") return "local"
-  if (isLocalHost(key)) return "local"
-  return key
-}
-
-/** List/persist bucket for the project rail. Prefer the resolved connection key. */
-export function resolveProjectsListKey(input: { active: string; currentKey?: string; currentIntegration?: string }) {
-  if (isExtraAgentIntegration(input.currentIntegration)) return input.currentIntegration
-  if (input.currentKey) return projectsKey(input.currentKey)
-  return projectsKey(input.active)
-}
-
-function hostnameFromUrl(input: string) {
-  try {
-    const normalized = /^https?:\/\//.test(input) ? input : `http://${input}`
-    return new URL(normalized).hostname
-  } catch {
-    return
-  }
-}
-
-function isLocalHost(url: string) {
-  const host = hostnameFromUrl(url)
-  if (host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]") return "local"
 }
 
 function isPersistedLoopbackHttpServer(value: StoredServer) {
@@ -111,7 +88,7 @@ export function resolveServerList(input: {
 }
 
 export namespace ServerConnection {
-  type Base = { displayName?: string; integration?: ExtraAgentId }
+  type Base = { displayName?: string } & LegacyIntegrationFields
 
   export type HttpBase = {
     url: string
@@ -153,22 +130,9 @@ export namespace ServerConnection {
     // All these are desktop-only
     | (Sidecar | Ssh)
 
-  export const key = (conn: Any): Key => {
-    switch (conn.type) {
-      case "http":
-        if (isExtraAgentIntegration(conn.integration)) return Key.make(`extra-agent:${conn.integration}`)
-        return Key.make(conn.http.url)
-      case "sidecar": {
-        if (conn.variant === "wsl") return Key.make(`wsl:${conn.distro}`)
-        return Key.make("sidecar")
-      }
-      case "ssh":
-        return Key.make(`ssh:${conn.host}`)
-    }
-  }
-
-  export type Key = string & { _brand: "Key" }
-  export const Key = { make: (v: string) => v as Key }
+  export const key = serverKey
+  export type Key = ServerKey
+  export const Key = { make: makeServerKey }
 }
 
 export const { use: useServer, provider: ServerProvider } = createSimpleContext({
@@ -236,7 +200,7 @@ export const { use: useServer, provider: ServerProvider } = createSimpleContext(
 
     const [state, setState] = createStore({
       active: props.defaultServer,
-      lastNonExtraAgent: props.defaultServer,
+      lastRegular: props.defaultServer,
       healthyByDomain: {} as Partial<Record<DomainId, boolean | undefined>>,
     })
     const trace = (_event: string, _extra?: Record<string, unknown>) => {}
@@ -279,8 +243,7 @@ export const { use: useServer, provider: ServerProvider } = createSimpleContext(
 
     function originFor(key: ServerConnection.Key) {
       const conn = (allServers() ?? []).find((item) => ServerConnection.key(item) === key)
-      if (isExtraAgentIntegration(conn?.integration)) return conn.integration
-      return projectsKey(key)
+      return projectBucketForServer(key, conn)
     }
 
     function add(input: ServerConnection.Http) {
@@ -319,7 +282,7 @@ export const { use: useServer, provider: ServerProvider } = createSimpleContext(
       const servers = allServers() ?? []
       return servers.find((s) => ServerConnection.key(s) === state.active) ?? servers[0]
     })
-    const domain = createMemo(() => domainFromIntegration(current()?.integration))
+    const domain = createMemo(() => domainFromServer(current()))
 
     const polls = new Map<ServerConnection.Key, { url: string; domain: DomainId; stop: () => void }>()
 
@@ -340,7 +303,7 @@ export const { use: useServer, provider: ServerProvider } = createSimpleContext(
       const byKey = new Map<ServerConnection.Key, { conn: ServerConnection.Any; domain: DomainId }>()
       for (const conn of servers) {
         const key = ServerConnection.key(conn)
-        byKey.set(key, { conn, domain: domainFromIntegration(conn.integration) })
+        byKey.set(key, { conn, domain: domainFromServer(conn) })
       }
 
       for (const [key, { conn, domain: d }] of byKey) {
@@ -375,8 +338,8 @@ export const { use: useServer, provider: ServerProvider } = createSimpleContext(
     createEffect(() => {
       const current_ = current()
       if (!current_) return
-      if (!isExtraAgentIntegration(current_.integration)) {
-        setState("lastNonExtraAgent", ServerConnection.key(current_))
+      if (domainFromServer(current_) === mainDomain) {
+        setState("lastRegular", ServerConnection.key(current_))
       }
     })
 
@@ -389,7 +352,7 @@ export const { use: useServer, provider: ServerProvider } = createSimpleContext(
       if (servers.length === 0) return
       const active = state.active
       if (servers.some((item) => ServerConnection.key(item) === active)) return
-      const fallback = servers.find((item) => !isExtraAgentIntegration(item.integration)) ?? servers[0]
+      const fallback = firstRegularServer(servers) ?? servers[0]
       if (!fallback) return
       const next = ServerConnection.key(fallback)
       console.debug(`[server] repair stale active=${String(active)} next=${next}`)
@@ -401,30 +364,24 @@ export const { use: useServer, provider: ServerProvider } = createSimpleContext(
       polls.clear()
     })
 
-    const origin = createMemo(() => {
-      const conn = current()
-      return resolveProjectsListKey({
-        active: state.active,
-        currentKey: conn ? ServerConnection.key(conn) : undefined,
-        currentIntegration: conn?.integration,
-      })
-    })
+    const origin = createMemo(() => projectBucketForServer(state.active, current()))
+    const lastRegular = () => lastRegularServerKey(allServers(), state.lastRegular)
     const mainOrigin = () => {
-      const last = state.lastNonExtraAgent
+      const last = state.lastRegular
       if (last) return projectsKey(last)
-      const fallback = allServers().find((item) => !isExtraAgentIntegration(item.integration))
+      const fallback = firstRegularServer(allServers())
       if (fallback) return originFor(ServerConnection.key(fallback))
       return projectsKey(state.active)
     }
     const persistOrigin = (directory?: string) => {
-      const agent = extraAgentByDirectory(directory)
-      if (agent) return agent.id
+      const bucket = workspaceBucketOverride(directory)
+      if (bucket) return bucket
       // SSH servers host their own filesystem, so their projects must not be
       // filed into the shared main bucket (which implies the local machine).
       const conn = current()
       if (conn?.type === "ssh") return projectsKey(ServerConnection.key(conn))
-      // Ordinary projects always persist on the main OpenCode bucket, even when
-      // the UI is temporarily browsing an extra-agent domain.
+      // Ordinary projects persist to the regular connection's bucket even
+      // when the UI is temporarily browsing another domain.
       return mainOrigin()
     }
     const [pendingOpens, setPendingOpens] = createSignal<string[]>([])
@@ -539,26 +496,25 @@ export const { use: useServer, provider: ServerProvider } = createSimpleContext(
       },
       domainFor(input?: ServerConnection.Key) {
         const conn = input ? allServers().find((item) => ServerConnection.key(item) === input) : current()
-        return domainFromIntegration(conn?.integration)
+        return domainFromServer(conn)
       },
       currentFor(input: DomainId) {
         if (input === domain()) return current()
-        if (input === mainDomain) return allServers().find((item) => !isExtraAgentIntegration(item.integration))
-        const id = input.slice("extra-agent/".length)
-        return allServers().find((item) => item.integration === id)
+        return firstServerForDomain(allServers(), input)
       },
+      get lastRegular() {
+        return lastRegular()
+      },
+      get regularKey() {
+        return domain() === mainDomain ? state.active : lastRegular()
+      },
+      /** @deprecated Use lastRegular. Kept for legacy settings callers. */
       get lastNonExtraAgent() {
-        const key = state.lastNonExtraAgent
-        const conn = allServers().find((item) => ServerConnection.key(item) === key)
-        if (!isExtraAgentIntegration(conn?.integration)) return key
-        const fallback = allServers().find((item) => !isExtraAgentIntegration(item.integration))
-        if (!fallback) return
-        return ServerConnection.key(fallback)
+        return lastRegular()
       },
       lastFor(input: DomainId) {
-        if (input === mainDomain) return this.lastNonExtraAgent
-        const id = input.slice("extra-agent/".length)
-        const conn = allServers().find((item) => item.integration === id)
+        if (input === mainDomain) return lastRegular()
+        const conn = firstServerForDomain(allServers(), input)
         if (!conn) return
         return ServerConnection.key(conn)
       },
@@ -567,7 +523,7 @@ export const { use: useServer, provider: ServerProvider } = createSimpleContext(
       remove,
       projects: {
         list: projectsList,
-        /** Every server's persisted project list, keyed by bucket (`local`, `ssh:...`, extra agents) */
+        /** Every server's persisted project list, keyed by project bucket. */
         buckets: () => storedProjects(),
         listFor(input?: ServerConnection.Key) {
           return projectsFor(input)
@@ -640,7 +596,7 @@ export const { use: useServer, provider: ServerProvider } = createSimpleContext(
           if (!key) return
           const current = projectsFor()
           // IMPORTANT: current is the full persisted order, which may include
-          // hidden pseudo projects (for example extra-agent entries). Dragging
+          // hidden virtual projects. Dragging
           // in the rail happens against a filtered visible list, so this layer
           // must resolve the visible target project ID back into the real array
           // slot. Do not accept a filtered index here, or visible reorders will

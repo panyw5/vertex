@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, type JSX } from "solid-js"
+import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack, type JSX } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
 import { Button } from "@opencode-ai/ui/button"
 import { useDialog } from "@opencode-ai/ui/context/dialog"
@@ -1135,8 +1135,13 @@ export function SessionComposerRegion(props: {
                   )}
                 </Show>
                 {/* Keep the open menu mounted when live child-session data changes. */}
-                <Show when={childAgentMenu()}>
-                  {(menu) => <SessionChildAgentMenu entries={menu().entries} onOpen={menu().onOpen} />}
+                <Show when={childAgentMenu() ? "menu" : undefined} keyed>
+                  {(_) => {
+                    const initial = untrack(childAgentMenu)
+                    if (!initial) return null
+                    const menu = () => childAgentMenu() ?? initial
+                    return <SessionChildAgentMenu entries={menu().entries} onOpen={menu().onOpen} />
+                  }}
                 </Show>
                 <Show when={backgroundList()?.state.count ? backgroundList() : undefined} keyed>
                   {(list) => (
@@ -1364,15 +1369,20 @@ export function SessionComposerRegion(props: {
                 "margin-top": `${-lift()}px`,
               }}
             >
-              <Show when={props.followup?.items.length ? props.followup : undefined}>
-                {(followup) => (
-                  <SessionFollowupDock
-                    items={followup().items}
-                    sending={followup().sending}
-                    onSend={followup().onSend}
-                    onEdit={followup().onEdit}
-                  />
-                )}
+              <Show when={props.followup?.items.length ? "followup" : undefined} keyed>
+                {(_) => {
+                  const initial = untrack(() => props.followup)
+                  if (!initial) return null
+                  const followup = () => (props.followup?.items.length ? props.followup : initial)
+                  return (
+                    <SessionFollowupDock
+                      items={followup().items}
+                      sending={followup().sending}
+                      onSend={followup().onSend}
+                      onEdit={followup().onEdit}
+                    />
+                  )
+                }}
               </Show>
               <Show
                 when={props.externalSession}

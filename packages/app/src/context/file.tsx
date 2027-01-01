@@ -34,7 +34,7 @@ import { createFilePreviewPreparer, filePreviewContent } from "./file/preview-po
 import { createFileWatchRegistry, type FileContentMode } from "./file/watch-policy"
 import { watchVisibleFile } from "./file/visible-watch"
 import { useGlobalSDK } from "./global-sdk"
-import { domainFromDirectory } from "@/pages/layout/extra-agents"
+import { domainFromDirectory } from "@/context/server/routing"
 import {
   selectionFromLines,
   type FileState,

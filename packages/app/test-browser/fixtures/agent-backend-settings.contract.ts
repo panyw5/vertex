@@ -3,6 +3,7 @@ import "./solid-form-loader"
 import { describe, expect, mock, test } from "bun:test"
 import { createComponent, createSignal } from "solid-js"
 import { render } from "solid-js/web"
+import { isOtherServerBucket, isServerBucket, projectsKey } from "../../src/context/server/domain"
 import type {
   AgentBackendPrepareData,
   AgentBackendPrepareResponse,
@@ -18,20 +19,31 @@ import type { AdvisorID } from "../../src/components/agent-backend-settings"
 // application/router/plugin graph even though only AgentBackendSettings renders.
 mock.module("@/context/language", () => ({
   useLanguage: () => ({
+    locale: () => "en",
     t: (key: string, values?: Record<string, string>) => [key, ...Object.values(values ?? {})].join(" "),
   }),
 }))
+mock.module("@/context/platform", () => ({
+  usePlatform: () => ({ platform: "desktop", openLink: () => {} }),
+}))
+// Bun does not load the Vite SVG sprite used by the session picker.
+mock.module("@opencode-ai/ui/provider-icon", () => ({ ProviderIcon: () => null }))
 mock.module("@/context/global-sdk", () => ({
   useGlobalSDK: () => {
     throw new Error("AgentBackendSettings must use its injected client")
   },
 }))
 mock.module("@/context/server", () => ({
+  ServerConnection: {},
+  projectsKey,
+  isServerBucket,
+  isOtherServerBucket,
+  normalizeServerUrl: (url: string) => url,
+  serverName: () => "Test server",
   useServer: () => {
     throw new Error("AgentBackendSettings must not require a server provider")
   },
 }))
-mock.module("@/pages/layout/extra-agents", () => ({ mainDomain: "main" }))
 
 // Render the real component and real UI controls, never a copy of its handlers.
 const { AgentBackendSettings } = await import("../../src/components/agent-backend-settings")

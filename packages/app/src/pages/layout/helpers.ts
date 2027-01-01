@@ -1,6 +1,7 @@
 import { getFilename, Path, pathIdentityKey, type PathContext } from "@opencode-ai/core/util/path"
 import { type Message, type PermissionRequest, type Session, type SessionStatus } from "@opencode-ai/sdk/v2/client"
 import type { CommandSource } from "@/context/command"
+import { isVirtualWorkspacePath } from "@/context/server/routing"
 import { working } from "@opencode-ai/ui/session-activity"
 
 /**
@@ -22,7 +23,7 @@ export function workspacePathContext(input: {
       : input.os === "macos"
         ? "darwin"
         : "linux"
-  const virtual = !!input.directory && /^\/(openclaw|hermes|genericagent)(?:\/|$)/.test(input.directory)
+  const virtual = isVirtualWorkspacePath(input.directory)
   return {
     platform,
     kind: virtual ? "virtual" : input.isLocal ? "local-filesystem" : "remote-filesystem",

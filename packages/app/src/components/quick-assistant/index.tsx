@@ -30,12 +30,8 @@ import {
   sessionQuestionRequests,
   sessionTreeIDs,
 } from "@/pages/session/composer/session-request-tree"
-import {
-  domainFromDirectory,
-  extraAgentCapabilities,
-  mainDomain,
-  type ExtraAgentCapabilities,
-} from "@/pages/layout/extra-agents"
+import { domainFromDirectory, mainDomain } from "@/context/server/routing"
+import { extraAgentCapabilities, extraAgentIdFromDomain, type ExtraAgentCapabilities } from "@/pages/layout/extra-agents"
 import { formatServerError } from "@/utils/server-errors"
 import {
   collectSessionContext,
@@ -257,7 +253,7 @@ export function QuickAssistant() {
   const platform = usePlatform()
   if (platform.platform !== "desktop") return null
   const server = useServer()
-  const mainServer = () => (server.domain === mainDomain ? server.key : server.lastNonExtraAgent)
+  const mainServer = () => server.regularKey
   const params = useParams()
   const language = useLanguage()
   const settings = useSettings()
@@ -703,7 +699,7 @@ function QuickAssistantWindow(props: {
   const globalSDK = useGlobalSDK()
   const globalSync = useGlobalSync()
   const server = useServer()
-  const mainServer = () => (server.domain === mainDomain ? server.key : server.lastNonExtraAgent)
+  const mainServer = () => server.regularKey
   const language = useLanguage()
   const platform = usePlatform()
   const settings = useSettings()
@@ -731,7 +727,7 @@ function QuickAssistantWindow(props: {
     if (same(current, root(), win())) return ""
     return current
   })
-  const agentChoose = createMemo(() => extraAgentCapabilities(server.current?.integration)?.agentChoose)
+  const agentChoose = createMemo(() => extraAgentCapabilities(extraAgentIdFromDomain(server.domain))?.agentChoose)
   const child = createMemo(() => {
     const next = root()
     if (!next) return

@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test"
-import { projectsKey, resolveProjectsListKey, resolveServerList, ServerConnection } from "./server"
+import { isOtherServerBucket, isServerBucket, projectsKey, resolveServerList, ServerConnection } from "./server"
+import {
+  domainFromServer,
+  firstServerForDomain,
+  lastRegularServerKey,
+  mainDomain,
+  projectBucketForServer,
+} from "./server/routing"
 
 describe("resolveServerList", () => {
   test("lets startup auth_token credentials override a persisted same-url server", () => {
@@ -68,7 +75,7 @@ describe("resolveServerList", () => {
   })
 })
 
-describe("resolveProjectsListKey", () => {
+describe("projectBucketForServer", () => {
   test("collapses local sidecar and loopback urls onto the same bucket", () => {
     expect(projectsKey("sidecar")).toBe("local")
     expect(projectsKey("http://127.0.0.1:4096")).toBe("local")
@@ -77,32 +84,47 @@ describe("resolveProjectsListKey", () => {
 
   test("prefers the resolved current connection over a stale active key", () => {
     expect(
-      resolveProjectsListKey({
-        active: "https://stale.example.test",
-        currentKey: "sidecar",
+      projectBucketForServer("https://stale.example.test", {
+        type: "sidecar",
+        variant: "base",
+        http: { url: "http://127.0.0.1:4000" },
       }),
     ).toBe("local")
   })
 
   test("uses extra-agent integration as the list key while browsing that domain", () => {
     expect(
-      resolveProjectsListKey({
-        active: "extra-agent:openclaw",
-        currentKey: "extra-agent:openclaw",
-        currentIntegration: "openclaw",
+      projectBucketForServer("extra-agent:openclaw", {
+        type: "http",
+        integration: "openclaw",
+        http: { url: "http://localhost:4000" },
       }),
     ).toBe("openclaw")
   })
 
   test("falls back to active when current is missing", () => {
-    expect(resolveProjectsListKey({ active: "sidecar" })).toBe("local")
-    expect(resolveProjectsListKey({ active: "https://remote.example.test" })).toBe("https://remote.example.test")
+    expect(projectBucketForServer("sidecar")).toBe("local")
+    expect(projectBucketForServer("https://remote.example.test")).toBe("https://remote.example.test")
+  })
+})
+
+describe("domain connection selection", () => {
+  test("a bridge and an SSH proxy on the same URL keep distinct keys, buckets, and domains", () => {
+    const http = { url: "http://127.0.0.1:4000" }
+    const ssh = { type: "ssh", host: "me@host", http } satisfies ServerConnection.Ssh
+    const bridge = { type: "http", integration: "hermes", http } satisfies ServerConnection.Http
+    const list = resolveServerList({ props: [bridge, ssh], stored: [] })
+    expect(list).toEqual([bridge, ssh])
+    expect(projectBucketForServer("", ssh)).toBe("ssh:me@host")
+    expect(projectBucketForServer("", bridge)).toBe("hermes")
+    expect(firstServerForDomain(list, mainDomain)).toBe(ssh)
+    expect(firstServerForDomain(list, domainFromServer(bridge))).toBe(bridge)
+    expect(lastRegularServerKey(list, ServerConnection.key(bridge))).toBe(ServerConnection.key(ssh))
   })
 })
 
 describe("server bucket isolation", () => {
-  test("only this machine and SSH hosts count as server buckets", async () => {
-    const { isServerBucket, isOtherServerBucket } = await import("./server")
+  test("only this machine and SSH hosts count as server buckets", () => {
     expect(isServerBucket("local")).toBe(true)
     expect(isServerBucket("ssh:me@box")).toBe(true)
     expect(isServerBucket("genericagent")).toBe(false)

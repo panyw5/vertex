@@ -1,8 +1,28 @@
 import { base64Encode } from "@opencode-ai/core/util/encode"
 import type { IconName } from "@opencode-ai/ui/icon"
 import type { LocalProject } from "@/context/layout"
+import {
+  extraAgentConnection,
+  legacyExtraAgentRoutes,
+  legacyWorkspaceBucket,
+  type ExtraAgentId,
+  type LegacyIntegrationFields,
+} from "@/context/server/legacy-extra-agent"
+import { domainFromDirectory } from "@/context/server/routing"
 import { decode64 } from "@/utils/base64"
-import { workspaceKey } from "./helpers"
+
+export {
+  domainFromIntegration,
+  extraAgentActive,
+  extraAgentConnection,
+  extraAgentDomain,
+  extraAgentIdFromDomain,
+  extraAgentIds,
+  isExtraAgentDomain,
+  isExtraAgentIntegration,
+  type ExtraAgentId,
+} from "@/context/server/legacy-extra-agent"
+export { domainFromDirectory, mainDomain, type DomainId } from "@/context/server/routing"
 
 export type ExtraAgentErrorMatcher = {
   kind: string
@@ -173,9 +193,9 @@ export const extraAgents: readonly ExtraAgentDescriptor[] = [
     icon: "openclaw" as IconName,
     emptyIcon: "openclaw" as IconName,
     emptySessionTitleKey: "session.new.openclaw.title",
-    sessionListFailedTitleKey: "toast.session.listFailed.openclaw.title",
+    sessionListFailedTitleKey: legacyExtraAgentRoutes.openclaw.sessionListFailedTitleKey,
     fileListEmptyKey: "toast.file.listFailed.openclaw",
-    directory: "/openclaw",
+    directory: legacyExtraAgentRoutes.openclaw.directory,
     configSection: "claws",
     configPick: "claw:openclaw",
     sourceUrl: "https://github.com/openclaw/openclaw",
@@ -195,9 +215,9 @@ export const extraAgents: readonly ExtraAgentDescriptor[] = [
     icon: "hermes" as IconName,
     emptyIcon: "hermes" as IconName,
     emptySessionTitleKey: "session.new.hermes.title",
-    sessionListFailedTitleKey: "toast.session.listFailed.hermes.title",
+    sessionListFailedTitleKey: legacyExtraAgentRoutes.hermes.sessionListFailedTitleKey,
     fileListEmptyKey: "toast.file.listFailed.hermes",
-    directory: "/hermes",
+    directory: legacyExtraAgentRoutes.hermes.directory,
     configSection: "claws",
     configPick: "claw:hermes",
     sourceUrl: "https://github.com/NousResearch/hermes-agent",
@@ -213,9 +233,9 @@ export const extraAgents: readonly ExtraAgentDescriptor[] = [
     icon: "robot" as IconName,
     emptyIcon: "robot" as IconName,
     emptySessionTitleKey: "session.new.genericagent.title",
-    sessionListFailedTitleKey: "toast.session.listFailed.genericagent.title",
+    sessionListFailedTitleKey: legacyExtraAgentRoutes.genericagent.sessionListFailedTitleKey,
     fileListEmptyKey: "toast.file.listFailed.genericagent",
-    directory: "/genericagent",
+    directory: legacyExtraAgentRoutes.genericagent.directory,
     configSection: "claws",
     configPick: "claw:genericagent",
     sourceUrl: "https://github.com/lsdefine/GenericAgent",
@@ -226,28 +246,7 @@ export const extraAgents: readonly ExtraAgentDescriptor[] = [
   },
 ]
 
-export type ExtraAgentId = string
-
 export type ExtraAgent = ExtraAgentDescriptor
-
-export const mainDomain = "opencode" as const
-
-export type DomainId = typeof mainDomain | `extra-agent/${string}`
-
-export const extraAgentIds: readonly string[] = extraAgents.map((agent) => agent.id)
-
-export const extraAgentDomain = (id: ExtraAgentId): DomainId => `extra-agent/${id}`
-
-export const domainFromIntegration = (value?: string): DomainId =>
-  isExtraAgentIntegration(value) ? extraAgentDomain(value) : mainDomain
-
-export const extraAgentIdFromDomain = (value?: string) => {
-  if (!value?.startsWith("extra-agent/")) return
-  const id = value.slice("extra-agent/".length)
-  return isExtraAgentIntegration(id) ? id : undefined
-}
-
-export const isExtraAgentDomain = (value?: string): value is `extra-agent/${string}` => !!extraAgentIdFromDomain(value)
 
 export const extraAgentDir = (id: ExtraAgentId) => extraAgents.find((agent) => agent.id === id)?.directory ?? ""
 
@@ -275,32 +274,15 @@ export const extraAgentByIntegration = (value?: string) => extraAgentById(value)
 export const extraAgentCapabilities = (id?: string): ExtraAgentCapabilities | undefined =>
   id ? extraAgentById(id)?.capabilities : undefined
 
-export const enabledExtraAgents = (list: Array<{ integration?: string }>) =>
-  extraAgents.filter((agent) => list.some((item) => item.integration === agent.id))
+export const enabledExtraAgents = (list: LegacyIntegrationFields[]) =>
+  extraAgents.filter((agent) => extraAgentConnection(list, agent.id) !== undefined)
 
 export const sidebarExtraAgents = (
-  list: Array<{ integration?: string }>,
+  list: LegacyIntegrationFields[],
   options?: { includeConfigurable?: boolean },
 ) => (options?.includeConfigurable ? extraAgents : enabledExtraAgents(list))
 
-export const extraAgentByDirectory = (directory?: string) => {
-  if (!directory) return
-  return extraAgents.find((agent) => workspaceKey(agent.directory) === workspaceKey(directory))
-}
-
-export const extraAgentActive = (
-  id: ExtraAgentId,
-  input?: { directory?: string; integration?: string; pathname?: string },
-) => {
-  if (input?.integration !== id) return false
-  if (extraAgentByDirectory(input.directory)?.id !== id) return false
-  return !!input.pathname?.match(/\/session(?:\/|$)/)
-}
-
-export const domainFromDirectory = (directory?: string): DomainId => {
-  const agent = extraAgentByDirectory(directory)
-  return agent ? extraAgentDomain(agent.id) : mainDomain
-}
+export const extraAgentByDirectory = (directory?: string) => extraAgentById(legacyWorkspaceBucket(directory))
 
 export const extraAgentBySlug = (slug?: string) => {
   if (!slug) return
@@ -310,9 +292,6 @@ export const extraAgentBySlug = (slug?: string) => {
 export const isExtraAgentDirectory = (directory?: string) => !!extraAgentByDirectory(directory)
 
 export const isDomainDirectory = (value?: string, directory?: string) => domainFromDirectory(directory) === value
-
-export const isExtraAgentIntegration = (value?: string): value is ExtraAgentId =>
-  !!value && extraAgentIds.includes(value)
 
 export const extraAgentProject = (id: ExtraAgentId): LocalProject => {
   const agent = extraAgents.find((item) => item.id === id)

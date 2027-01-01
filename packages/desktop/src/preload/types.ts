@@ -1,3 +1,8 @@
+import type {
+  IslandAction,
+  IslandActionResult,
+  IslandSnapshot,
+} from "@opencode-ai/app/activity-island/protocol"
 import type { DesktopMenuAction } from "@opencode-ai/app/desktop-menu"
 import type { RemoteAccessApi } from "@opencode-ai/app/remote/types"
 
@@ -306,6 +311,7 @@ export type CliAgentsAPI = {
 }
 
 export type ExtraAgentId = "openclaw" | "hermes" | "genericagent"
+export type ExtraAgentExportResult = { path: string; incomplete: boolean }
 
 export type ExtraAgentServer = {
   id: ExtraAgentId
@@ -453,6 +459,7 @@ export type ElectronAPI = {
   listConfigDirectory: (path: string) => Promise<ConfigTreeItem[]>
   listLocalDirectory: (path: string) => Promise<ConfigTreeItem[]>
   getOpenclawConfig: () => Promise<OpenclawConfig>
+  exportExtraAgentData: () => Promise<ExtraAgentExportResult | null>
   setOpenclawConfig: (config: OpenclawConfig) => Promise<void>
   testOpenclawConfig: (config: OpenclawConfig) => Promise<OpenclawTest>
   detectOpenclawConfig: () => Promise<OpenclawDetection>
@@ -484,9 +491,9 @@ export type ElectronAPI = {
   getWindowFocused: () => Promise<boolean>
   setWindowFocus: () => Promise<void>
   showWindow: () => Promise<void>
-  sizeActivityIsland: (width: number, height: number) => Promise<void>
-  setActivityIslandIgnoreMouse: (ignore: boolean) => Promise<void>
-  showMainFromActivityIsland: () => Promise<void>
+  pushActivityIslandSnapshot: (snapshot: IslandSnapshot) => Promise<void>
+  onActivityIslandAction: (cb: (action: IslandAction) => void) => () => void
+  pushActivityIslandActionResult: (result: IslandActionResult) => Promise<void>
   relaunch: () => void
   getZoomFactor: () => Promise<number>
   setZoomFactor: (factor: number) => Promise<void>

@@ -4,7 +4,7 @@ import { createPathHelpers } from "./path"
 import { useSDK } from "../sdk"
 import { useGlobalSDK } from "../global-sdk"
 import { createWorkspaceTreeWatcher } from "./watcher"
-import { domainFromDirectory } from "@/pages/layout/extra-agents"
+import { domainFromDirectory } from "@/context/server/routing"
 import { useServer } from "@/context/server"
 
 type Tree = ReturnType<typeof createFileTreeStore>

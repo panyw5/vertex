@@ -1,4 +1,4 @@
-import { createMemo, For, Show } from "solid-js"
+import { createMemo, For, Show, untrack } from "solid-js"
 import type { PermissionRequest } from "@opencode-ai/sdk/v2"
 import { Button } from "@opencode-ai/ui/button"
 import { DockPrompt } from "@opencode-ai/ui/dock-prompt"
@@ -91,18 +91,23 @@ export function SessionPermissionDock(props: {
       }
       footer={
         <>
-          <Show when={approval()}>
-            {(current) => (
-              <div data-slot="permission-approval-mode" class="mr-auto min-w-0 pr-2">
-                <ApprovalModeSelect
-                  current={current()}
-                  advisor={props.request.delegation?.id.startsWith("dlg_unbound_") ? undefined : props.request.delegation?.advisor}
-                  disabled={props.responding}
-                  onSelect={chooseApproval}
-                  triggerClass="max-w-56"
-                />
-              </div>
-            )}
+          <Show when={approval() ? "approval" : undefined} keyed>
+            {(_) => {
+              const initial = untrack(approval)
+              if (!initial) return null
+              const current = () => approval() ?? initial
+              return (
+                <div data-slot="permission-approval-mode" class="mr-auto min-w-0 pr-2">
+                  <ApprovalModeSelect
+                    current={current()}
+                    advisor={props.request.delegation?.id.startsWith("dlg_unbound_") ? undefined : props.request.delegation?.advisor}
+                    disabled={props.responding}
+                    onSelect={chooseApproval}
+                    triggerClass="max-w-56"
+                  />
+                </div>
+              )
+            }}
           </Show>
           <div data-slot="permission-footer-actions">
             <Button
@@ -138,8 +143,8 @@ export function SessionPermissionDock(props: {
         </>
       }
     >
-      <Show when={consultNotice()}>
-        {(notice) => <p class="ml-7 mr-1 mt-2 text-13-regular text-text-strong">{language.t(notice())}</p>}
+      <Show when={consultNotice()} keyed>
+        {(notice) => <p class="ml-7 mr-1 mt-2 text-13-regular text-text-strong">{language.t(notice)}</p>}
       </Show>
       <Show when={manualOnly()}>
         <p class="ml-7 mr-1 mt-2 text-12-regular text-text-weak">{language.t("session.permission.mode.manualOnly")}</p>
@@ -148,7 +153,8 @@ export function SessionPermissionDock(props: {
         <p class="ml-7 mr-1 mt-2 text-12-regular text-text-weak">{language.t("session.permission.consult.onceOnly")}</p>
       </Show>
       <Show
-        when={external()}
+        when={external() ? "external" : undefined}
+        keyed
         fallback={
           <Show when={props.request.patterns.length > 0}>
             <div data-slot="permission-patterns">
@@ -159,7 +165,10 @@ export function SessionPermissionDock(props: {
           </Show>
         }
       >
-        {(agent) => {
+        {(_) => {
+          const initial = untrack(external)
+          if (!initial) return null
+          const agent = () => external() ?? initial
           const cliTitle = () => (agent().backend === "cli" ? agent().description : undefined)
           const patterns = () => {
             const current = agent()

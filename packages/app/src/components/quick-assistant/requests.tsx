@@ -1,12 +1,12 @@
 import type { PermissionRequest, QuestionAnswer, QuestionRequest } from "@opencode-ai/sdk/v2/client"
-import { For, Show, createEffect, createSignal } from "solid-js"
+import { For, Show, createEffect, createSignal, untrack } from "solid-js"
 import { Button } from "@opencode-ai/ui/button"
 import { DockPrompt } from "@opencode-ai/ui/dock-prompt"
 import { Icon } from "@opencode-ai/ui/icon"
 import { SessionPermissionDock } from "@/pages/session/composer/session-permission-dock"
 import { useLanguage } from "@/context/language"
 import { useGlobalSDK } from "@/context/global-sdk"
-import { domainFromDirectory } from "@/pages/layout/extra-agents"
+import { domainFromDirectory } from "@/context/server/routing"
 import { questionRequestNotFound } from "@/pages/session/composer/session-question-dock-helpers"
 import { questionDrafts, questionKey } from "@/pages/session/composer/session-question-draft"
 import { useQuestionResponse } from "@/pages/session/composer/session-question-response"
@@ -161,6 +161,10 @@ export function QuickAssistantRequests(props: {
   const manager = usePermission()
   const [permissionError, setPermissionError] = createSignal("")
   const permission = () => props.permissions.find(item => !manager.autoResponds(item, props.directory))
+  const currentPermissionKey = () => {
+    const request = permission()
+    if (request) return `${props.directory}:${request.sessionID}:${request.id}`
+  }
   const question = () => props.questions[0]
   const questionResponse = useQuestionResponse()
   const currentQuestionKey = () => {
@@ -186,36 +190,45 @@ export function QuickAssistantRequests(props: {
             {language.t("quickAssistant.waiting.permission")}
           </div>
         </Show>
-        <Show when={permission()}>
-          {(request) => (
-            <>
-              <SessionPermissionDock
-                request={request()}
-                directory={props.compact ? undefined : props.directory}
-                responding={manager.replyState(request(), props.directory) === "responding"}
-                automaticFailed={manager.replyState(request(), props.directory) === "auto-failed"}
-                onDecide={async (response) => {
-                  const snapshot = { ...request() }
-                  setPermissionError("")
-                  console.debug(`[quick-assistant] permission response request=${snapshot.id} response=${response}`)
-                  try {
-                    await manager.respond({
-                      directory: props.directory,
-                      sessionID: snapshot.sessionID,
-                      permissionID: snapshot.id,
-                      response,
-                    })
-                  } catch (error) {
-                    console.error(`[quick-assistant] permission response failed request=${snapshot.id}`, error)
-                    if (permission()?.id === snapshot.id) setPermissionError(error instanceof Error ? error.message : language.t("common.requestFailed"))
-                  }
-                }}
-              />
-              <Show when={permissionError()}>
-                <div class="px-4 py-2 text-12-regular text-text-danger-base">{permissionError()}</div>
-              </Show>
-            </>
-          )}
+        <Show keyed when={currentPermissionKey()}>
+          {(key) => {
+            const initial = untrack(permission)
+            if (!initial) {
+              console.debug(`[quick-assistant] permission card mount skipped key=${key} reason=missing-permission`)
+              return null
+            }
+            const request = () => (currentPermissionKey() === key ? permission() ?? initial : initial)
+            return (
+              <>
+                <SessionPermissionDock
+                  request={request()}
+                  directory={props.compact ? undefined : props.directory}
+                  responding={manager.replyState(request(), props.directory) === "responding"}
+                  automaticFailed={manager.replyState(request(), props.directory) === "auto-failed"}
+                  onDecide={async (response) => {
+                    const snapshot = { ...request() }
+                    setPermissionError("")
+                    console.debug(`[quick-assistant] permission response request=${snapshot.id} response=${response}`)
+                    try {
+                      await manager.respond({
+                        directory: props.directory,
+                        sessionID: snapshot.sessionID,
+                        permissionID: snapshot.id,
+                        response,
+                      })
+                    } catch (error) {
+                      console.error(`[quick-assistant] permission response failed request=${snapshot.id}`, error)
+                      if (permission()?.id === snapshot.id)
+                        setPermissionError(error instanceof Error ? error.message : language.t("common.requestFailed"))
+                    }
+                  }}
+                />
+                <Show when={permissionError()}>
+                  <div class="px-4 py-2 text-12-regular text-text-danger-base">{permissionError()}</div>
+                </Show>
+              </>
+            )
+          }}
         </Show>
         <Show when={!permission()}>
           <Show keyed when={currentQuestionKey()}>

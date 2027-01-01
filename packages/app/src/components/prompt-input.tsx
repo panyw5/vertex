@@ -3,6 +3,7 @@ import { enabledCliAdvisors, type LocalAgentToggles } from "@opencode-ai/util/cl
 import { CliModePicker } from "./cli-mode-picker"
 import { useSpring } from "@opencode-ai/ui/motion-spring"
 import { PromptFileHoverPreview } from "./prompt-input/file-hover-preview"
+import { useAssistants } from "@/context/assistant/store"
 import {
   createEffect,
   createComputed,
@@ -1303,6 +1304,15 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     ),
   )
   const [readyConsults, setReadyConsults] = createSignal<ReadyConsultMention[]>([])
+  const assistants = useAssistants()
+  const assistantOptions = createMemo((): AtOption[] => {
+    if (domainFromDirectory(sdk.directory) !== mainDomain) return []
+    return assistants.state.list.flatMap((assistant) =>
+      assistant.settings.hidden || !assistant.work
+        ? []
+        : [{ type: "assistant", id: assistant.id, display: assistant.name }],
+    )
+  })
   const [proMode, setProMode] = createStore({ background: false })
   createEffect(() => {
     const api = platform.cliAgents
@@ -1597,6 +1607,8 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
         start: 0,
         end: 0,
       })
+    } else if (option.type === "assistant") {
+      addPart({ type: "agent", name: `assistant:${option.id}`, content: `@${option.display}`, start: 0, end: 0 })
     } else if (option.type === "agent" || option.type === "consult") {
       addPart({ type: "agent", name: option.name, content: "@" + option.name, start: 0, end: 0 })
     } else {
@@ -1625,7 +1637,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
       const category = atSources.category
       const references = atSources.items
       if (category !== "all")
-        return [...consultList(), ...references].filter((item) => inAtCategory(item.type, category))
+        return [...assistantOptions(), ...consultList(), ...references].filter((item) => inAtCategory(item.type, category))
       const consults = consultList()
       const agents = agentList()
       const open = recent()
@@ -1661,21 +1673,23 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
             }
           })
       if (!query.trim()) {
-        return [...imOptions(), ...consults, ...agents, ...pinned, ...references]
+        return [...assistantOptions(), ...imOptions(), ...consults, ...agents, ...pinned, ...references]
       }
-      return [...imOptions(), ...consults, ...agents, ...pinned, ...toFileOptions(safePaths), ...references]
+      return [...assistantOptions(), ...imOptions(), ...consults, ...agents, ...pinned, ...toFileOptions(safePaths), ...references]
     },
     key: atKey,
     filterKeys: ["display", "name"],
     groupBy: (item) => {
-      if (item.type === "im") return "im"
+       if (item.type === "im") return "im"
+       if (item.type === "assistant") return "assistant"
       if (item.type === "consult") return "consult"
       if (item.type === "agent") return "agent"
       if (item.type === "file" && item.recent) return "recent"
       return "file"
     },
     sortGroupsBy: (a, b) => {
-      const rank = (category: string) => {
+       const rank = (category: string) => {
+         if (category === "assistant") return -1
         if (category === "consult") return 0
         if (category === "im") return 1
         if (category === "agent") return 2

@@ -1,4 +1,5 @@
 import { workspaceKey } from "@/pages/layout/helpers"
+import { isSshServerBucket } from "./server/domain"
 
 /**
  * Which server connection owns a session tab.
@@ -21,7 +22,7 @@ export function sessionTabServer(
       return dir === root || dir.startsWith(root.endsWith("/") ? root : `${root}/`)
     })
   }
-  const ssh = Object.keys(buckets).filter((key) => key.startsWith("ssh:") && contains(buckets[key]))
+  const ssh = Object.keys(buckets).filter((key) => isSshServerBucket(key) && contains(buckets[key]))
   const local = contains(buckets.local)
   if (ssh.length === 1 && !local) return ssh[0]
   if (local && ssh.length === 0) return "sidecar"

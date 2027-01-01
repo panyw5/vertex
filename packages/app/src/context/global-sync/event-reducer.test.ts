@@ -9,6 +9,7 @@ import type {
   Session,
 } from "@opencode-ai/sdk/v2/client"
 import { createStore } from "solid-js/store"
+import { domainForEvent, mainDomain, type DomainId } from "@/context/server/routing"
 import type { SessionStatus, State } from "./types"
 import { applyDirectoryEvent, applyGlobalEvent, cleanupDroppedSessionCaches } from "./event-reducer"
 import { sessionToReconcileOnStatusEvent } from "./session-status-refresh"
@@ -119,6 +120,28 @@ test("ID-only scope revocation clears history, controls and metadata without rec
 })
 
 describe("applyGlobalEvent", () => {
+  test("a global project update stays in its emitting domain", () => {
+    const background: DomainId = "workspace/preview"
+    const main = [{ id: "local" }] as Project[]
+    const stores = new Map<DomainId, Project[]>([
+      [mainDomain, main],
+      [background, []],
+    ])
+    const domain = domainForEvent("global", background)
+    const project = stores.get(domain)!
+    applyGlobalEvent({
+      event: { type: "project.updated", properties: { id: "remote" } },
+      project,
+      refresh() {},
+      setGlobalProject(next) {
+        if (typeof next === "function") next(project)
+      },
+      setGlobalConfig() {},
+    })
+    expect(stores.get(mainDomain)?.map((item) => item.id)).toEqual(["local"])
+    expect(stores.get(background)?.map((item) => item.id)).toEqual(["remote"])
+    expect(domainForEvent("/workspace", background)).toBe(mainDomain)
+  })
   test("upserts project.updated in sorted position", () => {
     const project = [{ id: "a" }, { id: "c" }] as Project[]
     let refreshCount = 0

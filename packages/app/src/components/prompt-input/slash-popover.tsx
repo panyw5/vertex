@@ -15,7 +15,7 @@ export type AtOption =
   | { type: "consult"; id: ConsultMentionID; name: string; display: string }
   | { type: "file"; path: string; display: string; content?: string; recent?: boolean }
 
-export type PromptAtOption = AtOption | AtReference
+export type PromptAtOption = AtOption | AtReference | { type: "assistant"; id: string; display: string }
 
 export interface SlashCommand {
   id: string
@@ -104,7 +104,7 @@ export const PromptPopover: Component<PromptPopoverProps> = (props) => {
                         )
                       }
                     >
-                      {props.t(`prompt.at.category.${category}`)}
+                      {props.t(category === "assistant" ? "assistant.title" : `prompt.at.category.${category}`)}
                     </button>
                   )}
                 </For>
@@ -170,7 +170,7 @@ export const PromptPopover: Component<PromptPopoverProps> = (props) => {
                       )
                     }
 
-                    if (item.type === "agent" || item.type === "consult") {
+                    if (item.type === "assistant" || item.type === "agent" || item.type === "consult") {
                       return (
                         <button
                           type="button"
@@ -189,7 +189,7 @@ export const PromptPopover: Component<PromptPopoverProps> = (props) => {
                           ) : (
                             <>
                               <Icon name="brain" size="small" class="text-icon-info-active shrink-0" />
-                              <span class="whitespace-nowrap">@{item.name}</span>
+                              <span class="whitespace-nowrap">@{item.type === "assistant" ? item.display : item.name}</span>
                             </>
                           )}
                         </button>

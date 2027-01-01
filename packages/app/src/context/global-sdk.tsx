@@ -15,7 +15,7 @@ import z from "zod"
 import { createSdkForServer } from "@/utils/server"
 import { createEventQueue, type QueuedEvent } from "./global-sdk-queue"
 import { permissionPerf } from "@/utils/permission-perf"
-import { domainFromIntegration, mainDomain, type DomainId } from "@/pages/layout/extra-agents"
+import { domainFromServer, mainDomain, type DomainId } from "@/context/server/routing"
 import { useLanguage } from "./language"
 import { usePlatform } from "./platform"
 import { pendingSessionSubmissions } from "@/components/prompt-input/pending-session"
@@ -75,7 +75,7 @@ export function GlobalSDKProvider(props: ParentProps) {
     return created
   }
 
-  ensureEmitter(domainFromIntegration(server.current.integration))
+  ensureEmitter(domainFromServer(server.current))
 
   const currentDomain = () => server.domain
   const streams = new Map<DomainId, { url: string; stop: () => void; check: () => void }>()
@@ -148,7 +148,7 @@ export function GlobalSDKProvider(props: ParentProps) {
   createEffect(() => {
     const conns = new Map<DomainId, NonNullable<ReturnType<typeof server.currentFor>>>()
     for (const item of server.list) {
-      conns.set(domainFromIntegration(item.integration), item)
+      conns.set(domainFromServer(item), item)
     }
     const current = server.current
     if (current) conns.set(currentDomain(), current)

@@ -345,8 +345,8 @@ export function parseExtensionEvent(payload: unknown): { id: string; name: strin
 
 // Events reach the web side multiplexed inside `extension.event`. A listener is
 // a dedicated `listenAll` subscription filtered by extension id and event name,
-// and by the server the extension was loaded from: events from another server
-// (extra-agent domain) never reach it. The bus routing key doubles as the
+// and by the server URL the extension was loaded from: events from a different
+// server URL never reach it. The bus routing key doubles as the
 // directory: global events publish as "global" (no directory), instance events
 // carry the instance directory in `meta.directory`.
 export type ExtensionEventSource = {

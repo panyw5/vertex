@@ -27,7 +27,7 @@ import {
   loadReadyConsultMentions,
   type ReadyConsultMention,
 } from "../prompt-input/consult-mentions"
-import { mainDomain } from "@/pages/layout/extra-agents"
+import { mainDomain } from "@/context/server/domain"
 
 import { parseQuickEditor, quickEditorHistoryKey, quickPromptText } from "./editor-model"
 import { createInputUndoEntry, createInputUndoState, recordInputUndo, stepInputUndo } from "../prompt-input/input-undo"
@@ -377,12 +377,13 @@ export function QuickAssistantEditor(props: {
         atFlat={at.flat()}
         atActive={at.active() ?? undefined}
         atKey={(item) =>
-          item.type === "session" || item.type === "projectTask" || item.type === "scheduledTask"
+          item.type === "assistant" || item.type === "session" || item.type === "projectTask" || item.type === "scheduledTask"
             ? `${item.type}:${item.id}`
             : atKey(item)
         }
         setAtActive={at.setActive}
         onAtSelect={(item) => {
+          if (item.type === "assistant") return
           if (item.type !== "session" && item.type !== "projectTask" && item.type !== "scheduledTask") selectAt(item)
         }}
         slashFlat={slash.flat()}

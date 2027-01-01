@@ -53,12 +53,12 @@ import { formatServerError, permissionNotice } from "@/utils/server-errors"
 import { useServer } from "./server"
 import { usePlatform } from "./platform"
 import {
+  domainForEvent,
   domainFromDirectory,
-  extraAgentByIntegration,
-  isExtraAgentIntegration,
   mainDomain,
+  sessionListFailedTitleKey,
   type DomainId,
-} from "@/pages/layout/extra-agents"
+} from "@/context/server/routing"
 import { workspaceKey, workspacePathContext } from "@/pages/layout/helpers"
 
 export type GlobalStore = {
@@ -204,7 +204,7 @@ function createGlobalSync() {
 
   let active = true
   let projectWritten = false
-  let prevServer = server.current?.integration
+  let prevDomain = server.domain
   let prevSDKVersion = globalSDK.version
   // A directory is only "isolated" (skip bootstrap/load/event application) when its
   // domain has no registered server to talk to. Visible-domain no longer gates hidden
@@ -912,9 +912,9 @@ function createGlobalSync() {
         setStore("session_error", note ?? formatServerError(err, language.t))
         if (opts?.silent || note) return
         const project = getFilename(logical)
-        const agent = extraAgentByIntegration(server.current?.integration)
-        const title = agent?.sessionListFailedTitleKey
-          ? language.t(agent.sessionListFailedTitleKey)
+        const titleKey = sessionListFailedTitleKey(server.current)
+        const title = titleKey
+          ? language.t(titleKey)
           : language.t("toast.session.listFailed.title", { project })
         showToast({
           variant: "error",
@@ -1092,7 +1092,7 @@ function createGlobalSync() {
     const directory = e.name
     const event = e.details
     const emittingDomain = e.domain
-    const dirDomain = directory === "global" ? emittingDomain : domainFromDirectory(directory)
+    const dirDomain = domainForEvent(directory, emittingDomain)
     const recent = !!bootingRoot.get(dirDomain) || Date.now() - (bootedAt.get(dirDomain) ?? 0) < 1500
 
     if (directory === "global") {
@@ -1120,18 +1120,17 @@ function createGlobalSync() {
         event.type === "global.config.updated" ? providerRefreshKey(fatFor(emittingDomain).config[0]()) : undefined
       applyGlobalEvent({
         event,
-        project: projectBucket(emittingDomain),
+        project: projectBucket(dirDomain),
         refresh: () => {
           if (recent) return
-          // Extra-agent server.connected should not trigger a full main-domain bootstrap.
           // Only the main domain's own events should refresh the main domain.
           if (emittingDomain !== mainDomain) {
             return
           }
           queueFor(emittingDomain).refresh()
         },
-        setGlobalProject: (next) => setProjectsFor(emittingDomain, next),
-        setGlobalConfig: (config) => updateGlobalConfig(emittingDomain, config),
+        setGlobalProject: (next) => setProjectsFor(dirDomain, next),
+        setGlobalConfig: (config) => updateGlobalConfig(dirDomain, config),
       })
       if (event.type === "global.config.updated") {
         for (const listener of configUpdatedListeners) {
@@ -1155,7 +1154,7 @@ function createGlobalSync() {
       if (event.type === "server.connected" || event.type === "global.disposed") {
         if (recent) return
         // For the main domain, refresh() already calls bootstrap() which handles all directories.
-        // Only push individual directories for extra-agent domains where refresh() is skipped.
+        // Only push individual directories for domains where refresh() is skipped.
         if (emittingDomain !== mainDomain) {
           for (const directory of directoriesInDomain(emittingDomain)) {
             if (!loaded.dir[directory]) continue
@@ -1381,20 +1380,12 @@ function createGlobalSync() {
       () => globalSDK.version,
       () => {
         const nextSDKVersion = globalSDK.version
-        const nextServer = server.current?.integration
-        const prevDomain = prevServer
-          ? isExtraAgentIntegration(prevServer)
-            ? `extra-agent/${prevServer}`
-            : mainDomain
-          : mainDomain
         const nextDomain = server.domain
-        const domainSwitch = prevDomain !== nextDomain
-        const serverChanged = prevServer !== nextServer
-        const connectionChanged = prevSDKVersion !== nextSDKVersion
-        prevServer = nextServer
+        const resetDomain = prevDomain === nextDomain && prevSDKVersion !== nextSDKVersion
+        prevDomain = nextDomain
         prevSDKVersion = nextSDKVersion
         const dirs = directoriesInDomain(nextDomain)
-        if (!domainSwitch && (serverChanged || connectionChanged)) {
+        if (resetDomain) {
           invalidateChannelOptions(runtime(nextDomain).url)
           invalidateProjectConfig(runtime(nextDomain).url, undefined, "server-reset")
           sessionService.clearDomain(nextDomain)
@@ -1411,7 +1402,7 @@ function createGlobalSync() {
         }
         for (const directory of dirs) {
           if (!managerFor(nextDomain).children[directory]) continue
-          if (!domainSwitch && (serverChanged || connectionChanged)) {
+          if (resetDomain) {
             queueFor(nextDomain).clear(directory)
             sdkCache.delete(directory)
             clearSessionPrefetchDirectory(directory)
@@ -1420,7 +1411,7 @@ function createGlobalSync() {
         }
         setGlobalStore("reload", undefined)
         setVersion((x) => x + 1)
-        if (!domainSwitch && (serverChanged || connectionChanged)) void bootstrap(nextDomain)
+        if (resetDomain) void bootstrap(nextDomain)
       },
     ),
   )

@@ -18,6 +18,7 @@ import type {
   WslConfig,
 } from "../preload/types"
 import { browserController } from "./browser"
+import { isActivityIsland } from "./activity-island"
 import { GptProProbe } from "./gpt-pro-probe"
 import { GptProLoginServer } from "./gpt-pro-login-server"
 import { launchGptProLogin } from "./gpt-pro-login-launcher"
@@ -39,6 +40,7 @@ import {
   testHermesBridge,
   testOpenclawBridge,
 } from "./extra-agents"
+import { exportExtraAgentData } from "./extra-agent-export"
 import { getStore } from "./store"
 import { getPromptHistoryStore, type PromptHistoryKind } from "./prompt-history"
 import { cleanResourceTarget, getResourceUsage } from "./resource-usage"
@@ -675,6 +677,11 @@ export function registerIpcHandlers(deps: Deps) {
   ipcMain.handle("list-config-directory", (_event: IpcMainInvokeEvent, path: string) => listConfigDirectory(path))
   ipcMain.handle("list-local-directory", (_event: IpcMainInvokeEvent, path: string) => listLocalDirectory(path))
   ipcMain.handle("get-openclaw-config", () => getOpenclawConfig())
+  ipcMain.handle("export-extra-agent-data", (event) => {
+    const window = trustedRendererWindow(event)
+    if (!window) return null
+    return exportExtraAgentData(window)
+  })
   ipcMain.handle("set-openclaw-config", (_event: IpcMainInvokeEvent, config) => setOpenclawConfig(config))
   ipcMain.handle("test-openclaw-config", (_event: IpcMainInvokeEvent, config) => testOpenclawBridge(config))
   ipcMain.handle("detect-openclaw-config", () => detectOpenclawConfig())
@@ -737,7 +744,7 @@ export function registerIpcHandlers(deps: Deps) {
     if (url) await shell.openExternal(url)
   })
 
-  ipcMain.handle("get-window-count", () => BrowserWindow.getAllWindows().length)
+  ipcMain.handle("get-window-count", () => BrowserWindow.getAllWindows().filter((win) => !isActivityIsland(win)).length)
 
   ipcMain.handle("get-window-focused", (event: IpcMainInvokeEvent) => {
     const win = BrowserWindow.fromWebContents(event.sender)

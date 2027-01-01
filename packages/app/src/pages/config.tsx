@@ -124,7 +124,8 @@ import {
 import { ConfigCreateMenu } from "./config-create-menu"
 import { findImChannelByDirectory } from "./layout/helpers"
 import { ServerConnection, useServer } from "@/context/server"
-import { extraAgentById, extraAgents, mainDomain } from "@/pages/layout/extra-agents"
+import { mainDomain } from "@/context/server/domain"
+import { extraAgentById, extraAgents } from "@/pages/layout/extra-agents"
 import {
   basename,
   classifyPluginSource,

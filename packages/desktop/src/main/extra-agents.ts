@@ -48,6 +48,11 @@ const running = new Map<ExtraAgentId, Runtime>()
 const activeTests = new Map<ExtraAgentId, { cancel: () => void }>()
 const ids = new Set<ExtraAgentId>(["openclaw", "hermes", "genericagent"])
 
+export function runningExtraAgentUrl(id: ExtraAgentId) {
+  const runtime = running.get(id)
+  return runtime?.hash === configHash(id, readConfig(id)) ? runtime.url : undefined
+}
+
 export async function listExtraAgentServers(): Promise<ExtraAgentServer[]> {
   const output: ExtraAgentServer[] = []
   await Promise.all(

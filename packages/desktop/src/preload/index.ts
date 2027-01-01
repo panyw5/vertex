@@ -264,6 +264,7 @@ const api: ElectronAPI = {
   listConfigDirectory: (path) => ipcRenderer.invoke("list-config-directory", path),
   listLocalDirectory: (path) => ipcRenderer.invoke("list-local-directory", path),
   getOpenclawConfig: () => ipcRenderer.invoke("get-openclaw-config"),
+  exportExtraAgentData: () => ipcRenderer.invoke("export-extra-agent-data"),
   setOpenclawConfig: (config) => ipcRenderer.invoke("set-openclaw-config", config),
   testOpenclawConfig: (config) => ipcRenderer.invoke("test-openclaw-config", config),
   detectOpenclawConfig: () => ipcRenderer.invoke("detect-openclaw-config"),
@@ -327,9 +328,13 @@ const api: ElectronAPI = {
   },
   setWindowFocus: () => ipcRenderer.invoke("set-window-focus"),
   showWindow: () => ipcRenderer.invoke("show-window"),
-  sizeActivityIsland: (width, height) => ipcRenderer.invoke("activity-island-size", width, height),
-  setActivityIslandIgnoreMouse: (ignore) => ipcRenderer.invoke("activity-island-ignore-mouse", ignore),
-  showMainFromActivityIsland: () => ipcRenderer.invoke("activity-island-show-main"),
+  pushActivityIslandSnapshot: (snapshot) => ipcRenderer.invoke("activity-island:push-snapshot", snapshot),
+  onActivityIslandAction: (cb) => {
+    const handler = (_event: unknown, action: Parameters<typeof cb>[0]) => cb(action)
+    ipcRenderer.on("activity-island:dispatch-action", handler)
+    return () => ipcRenderer.removeListener("activity-island:dispatch-action", handler)
+  },
+  pushActivityIslandActionResult: (result) => ipcRenderer.invoke("activity-island:action-result", result),
   relaunch: () => ipcRenderer.send("relaunch"),
   getZoomFactor: () => ipcRenderer.invoke("get-zoom-factor"),
   setZoomFactor: (factor) => ipcRenderer.invoke("set-zoom-factor", factor),

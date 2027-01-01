@@ -1,4 +1,4 @@
-export const atCategories = ["all", "external", "session", "projectTask", "scheduledTask"] as const
+export const atCategories = ["all", "assistant", "external", "session", "projectTask", "scheduledTask"] as const
 export type AtCategory = (typeof atCategories)[number]
 
 export function cycleAtCategory(category: AtCategory, reverse = false): AtCategory {

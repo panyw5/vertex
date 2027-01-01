@@ -32,7 +32,7 @@ import {
   type BellToast,
 } from "./notification-bell-state"
 import { useServer } from "./server"
-import { domainFromDirectory, mainDomain, type DomainId } from "@/pages/layout/extra-agents"
+import { domainFromDirectory, mainDomain, type DomainId } from "@/context/server/routing"
 
 type NotificationIndexPerDomain = {
   session: {

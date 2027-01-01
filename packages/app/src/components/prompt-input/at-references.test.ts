@@ -12,14 +12,15 @@ describe("at references", () => {
     }
   })
   test("all retains every existing source", () => {
-    for (const type of ["file", "agent", "consult", "im", "session", "projectTask", "scheduledTask"]) {
+    for (const type of ["file", "agent", "assistant", "consult", "im", "session", "projectTask", "scheduledTask"]) {
       expect(inAtCategory(type, "all")).toBe(true)
     }
   })
   test("categories isolate sources", () => {
     expect(inAtCategory("consult", "external")).toBe(true)
     expect(inAtCategory("agent", "external")).toBe(false)
-    for (const category of atCategories.slice(2)) {
+    expect(inAtCategory("assistant", "external")).toBe(false)
+    for (const category of atCategories.filter((item) => item !== "all" && item !== "external")) {
       expect(inAtCategory(category, category)).toBe(true)
       expect(inAtCategory("file", category)).toBe(false)
     }

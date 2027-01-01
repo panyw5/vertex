@@ -2721,28 +2721,33 @@ export function MessageTimeline(props: {
         const message = createMemo(() => messageByID().get(item().userMessageID))
         return (
           <TimelineRowFrame row={item}>
-            <Show when={message()}>
-              {(value) => (
-                <div class="w-full px-4 md:px-5">
-                  <Message
-                    message={value()}
-                    parts={getMessageParts(value().id)}
-                    animate={props.shouldAnimateMessage?.(value().id)}
-                    queued={queuedMessageIDs().has(value().id)}
-                    status={userStatusText(item().status)}
-                    onSendQueued={props.onSendQueued}
-                    onEditQueued={props.onEditQueued ? () => props.onEditQueued?.(value().id) : undefined}
-                    onCancelQueued={props.onCancelQueued ? () => props.onCancelQueued?.(value().id) : undefined}
-                    actions={props.actions}
-                    onBackgroundShell={props.onBackgroundShell}
-                    onBackgroundTask={props.onBackgroundTask}
-                    showCustomHookParts={settings.general.showCustomHookParts()}
-                    markdownViewport={listRoot()}
-                    markdownHighlight="defer"
-                    markdownMath="full"
-                  />
-                </div>
-              )}
+            <Show when={message()?.id} keyed>
+              {(_) => {
+                const initial = untrack(message)
+                if (!initial) return null
+                const value = () => message() ?? initial
+                return (
+                  <div class="w-full px-4 md:px-5">
+                    <Message
+                      message={value()}
+                      parts={getMessageParts(value().id)}
+                      animate={props.shouldAnimateMessage?.(value().id)}
+                      queued={queuedMessageIDs().has(value().id)}
+                      status={userStatusText(item().status)}
+                      onSendQueued={props.onSendQueued}
+                      onEditQueued={props.onEditQueued ? () => props.onEditQueued?.(value().id) : undefined}
+                      onCancelQueued={props.onCancelQueued ? () => props.onCancelQueued?.(value().id) : undefined}
+                      actions={props.actions}
+                      onBackgroundShell={props.onBackgroundShell}
+                      onBackgroundTask={props.onBackgroundTask}
+                      showCustomHookParts={settings.general.showCustomHookParts()}
+                      markdownViewport={listRoot()}
+                      markdownHighlight="defer"
+                      markdownMath="full"
+                    />
+                  </div>
+                )
+              }}
             </Show>
           </TimelineRowFrame>
         )
@@ -2827,29 +2832,37 @@ export function MessageTimeline(props: {
               <Show
                 when={item().group.type === "context"}
                 fallback={
-                  <Show when={message()}>
-                    {(message) => (
-                      <Show when={part()}>
-                        {(part) => (
-                          <>
-                            <DeferredMessagePart
-                              active={canLayout()}
-                              sessionID={sessionID() ?? item().userMessageID}
-                              part={part()}
-                              message={message()}
-                              defaultOpen={defaultOpen(part())}
-                              onBackgroundShell={props.onBackgroundShell}
-                              onBackgroundTask={props.onBackgroundTask}
-                              showAssistantCopyPartID={assistantCopy().partID}
-                              assistantCopyText={assistantCopy().text}
-                              answerActions={<AnswerControls turnID={item().userMessageID} />}
-                              turnDurationMs={turnDurationMs(item().userMessageID)}
-                              markdownViewport={listRoot()}
-                              markdownHighlight="defer"
-                              markdownMath="full"
-                            />
-                            <Show when={props.actions?.forkAfter && forkResponse()}>
-                              {(response) => (
+                  <Show when={message() && part() ? `${message()!.id}:${part()!.id}` : undefined} keyed>
+                    {(_) => {
+                      const initialMessage = untrack(message)
+                      const initialPart = untrack(part)
+                      if (!initialMessage || !initialPart) return null
+                      const currentMessage = () => message() ?? initialMessage
+                      const currentPart = () => part() ?? initialPart
+                      return (
+                        <>
+                          <DeferredMessagePart
+                            active={canLayout()}
+                            sessionID={sessionID() ?? item().userMessageID}
+                            part={currentPart()}
+                            message={currentMessage()}
+                            defaultOpen={defaultOpen(currentPart())}
+                            onBackgroundShell={props.onBackgroundShell}
+                            onBackgroundTask={props.onBackgroundTask}
+                            showAssistantCopyPartID={assistantCopy().partID}
+                            assistantCopyText={assistantCopy().text}
+                            answerActions={<AnswerControls turnID={item().userMessageID} />}
+                            turnDurationMs={turnDurationMs(item().userMessageID)}
+                            markdownViewport={listRoot()}
+                            markdownHighlight="defer"
+                            markdownMath="full"
+                          />
+                          <Show when={props.actions?.forkAfter && forkResponse() ? forkResponse()!.id : undefined} keyed>
+                            {(_) => {
+                              const initialResponse = untrack(forkResponse)
+                              if (!initialResponse) return null
+                              const response = () => forkResponse() ?? initialResponse
+                              return (
                                 <Button
                                   variant="ghost"
                                   size="small"
@@ -2864,36 +2877,39 @@ export function MessageTimeline(props: {
                                 >
                                   {language.t("ui.message.forkAfterResponse")}
                                 </Button>
-                              )}
-                            </Show>
-                          </>
-                        )}
-                      </Show>
-                    )}
+                              )
+                            }}
+                          </Show>
+                        </>
+                      )
+                    }}
                   </Show>
                 }
               >
                 <For each={contextPartKeys()}>
                   {(key) => (
-                    <Show when={contextMessage(key)}>
-                      {(message) => (
-                        <Show when={contextPart(key)}>
-                          {(part) => (
-                            <DeferredMessagePart
-                              active={canLayout()}
-                              sessionID={sessionID() ?? item().userMessageID}
-                              part={part()}
-                              message={message()}
-                              defaultOpen={defaultOpen(part())}
-                              onBackgroundShell={props.onBackgroundShell}
-                              onBackgroundTask={props.onBackgroundTask}
-                              markdownViewport={listRoot()}
-                              markdownHighlight="defer"
-                              markdownMath="full"
-                            />
-                          )}
-                        </Show>
-                      )}
+                    <Show when={contextMessage(key) && contextPart(key) ? key : undefined} keyed>
+                      {(_) => {
+                        const initialMessage = untrack(() => contextMessage(key))
+                        const initialPart = untrack(() => contextPart(key))
+                        if (!initialMessage || !initialPart) return null
+                        const currentMessage = () => contextMessage(key) ?? initialMessage
+                        const currentPart = () => contextPart(key) ?? initialPart
+                        return (
+                          <DeferredMessagePart
+                            active={canLayout()}
+                            sessionID={sessionID() ?? item().userMessageID}
+                            part={currentPart()}
+                            message={currentMessage()}
+                            defaultOpen={defaultOpen(currentPart())}
+                            onBackgroundShell={props.onBackgroundShell}
+                            onBackgroundTask={props.onBackgroundTask}
+                            markdownViewport={listRoot()}
+                            markdownHighlight="defer"
+                            markdownMath="full"
+                          />
+                        )
+                      }}
                     </Show>
                   )}
                 </For>
@@ -2981,20 +2997,32 @@ export function MessageTimeline(props: {
         `[timeline] VirtualTimelineRow missing item key=${input.rowKey} session=${sessionID() ?? "none"} snapshot=${String(virtualSnapshot().keys.length)}`,
       )
     }
-    return <Show when={liveItem()}>{(item) => <MountedVirtualTimelineRow rowKey={input.rowKey} item={item} />}</Show>
+    return (
+      <Show when={liveItem() ? input.rowKey : undefined} keyed>
+        {(key) => {
+          const initial = untrack(liveItem)
+          if (!initial) return null
+          return <MountedVirtualTimelineRow rowKey={key} initialItem={initial} />
+        }}
+      </Show>
+    )
   }
-  function MountedVirtualTimelineRow(input: { rowKey: string; item: Accessor<VirtualItem> }) {
+  function MountedVirtualTimelineRow(input: { rowKey: string; initialItem: VirtualItem }) {
     let element: HTMLDivElement | undefined
     let markdownObserver: MutationObserver | undefined
     let liveToolDetailsMounted = false
     let reasoningFullMounted = false
-    const initialItem = input.item()
-    const initialRow = timelineRowByKey().get(input.rowKey)
+    const initialItem = input.initialItem
+    let lastRow = untrack(() => timelineRowByKey().get(input.rowKey))
     const [contentHeight, setContentHeight] = createSignal(initialItem.size)
-    const item = createMemo(() => virtualItemByKey().get(input.rowKey) ?? input.item(), initialItem, {
+    const item = createMemo(() => virtualItemByKey().get(input.rowKey) ?? initialItem, initialItem, {
       equals: sameVirtualItemGeometry,
     })
-    const row = createMemo(() => timelineRowByKey().get(input.rowKey) ?? initialRow)
+    const row = createMemo(() => {
+      const next = timelineRowByKey().get(input.rowKey)
+      if (next) lastRow = next
+      return next ?? lastRow
+    })
     // Streaming rows (active group + last row) and rows inside the virtualizer's
     // visible range must stay fully rendered. Chromium can retain a stale
     // `content-visibility:auto` skip state after the initial programmatic
@@ -3233,8 +3261,13 @@ export function MessageTimeline(props: {
             "contain-intrinsic-size": `auto ${item().size}px`,
           }}
         >
-          <Show when={row()} fallback={null}>
-            {(value) => renderTimelineRow(value)}
+          <Show when={row() ? input.rowKey : undefined} keyed fallback={null}>
+            {(_) => {
+              const initial = untrack(row)
+              if (!initial) return null
+              const value = createMemo(() => row() ?? initial)
+              return renderTimelineRow(value)
+            }}
           </Show>
         </div>
       </div>
