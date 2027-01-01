@@ -4,6 +4,7 @@ import type { ConfigMCP } from "@/config/mcp"
 import { MathSpawn } from "@/math/spawn"
 import { BRIDGE_ENV } from "./tool-bridge-env"
 import { BRIDGE_SERVER_NAME } from "./tool-exposure"
+import { bySession } from "@/assistant/repository"
 
 const log = Log.create({ service: "agent-backend.mcp" })
 
@@ -33,7 +34,11 @@ export type BridgeTarget = {
 
 /** The `opencode-tools` stdio MCP server that proxies selected OpenCode tools back into this sidecar. */
 export function bridgeMcpServer(target: BridgeTarget | undefined): McpServer | undefined {
-  if (!target?.tools?.length) return undefined
+  if (!target) return undefined
+  // Allow the bridge in a brain even if the advisor has no globally selected tools.
+  // A normal channel keeps the existing opt-in for receiving an MCP bridge.
+  if (!target.tools?.length && !(target.connection && bySession(target.sessionID)?.directory === target.directory))
+    return undefined
   if (!bridgeBaseUrl) {
     log.warn(`bridge skipped advisor=${target.advisor} reason=no-base-url`)
     return undefined
@@ -54,7 +59,7 @@ export function bridgeMcpServer(target: BridgeTarget | undefined): McpServer | u
       env.push({ name: BRIDGE_ENV.username, value: process.env["OPENCODE_SERVER_USERNAME"] || "opencode" })
     }
     log.info(
-      `bridge offered advisor=${target.advisor} session=${target.sessionID} tools=${target.tools.length} command=${command}`,
+      `bridge offered advisor=${target.advisor} session=${target.sessionID} tools=${target.tools?.length ?? 0} command=${command}`,
     )
     return { name: BRIDGE_SERVER_NAME, command, args, env }
   } catch (error) {

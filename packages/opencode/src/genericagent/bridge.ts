@@ -509,41 +509,22 @@ class ShimClient {
     }
   }
 
-  async listHistorySessions(): Promise<HistorySession[]> {
-    await this.readyPromise
-    if (this.state.kind !== "ready") {
-      return []
-    }
-    try {
-      const res = await fetch(`http://127.0.0.1:${this.state.port}/sessions`)
-      if (!res.ok) {
-        return []
-      }
-      const data = (await res.json()) as HistorySession[]
-      const sessions = Array.isArray(data) ? data : []
-      return sessions
-    } catch {
-      return []
-    }
+  listHistorySessions(): Promise<HistorySession[]> {
+    return this.readHistory<HistorySession>("/sessions").catch(() => [])
   }
 
-  async getHistoryMessages(sessionId: string): Promise<HistoryMessage[]> {
+  getHistoryMessages(sessionId: string): Promise<HistoryMessage[]> {
+    return this.readHistory<HistoryMessage>(`/sessions/${encodeURIComponent(sessionId)}/messages`).catch(() => [])
+  }
+
+  async readHistory<T>(pathname: string): Promise<T[]> {
     await this.readyPromise
-    if (this.state.kind !== "ready") {
-      return []
-    }
-    try {
-      const url = `http://127.0.0.1:${this.state.port}/sessions/${encodeURIComponent(sessionId)}/messages`
-      const res = await fetch(url)
-      if (!res.ok) {
-        return []
-      }
-      const data = (await res.json()) as HistoryMessage[]
-      const messages = Array.isArray(data) ? data : []
-      return messages
-    } catch {
-      return []
-    }
+    if (this.state.kind !== "ready") throw new Error("GenericAgent history shim is not ready")
+    const res = await fetch(`http://127.0.0.1:${this.state.port}${pathname}`, { signal: AbortSignal.timeout(15_000) })
+    if (!res.ok) throw new Error("GenericAgent history request failed")
+    const data = await res.json()
+    if (!Array.isArray(data)) throw new Error("GenericAgent history response is invalid")
+    return data as T[]
   }
 
   async restoreSession(sessionId: string): Promise<{ ok: boolean; message?: string; full?: boolean; error?: string }> {
@@ -1212,6 +1193,18 @@ export namespace GenericAgentBridge {
       .get("/question", (c) => c.json([]))
       .get("/session/status", (c) => c.json({}))
       .get("/session", async (c) => {
+        if (c.req.query("export") === "1") {
+          // The normal UI tolerates shim failure and mutates its cache on sync.
+          // Export must distinguish an unavailable history from an empty one.
+          const history = await shim.readHistory<HistorySession>("/sessions").catch(() => undefined)
+          if (!history) return c.json({ error: "History unavailable" }, 503)
+          const snapshot = new Map(Array.from(sessions).filter(([id]) => id !== "welcome" && !historySessionIDs.has(id)))
+          for (const item of history) {
+            const info = historySessionInfo(item)
+            snapshot.set(info.id, info)
+          }
+          return c.json(Array.from(snapshot.values()))
+        }
         await syncHistorySessions(true)
         const all = Array.from(sessions.values()).sort((a, b) => b.time.updated - a.time.updated)
         const limitParam = c.req.query("limit")
@@ -1282,6 +1275,15 @@ export namespace GenericAgentBridge {
       .get("/session/:sessionID/children", (c) => c.json([]))
       .get("/session/:sessionID/message", async (c) => {
         const sessionID = c.req.param("sessionID")
+        if (c.req.query("export") === "1") {
+          const session = sessions.get(sessionID)
+          const live = messages.get(sessionID)
+          if (!historySessionIDs.has(sessionID) && live) return c.json(live)
+          const pathname = `/sessions/${encodeURIComponent(sessionID)}/messages`
+          const history = await shim.readHistory<HistoryMessage>(pathname).catch(() => undefined)
+          if (!history) return c.json({ error: "History unavailable" }, 503)
+          return c.json(historyMessagesToBridge(sessionID, session?.time.updated ?? Date.now(), history, session?.cwd))
+        }
         const limitParam = c.req.query("limit")
         const limit = limitParam ? Number.parseInt(limitParam, 10) : undefined
         const before = c.req.query("before") ?? undefined

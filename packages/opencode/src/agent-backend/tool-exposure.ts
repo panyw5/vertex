@@ -9,6 +9,17 @@ export type ToolGroup = (typeof TOOL_GROUPS)[number]
 
 export const BRIDGE_SERVER_NAME = "opencode-tools"
 
+export const BRAIN_TOOLS: readonly string[] = [
+  "assistant_dispatch_session",
+  "assistant_work_status",
+  "assistant_follow_up",
+  "assistant_cancel",
+  "assistant_list",
+  "assistant_memory_read",
+  "assistant_memory_write",
+]
+export const ASSISTANT_DELEGATE = "assistant_delegate"
+
 const GROUPS: Record<ToolGroup, readonly string[]> = {
   interaction: ["question"],
   present: ["present_file", "present_diagram", "present_task", "generate_image"],

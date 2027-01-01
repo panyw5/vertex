@@ -16,6 +16,7 @@ import type { Tool } from "@/tool/tool"
 import { ToolExposure } from "./tool-exposure"
 import { AcpTurn } from "./turn"
 import { AgentDelegation, type Delegation } from "./delegation"
+import { bySession } from "@/assistant/repository"
 
 const log = Log.create({ service: "agent-backend.tool-host" })
 
@@ -87,6 +88,10 @@ const selection = Effect.fn("AgentToolHost.selection")(function* (
     selected: backend?.type === "acp" ? backend.tools : undefined,
     nested,
   })
+  if (session.channel?.kind === "acp" && session.channel.advisor === advisor) {
+    allowed.push(ToolExposure.ASSISTANT_DELEGATE)
+    if (bySession(sessionID)) allowed.push(...ToolExposure.BRAIN_TOOLS)
+  }
   log.info("selection resolved", {
     advisor,
     sessionID,
@@ -106,7 +111,7 @@ export const list = Effect.fn("AgentToolHost.list")(function* (input: {
 }) {
   const registry = yield* ToolRegistry.Service
   const { allowed } = yield* selection(input.advisor, input.sessionID, input.depth)
-  const defs = new Map((yield* registry.all()).map((item) => [item.id, item] as const))
+  const defs = new Map((yield* registry.forBridge()).map((item) => [item.id, item] as const))
   const tools: ListedTool[] = []
   for (const id of allowed) {
     const def = defs.get(id)
@@ -209,7 +214,7 @@ const execute = Effect.fn("AgentToolHost.execute")(function* (
     log.warn("call rejected: tool not exposed", { advisor: input.advisor, tool: input.name })
     return failure(`Tool ${input.name} is not exposed to ${input.advisor}.`)
   }
-  const def = (yield* registry.all()).find((item) => item.id === input.name)
+  const def = (yield* registry.forBridge()).find((item) => item.id === input.name)
   if (!def) {
     log.warn("call rejected: tool missing", { tool: input.name })
     return failure(`Tool ${input.name} is unavailable.`)

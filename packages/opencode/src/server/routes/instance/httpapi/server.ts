@@ -101,6 +101,8 @@ import { SessionHistory } from "@/session/history"
 import { SessionTransfer } from "@/session/transfer"
 import { Storage } from "@/storage/storage"
 import { scheduledTaskHandlers } from "./handlers/scheduled-task"
+import { assistantHandlers } from "./handlers/assistant"
+import { AssistantService } from "@/assistant/service"
 import { projectTaskHandlers } from "./handlers/project-task"
 import { syncHandlers } from "./handlers/sync"
 import { v2Handlers } from "./handlers/v2"
@@ -178,6 +180,7 @@ const instanceApiRoutes = HttpApiBuilder.layer(InstanceHttpApi).pipe(
     providerHandlers,
     sessionHandlers,
     scheduledTaskHandlers,
+    assistantHandlers,
     projectTaskHandlers,
     syncHandlers,
     v2Handlers,
@@ -236,6 +239,7 @@ export function createRoutes(
   return Layer.mergeAll(rootApiRoutes, eventApiRoutes, instanceRoutes, docRoute, extensionAssetRoutes, uiRoute).pipe(
     Layer.provide(embeddedLayer),
     Layer.provide(ScheduledTask.layer),
+    Layer.provide(AssistantService.defaultLayer),
     Layer.provide(ProjectTask.layer),
     Layer.provide(SessionTransfer.layer),
     Layer.provide([

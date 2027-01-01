@@ -72,6 +72,7 @@ import {
   isAnyConsultMention,
 } from "@/tool/consult-mention"
 import { SessionChannel } from "@/agent-backend/channel"
+import { buildAssistantMentionGuidance, parseAssistantMention } from "@/tool/assistant-mention"
 import { SessionRunState } from "./run-state"
 import * as RunScope from "./run-scope"
 import * as RunRequest from "./run-request"
@@ -1812,8 +1813,8 @@ export const layer = Layer.effect(
         }
 
         if (part.type === "agent") {
-          // External advisors are not subagents; never inject task-tool guidance for them.
-          if (isAnyConsultMention(part.name)) {
+           // Delegation and consultation mentions are not subagents.
+           if (isAnyConsultMention(part.name) || parseAssistantMention(part.name)) {
             return [{ ...part, messageID: info.id, sessionID: input.sessionID }]
           }
           const perm = Permission.evaluate("task", part.name, ag.permission)
@@ -1839,7 +1840,14 @@ export const layer = Layer.effect(
       const resolvedParts = yield* Effect.forEach(input.parts, resolvePart, { concurrency: "unbounded" }).pipe(
         Effect.map((x) => x.flat().map(assign)),
       )
-      const mentionNames = resolvedParts.flatMap((part) => (part.type === "agent" ? [part.name] : []))
+       const mentionNames = resolvedParts.flatMap((part) => (part.type === "agent" ? [part.name] : []))
+       const assistantGuidance = buildAssistantMentionGuidance(mentionNames)
+       if (assistantGuidance) {
+         log.info("injecting assistant delegation guidance", { sessionID: input.sessionID, messageID: info.id })
+         resolvedParts.push(assign({
+           type: "text", synthetic: true, text: assistantGuidance, messageID: info.id, sessionID: input.sessionID,
+         }))
+       }
       const gptProMentioned = mentionNames.includes("gpt-pro")
       const gptProFiles = gptProMentioned ? gptProMentionFiles(input.parts) : undefined
       const gptProBackground = gptProMentioned ? gptProBackgroundChoice(input.parts) : undefined
@@ -2335,7 +2343,14 @@ export const layer = Layer.effect(
           sessionID: input.sessionID,
           advisor: existing.channel.advisor,
         })
-        return yield* channel.prompt(input, {
+         const guidance = existing.channel.kind === "acp"
+           ? buildAssistantMentionGuidance(input.parts.flatMap((part) => part.type === "agent" ? [part.name] : []))
+           : ""
+         if (guidance) log.info("injecting assistant delegation guidance for ACP prompt", { sessionID: input.sessionID })
+         // ACP only forwards non-synthetic text. Supply the instruction at the prompt entry point.
+         return yield* channel.prompt(guidance
+           ? { ...input, parts: [...input.parts, { type: "text", text: guidance }] }
+           : input, {
           onTurnStart: ({ providerID, modelID, replaceable }) =>
             Effect.gen(function* () {
               const current = yield* sessions.get(input.sessionID).pipe(Effect.option)
@@ -2784,7 +2799,9 @@ export const layer = Layer.effect(
             yield* state.startStep(msg)
             const lastUserMsg = msgs.findLast((m) => m.info.role === "user")
             const bypassAgentCheck =
-              lastUserMsg?.parts.some((part) => part.type === "agent" && !isAnyConsultMention(part.name)) ?? false
+               lastUserMsg?.parts.some((part) =>
+                 part.type === "agent" && !isAnyConsultMention(part.name) && !parseAssistantMention(part.name),
+               ) ?? false
             if (unattended) yield* slog.info("turn running unattended", { sessionID, imSource })
             const promptOps = yield* ops()
 

@@ -13,6 +13,8 @@ import { SessionTranscriptTool } from "./session_transcript"
 import { IssueQueryTool } from "./issue_query"
 import { SessionCreateTool } from "./session_create"
 import { SessionLaunchTool } from "./session_launch"
+import * as AssistantTools from "./assistant"
+import { BRAIN_TOOLS } from "@/agent-backend/tool-exposure"
 import { TaskInterruptTool } from "./task_interrupt"
 import { TodoWriteTool } from "./todo"
 import {
@@ -156,6 +158,14 @@ const BUILTINS = {
   issue_query: IssueQueryTool,
   session_create: SessionCreateTool,
   session_launch: SessionLaunchTool,
+  assistant_delegate: AssistantTools.Delegate,
+  assistant_dispatch_session: AssistantTools.Dispatch,
+  assistant_work_status: AssistantTools.Status,
+  assistant_follow_up: AssistantTools.FollowUp,
+  assistant_cancel: AssistantTools.Cancel,
+  assistant_list: AssistantTools.List,
+  assistant_memory_read: AssistantTools.MemoryRead,
+  assistant_memory_write: AssistantTools.MemoryWrite,
   task_interrupt: TaskInterruptTool,
   im_list: IMListTool,
   im_read: IMReadTool,
@@ -254,6 +264,7 @@ type State = {
 export interface Interface {
   readonly ids: () => Effect.Effect<string[]>
   readonly all: () => Effect.Effect<Tool.Def[]>
+  readonly forBridge: () => Effect.Effect<Tool.Def[]>
   readonly invalidate: () => Effect.Effect<void>
   readonly named: () => Effect.Effect<{ task: TaskDef; read: ReadDef }>
   readonly tools: (model: { providerID: ProviderID; modelID: ModelID; agent: Agent.Info }) => Effect.Effect<Tool.Def[]>
@@ -367,7 +378,11 @@ export const layer: Layer.Layer<
                   ...toolCtx,
                   // Delegation identity and combined checks are server-only fields.
                   ask: (req) => {
-                    const { delegation: _delegation, requires: _requires, ...request } = req as typeof req & {
+                    const {
+                      delegation: _delegation,
+                      requires: _requires,
+                      ...request
+                    } = req as typeof req & {
                       delegation?: unknown
                       requires?: unknown
                     }
@@ -515,10 +530,12 @@ export const layer: Layer.Layer<
     )
     yield* Effect.addFinalizer(() => Effect.sync(unregisterExtensionCache))
 
-    const all: Interface["all"] = Effect.fn("ToolRegistry.all")(function* () {
+    const forBridge: Interface["forBridge"] = Effect.fn("ToolRegistry.forBridge")(function* () {
       const s = yield* InstanceState.get(state)
       return [...s.builtin, ...s.custom] as Tool.Def[]
     })
+    const all: Interface["all"] = () =>
+      forBridge().pipe(Effect.map((tools) => tools.filter((tool) => !BRAIN_TOOLS.includes(tool.id))))
 
     const ids: Interface["ids"] = Effect.fn("ToolRegistry.ids")(function* () {
       return (yield* all()).map((tool) => tool.id)
@@ -610,7 +627,7 @@ export const layer: Layer.Layer<
       yield* InstanceState.invalidateAll(state)
     })
 
-    return Service.of({ ids, all, invalidate, named, tools })
+    return Service.of({ ids, all, forBridge, invalidate, named, tools })
   }),
 )
 
