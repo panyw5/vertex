@@ -24,7 +24,7 @@ export function mergeRailProjects(input: {
   cached: (bucket: string) => LocalProject[]
 }): LocalProject[] {
   const active = input.groups.find((group) => group.bucket === input.activeBucket)
-  // Unknown active server (plain http remote, extra agent): keep the old behaviour.
+  // Unknown active server (plain HTTP remote): keep the old behaviour.
   if (!active) return input.live
   // Local-only setups stay untagged.
   const others = input.groups.some((group) => group !== active && input.stored(group.bucket).length > 0)

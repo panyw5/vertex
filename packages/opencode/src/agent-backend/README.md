@@ -13,7 +13,7 @@ Session / UI
 ```
 
 OpenCode's built-in agents still use its own model/tool loop. Browser-based
-GPT Pro and the standalone Hermes/GenericAgent servers are separate integrations.
+GPT Pro is a separate integration.
 
 Mentioning an external CLI/ACP advisor (such as `@codex`) in a session adds
 guidance for the current agent to use the corresponding consult tool. The current

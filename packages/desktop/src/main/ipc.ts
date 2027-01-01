@@ -32,15 +32,6 @@ import { getGptProController } from "./gpt-pro-runtime"
 import { runDesktopMenuAction } from "./desktop-menu-actions"
 import { getAppLaunchPlan, getPowerShellLauncherArgs } from "./apps"
 import { assertAttachmentBudget, createPickedFileAuthorizations } from "./attachment-picker"
-import {
-  abortExtraAgentTest,
-  listExtraAgentServers,
-  restartExtraAgent,
-  testGenericagentBridge,
-  testHermesBridge,
-  testOpenclawBridge,
-} from "./extra-agents"
-import { exportExtraAgentData } from "./extra-agent-export"
 import { getStore } from "./store"
 import { getPromptHistoryStore, type PromptHistoryKind } from "./prompt-history"
 import { cleanResourceTarget, getResourceUsage } from "./resource-usage"
@@ -52,15 +43,10 @@ import {
   createTempMarkdownAttachment,
   deleteLocalFile,
   renameLocalFile,
-  detectOpenclawConfig,
   filterDirectories,
   getConfigWorkspace,
   getCustomEditorPath,
   getDefaultEditor,
-  getExtraAgentInfo,
-  getGenericagentConfig,
-  getHermesConfig,
-  getOpenclawConfig,
   installCli,
   listConfigDirectory,
   listConfigFiles,
@@ -71,9 +57,6 @@ import {
   statLocalFile,
   setCustomEditorPath,
   setDefaultEditor,
-  setGenericagentConfig,
-  setHermesConfig,
-  setOpenclawConfig,
   writeLocalFile,
 } from "./native"
 import {
@@ -676,24 +659,6 @@ export function registerIpcHandlers(deps: Deps) {
   ipcMain.handle("get-config-workspace", () => getConfigWorkspace())
   ipcMain.handle("list-config-directory", (_event: IpcMainInvokeEvent, path: string) => listConfigDirectory(path))
   ipcMain.handle("list-local-directory", (_event: IpcMainInvokeEvent, path: string) => listLocalDirectory(path))
-  ipcMain.handle("get-openclaw-config", () => getOpenclawConfig())
-  ipcMain.handle("export-extra-agent-data", (event) => {
-    const window = trustedRendererWindow(event)
-    if (!window) return null
-    return exportExtraAgentData(window)
-  })
-  ipcMain.handle("set-openclaw-config", (_event: IpcMainInvokeEvent, config) => setOpenclawConfig(config))
-  ipcMain.handle("test-openclaw-config", (_event: IpcMainInvokeEvent, config) => testOpenclawBridge(config))
-  ipcMain.handle("detect-openclaw-config", () => detectOpenclawConfig())
-  ipcMain.handle("abort-openclaw-test", () => abortExtraAgentTest("openclaw"))
-  ipcMain.handle("get-genericagent-config", () => getGenericagentConfig())
-  ipcMain.handle("set-genericagent-config", (_event: IpcMainInvokeEvent, config) => setGenericagentConfig(config))
-  ipcMain.handle("test-genericagent-config", (_event: IpcMainInvokeEvent, config) => testGenericagentBridge(config))
-  ipcMain.handle("abort-genericagent-test", () => abortExtraAgentTest("genericagent"))
-  ipcMain.handle("get-hermes-config", () => getHermesConfig())
-  ipcMain.handle("set-hermes-config", (_event: IpcMainInvokeEvent, config) => setHermesConfig(config))
-  ipcMain.handle("test-hermes-config", (_event: IpcMainInvokeEvent, config) => testHermesBridge(config))
-  ipcMain.handle("abort-hermes-test", () => abortExtraAgentTest("hermes"))
   ipcMain.handle("cli-agents-list", () => {
     writeLog("cli-agents", `list pid=${process.pid} ids=${cliAgentDescriptors.map((agent) => agent.id).join(",")}`)
     return cliAgentDescriptors
@@ -711,9 +676,6 @@ export function registerIpcHandlers(deps: Deps) {
   ipcMain.handle("cli-agents-dsh-plugin-set-enabled", (_event: IpcMainInvokeEvent, config, input) =>
     setDshPluginEnabledState(config, input),
   )
-  ipcMain.handle("list-extra-agent-servers", () => listExtraAgentServers())
-  ipcMain.handle("restart-extra-agent", (_event: IpcMainInvokeEvent, id) => restartExtraAgent(id))
-  ipcMain.handle("get-extra-agent-info", (_event: IpcMainInvokeEvent, id, config) => getExtraAgentInfo(id, config))
 
   ipcMain.handle("read-clipboard-image", () => {
     const image = clipboard.readImage()

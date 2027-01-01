@@ -17,7 +17,7 @@ import { Project } from "@opencode-ai/sdk/v2"
 import { Persist, persisted, removePersisted } from "@/utils/persist"
 import { decode64 } from "@/utils/base64"
 import { same } from "@/utils/same"
-import { domainFromDirectory, mainDomain } from "@/context/server/routing"
+import { mainDomain } from "@/context/server/routing"
 import { sameWorkspacePath, workspaceKey, workspacePathContext } from "@/pages/layout/helpers"
 import { sessionTabServer } from "./session-tab-owner"
 import { createScrollPersistence, type SessionScroll } from "./layout-scroll"
@@ -216,7 +216,7 @@ function createGitForm() {
   })
 }
 
-// The project rail should survive OpenClaw toggles even when server-backed contexts hot-swap.
+// Keep the project rail mounted across server changes.
 const [rail, setRail] = createStore({
   projects: [] as LocalProject[],
   /** Last enriched rail per server bucket, shown for servers that are not active */
@@ -868,14 +868,12 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
         }
         return m.size > 0 ? m : undefined
       })
-      return projects
-        .filter((project) => domainFromDirectory(project.worktree) === mainDomain)
-        .map((project) => {
-          const color = project.icon?.color ?? colors[project.worktree] ?? cachedColors?.get(project.worktree)
-          if (!color) return project
-          const icon = project.icon ? { ...project.icon, color } : { color }
-          return { ...project, icon }
-        })
+      return projects.map((project) => {
+        const color = project.icon?.color ?? colors[project.worktree] ?? cachedColors?.get(project.worktree)
+        if (!color) return project
+        const icon = project.icon ? { ...project.icon, color } : { color }
+        return { ...project, icon }
+      })
     })
 
     createEffect(() => {
@@ -922,9 +920,7 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
         if (project.icon?.color) colorRequested.delete(project.worktree)
       }
 
-      // When server-provided metadata is transiently lost (e.g. after a server
-      // switch from OpenClaw), use the rail cache to recover previously known
-      // colours instead of picking new random ones.
+      // Recover cached colors when metadata is temporarily missing after a server switch.
       const cachedColors = untrack(() => {
         const rp = rail.projects
         if (rp.length === 0) return undefined
@@ -984,9 +980,7 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
       }
     })
 
-    // Main-domain tabs belong to the active main server; extra-agent tabs are
-    // routed by directory instead (see domainFromDirectory).
-    const currentTabServer = () => (server.domain === mainDomain && server.current ? server.key : undefined)
+    const currentTabServer = () => (server.current ? server.key : undefined)
 
     const railProjects = createMemo(() => {
       const current = server.current
@@ -1198,9 +1192,7 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
           server.projects.collapse(directory)
         },
         move(directory: string, target: string) {
-          // Keep this API target-based. Callers work with the rail's filtered
-          // project list, while the server store may still include hidden
-          // extra-agent entries that should not shift visible drop positions.
+          // Resolve the target against the full list rather than the filtered rail.
           server.projects.move(directory, target)
         },
       },

@@ -35,7 +35,7 @@ describe("tool-meta isCustomHookTool", () => {
     expect(isCustomHookTool("bash", {}, { hook_type: "before" })).toBe(false)
   })
 
-  test("does not hide ordinary external tools like hermes search_files", () => {
+  test("does not hide ordinary external search or terminal tools", () => {
     expect(isCustomHookTool("search_files", { pattern: "apps" }, {})).toBe(false)
     expect(isCustomHookTool("terminal", { command: "date" }, {})).toBe(false)
   })

@@ -8,7 +8,7 @@ import { createEffect, createMemo, createResource, createSignal, For, Show } fro
 import { useLanguage } from "@/context/language"
 import { usePlatform } from "@/context/platform"
 import { useServer } from "@/context/server"
-import type { DomainId } from "@/pages/layout/extra-agents"
+import type { DomainId } from "@/context/server/routing"
 
 interface DialogSelectDirectoryProps {
   title?: string
@@ -435,7 +435,7 @@ export function DialogSelectDirectory(props: DialogSelectDirectoryProps) {
             onMouseDown={(event: MouseEvent) => event.preventDefault()}
             onClick={() => void resolve(targetPath())}
           >
-            {language.t("session.new.genericagent.cwd.choose")}
+            {language.t("directory.choose")}
           </Button>
         </div>
 

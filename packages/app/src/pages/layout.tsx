@@ -137,19 +137,6 @@ import {
   workspacePathContext,
   workspacePathAliases,
 } from "./layout/helpers"
-import { domainFromDirectory, mainDomain } from "@/context/server/routing"
-import {
-  extraAgentActive,
-  enabledExtraAgents,
-  extraAgentByDirectory,
-  extraAgentConnection,
-  extraAgentConfig,
-  extraAgentDir,
-  extraAgentDomain,
-  extraAgentLabelKey,
-  extraAgentProject,
-  sidebarExtraAgents,
-} from "./layout/extra-agents"
 import {
   collectNewSessionDeepLinks,
   collectOpenProjectDeepLinks,
@@ -484,16 +471,6 @@ export default function Layout(props: ParentProps) {
         setStore("sidebarPanel", "project")
       },
     ),
-  )
-  const canConfigureExtraAgents = createMemo(
-    () =>
-      platform.platform === "desktop" &&
-      !!(
-        platform.getOpenclawConfig ||
-        platform.getHermesConfig ||
-        platform.getGenericagentConfig ||
-        platform.cliAgents
-      ),
   )
   const availableThemeEntries = createMemo(() => theme.ids().map((id) => [id, theme.themes()[id]] as const))
   const colorSchemeOrder: ColorScheme[] = ["system", "light", "dark"]
@@ -865,17 +842,7 @@ export default function Layout(props: ParentProps) {
 
   function resolveProject(directory: string | undefined) {
     if (!directory) return
-    const extra = extraAgentByDirectory(directory)
-    if (extra) {
-      return {
-        extra: extra.directory,
-        project: extraAgentProject(extra.id),
-        root: extra.directory,
-      }
-    }
-
-    // IM channels are independent session domains (like extra agents), not
-    // nested filters under OpenCode project lists.
+    // IM channels have their own session lists.
     const im = findImChannelByDirectory(
       directory,
       globalSync.data.config.channels,
@@ -884,7 +851,6 @@ export default function Layout(props: ParentProps) {
     )
     if (im) {
       return {
-        extra: im.directory,
         project: imChannelProject(im.name, im.directory),
         root: im.directory,
       }
@@ -924,7 +890,7 @@ export default function Layout(props: ParentProps) {
     return {
       ...active.project,
       root: active.root,
-      entry: active.extra ?? active.root,
+      entry: active.root,
     } satisfies CurrentProject
   })
   // currentProject is rebuilt when project metadata changes. Effects that only
@@ -1632,7 +1598,7 @@ export default function Layout(props: ParentProps) {
           // Home has no project context, so ask which project the session
           // belongs to, then jump straight into its new-session view.
           if (onHomeRoute()) {
-            const canPick = layout.projects.list().length > 0 || enabledExtraAgents(server.list).length > 0
+            const canPick = layout.projects.list().length > 0
             console.debug(
               `[session-new] source=${source ?? "unknown"} route=${location.pathname} home-picker=${canPick}`,
             )
@@ -1772,7 +1738,7 @@ export default function Layout(props: ParentProps) {
         keywords: kw("command.project.switch"),
         category: language.t("command.category.project"),
         keybind: "mod+t",
-        disabled: layout.projects.list().length === 0 && enabledExtraAgents(server.list).length === 0,
+        disabled: layout.projects.list().length === 0,
         onSelect: () => {
           dialog.show(
             () => (
@@ -2491,50 +2457,6 @@ export default function Layout(props: ParentProps) {
     )
   }
 
-  function openExtraAgent(id: Parameters<typeof extraAgentDir>[0]) {
-    const request = ++sidebarDomainRequest
-    console.debug(
-      `[layout] open extra agent request=${request} id=${id} domain=${server.domain} directory=${routeDir() || "none"}`,
-    )
-    const conn = extraAgentConnection(server.list, id)
-    if (!conn) {
-      const cfg = extraAgentConfig(id)
-      showToast({
-        title: `${language.t(extraAgentLabelKey(id) as keyof typeof enDict)} ${language.t("config.claws.badge.disabled")}`,
-        description: language.t("config.claws.field.enabledDescription"),
-        actions: cfg
-          ? [
-              {
-                label: language.t("config.claws.title"),
-                onClick: () => openConfig(cfg.section, cfg.pick),
-              },
-            ]
-          : undefined,
-      })
-      return
-    }
-    const directory = extraAgentDir(id)
-    sessionTabs.cancelNavigation("extra-agent-selected")
-    setSidebarProjectRoot(directory)
-    setStore("sidebarPanel", "project")
-    layout.sidebar.open()
-    console.debug(`[sidebar-project] select-extra-domain request=${request} id=${id} directory=${directory}`)
-    if (
-      extraAgentActive(id, {
-        ...server.current,
-        directory: routeDir(),
-        pathname: location.pathname,
-      })
-    ) {
-      console.debug(
-        `[layout] extra agent already active id=${id} directory=${routeDir() || "none"} path=${location.pathname}`,
-      )
-      return
-    }
-    console.debug(`[layout] navigate to extra agent request=${request} id=${id} directory=${directory}`)
-    void navigateToProject(directory, { sidebarDomainRequest: request })
-  }
-
   function projectRoot(directory: string) {
     return resolveProject(directory)?.root ?? directory
   }
@@ -2658,7 +2580,7 @@ export default function Layout(props: ParentProps) {
         const tab = layout.sessionBar.all().find((item) => item.id === id)
         const owner = tab ? layout.sessionBar.owner(tab) : undefined
         const main = server.regularKey
-        if (domainFromDirectory(directory) === mainDomain && (!owner || owner !== main)) {
+        if (!owner || owner !== main) {
           console.debug(
             `[session-tabs] session miss on non-owner directory=${directory} id=${id} owner=${owner ?? "unknown"} active=${main ?? "none"}`,
           )
@@ -2683,19 +2605,6 @@ export default function Layout(props: ParentProps) {
 
   const prepareSessionTabsTarget = async (target: SessionTabsTarget) => {
     if (target.type !== "session" && target.type !== "draft") return
-    const extra = extraAgentByDirectory(target.directory)
-    if (extra) {
-      const conn = extraAgentConnection(server.list, extra.id)
-      if (!conn) throw new Error(`Missing server connection for ${extra.id}`)
-      const key = ServerConnection.key(conn)
-      server.setActive(key)
-      const matched = await waitForMatch(
-        () => server.key,
-        (value) => value === key,
-      )
-      if (!matched) throw new Error(`Timed out selecting server ${key}`)
-      return
-    }
     // Session tabs from every server share one bar: opening one owned by
     // another server switches to it first.
     const tab =
@@ -2712,17 +2621,7 @@ export default function Layout(props: ParentProps) {
         serverSwitchFailed(owner, error)
         throw error
       }
-      return
     }
-    if (server.domain === mainDomain) return
-    const key = server.lastRegular
-    if (!key) throw new Error("Missing main server connection")
-    server.setActive(key)
-    const matched = await waitForMatch(
-      () => server.key,
-      (value) => value === key,
-    )
-    if (!matched) throw new Error(`Timed out selecting server ${key}`)
   }
 
   const promotedDraftBySession = new Map<string, string>()
@@ -2865,33 +2764,6 @@ export default function Layout(props: ParentProps) {
   async function navigateToProject(directory: string | undefined, options?: { sidebarDomainRequest?: number }) {
     if (!directory) return
     console.debug(`[project-switch] request directory=${directory} navigated=true`)
-    const extra = extraAgentByDirectory(directory)
-    if (extra) {
-      setSwitching(undefined)
-      console.debug(`[project-switch] open extra-agent directory=${extra.directory}`)
-      const conn = extraAgentConnection(server.list, extra.id)
-      if (conn) {
-        const key = ServerConnection.key(conn)
-        server.setActive(key)
-        await waitServer(key)
-      }
-      if (options?.sidebarDomainRequest !== undefined && options.sidebarDomainRequest !== sidebarDomainRequest) {
-        console.debug(
-          `[project-switch] stale extra-agent request=${options.sidebarDomainRequest} current-request=${sidebarDomainRequest} directory=${extra.directory}`,
-        )
-        return
-      }
-      navigateWithSidebarReset(`/${base64Encode(extra.directory)}`)
-      return
-    }
-
-    if (server.domain !== mainDomain) {
-      const key = server.lastRegular
-      if (key) {
-        server.setActive(key)
-        await waitServer(key)
-      }
-    }
     if (options?.sidebarDomainRequest !== undefined && options.sidebarDomainRequest !== sidebarDomainRequest) {
       console.debug(
         `[project-switch] stale project request=${options.sidebarDomainRequest} current-request=${sidebarDomainRequest} directory=${directory}`,
@@ -3909,7 +3781,6 @@ export default function Layout(props: ParentProps) {
           setSidebarRouteState("pending", undefined)
           return
         }
-        const extra = extraAgentByDirectory(root)
         const im = findImChannelByDirectory(
           root,
           globalSync.data.config.channels,
@@ -3917,7 +3788,7 @@ export default function Layout(props: ParentProps) {
           globalSync.data.path.home || "",
         )
         const project = projects.find((item) => workspaceKey(item.worktree) === workspaceKey(root))
-        const next = extra?.directory ?? im?.directory ?? project?.worktree
+        const next = im?.directory ?? project?.worktree
         if (workspaceKey(sidebarProjectRoot() ?? "") !== workspaceKey(next ?? "")) {
           console.debug(
             `[sidebar-project] route-sync root=${next ?? "none"} route-directory=${routeDir() || "none"} navigated=true`,
@@ -3937,7 +3808,6 @@ export default function Layout(props: ParentProps) {
       ([selected, projects, routeRoot]) => {
         if (!selected) return
         if (projects.some((item) => workspaceKey(item.worktree) === workspaceKey(selected))) return
-        if (domainFromDirectory(selected) !== mainDomain) return
         if (
           findImChannelByDirectory(
             selected,
@@ -4098,9 +3968,7 @@ export default function Layout(props: ParentProps) {
     projectOver = ""
     if (from === -1 || to === -1 || from === to) return
 
-    // Pass the target project ID, not the filtered list index. The backing
-    // store may contain hidden extra-agent entries, so only server-side code
-    // can safely translate this visible drop target into a real insertion slot.
+    // Resolve the visible drop target against the full persisted list.
     layout.projects.move(draggable.id.toString(), droppable.id.toString())
   }
 
@@ -4142,15 +4010,6 @@ export default function Layout(props: ParentProps) {
   const sidebarProject = createMemo(() => {
     const selected = sidebarProjectRoot()
     if (selected) {
-      const extra = extraAgentByDirectory(selected)
-      if (extra) {
-        const project = extraAgentProject(extra.id)
-        return {
-          ...project,
-          root: project.worktree,
-          entry: project.worktree,
-        } satisfies CurrentProject
-      }
       const im = findImChannelByDirectory(
         selected,
         globalSync.data.config.channels,
@@ -4392,23 +4251,14 @@ export default function Layout(props: ParentProps) {
     }
 
     const hasCurrentSession = onSessionRoute() && !!params.id
-    // Extra agents use a different server. IM sessions share the project
-    // server, so selecting a project while viewing IM only changes the list.
-    const viewingExternalDomain = domainFromDirectory(routeDir()) !== mainDomain
     // Default false: rail click switches project context / opens sidebar without
     // forcing a new-session route when nothing is currently displayed.
     const navigateWhenNoSession = options?.navigateWhenNoSession ?? false
     console.debug(
-      `[sidebar-project] select request=${request} root=${project.worktree} route-directory=${routeDir() || "none"} current-session=${hasCurrentSession} viewing-external=${viewingExternalDomain} navigated=${viewingExternalDomain || (!hasCurrentSession && navigateWhenNoSession)}`,
+      `[sidebar-project] select request=${request} root=${project.worktree} route-directory=${routeDir() || "none"} current-session=${hasCurrentSession} navigated=${!hasCurrentSession && navigateWhenNoSession}`,
     )
     setSidebarProjectRoot(project.worktree)
     warmProjectSessions(project.worktree)
-    if (viewingExternalDomain) {
-      setSwitching(undefined)
-      void navigateToProject(project.worktree, { sidebarDomainRequest: request })
-      layout.sidebar.open()
-      return
-    }
     if (!hasCurrentSession && navigateWhenNoSession) {
       setSwitching(undefined)
       navigateWithSidebarReset(`/${base64Encode(project.worktree)}`)
@@ -5112,9 +4962,6 @@ export default function Layout(props: ParentProps) {
     )
   }
 
-  // Use the dedicated project rail source. This keeps the normal OpenCode
-  // project rail decoupled from extra-agent entry rendering while still
-  // preserving rail visibility when browsing extra-agent domains.
   // Projects of every known server (this computer plus each SSH server) share
   // the rail; tiles of inactive servers switch the active server on click.
   const sshServers = createSshServersState(platform.sshServers)
@@ -5137,7 +4984,7 @@ export default function Layout(props: ParentProps) {
     const configDir = globalSync.data.path.config || ""
     const home = globalSync.data.path.home || ""
     const bucket = projectsKey(server.key)
-    if (!bucket || server.domain !== mainDomain) return
+    if (!bucket) return
     const hidden = layout.projects
       .rail()
       .filter((project) => findImChannelByDirectory(project.worktree, channels, configDir, home))
@@ -5154,7 +5001,7 @@ export default function Layout(props: ParentProps) {
       .rail()
       .filter((project) => !findImChannelByDirectory(project.worktree, channels, configDir, home))
     const groups = railGroups()
-    if (groups.length === 0 || server.domain !== mainDomain) return live
+    if (groups.length === 0) return live
     return mergeRailProjects({
       activeBucket: projectsKey(server.key),
       groups,
@@ -5162,11 +5009,7 @@ export default function Layout(props: ParentProps) {
       stored: (bucket) =>
         server.projects
           .listFor(groups.find((group) => group.bucket === bucket)!.key as ServerConnection.Key)
-          .filter(
-            (project) =>
-              domainFromDirectory(project.worktree) === mainDomain &&
-              !(railHidden[bucket] ?? []).includes(workspaceKey(project.worktree)),
-          ),
+          .filter((project) => !(railHidden[bucket] ?? []).includes(workspaceKey(project.worktree))),
       cached: (bucket) => layout.projects.railCache(bucket),
     })
   })
@@ -5237,20 +5080,6 @@ export default function Layout(props: ParentProps) {
       openProjectKeybind={() => command.keybind("project.open")}
       onOpenProject={chooseProject}
       renderProjectOverlay={projectOverlay}
-      extraAgents={() =>
-        sidebarExtraAgents(server.list, { includeConfigurable: canConfigureExtraAgents() }).map((agent) => {
-          const enabled = !!extraAgentConnection(server.list, agent.id)
-          return {
-            id: agent.id,
-            label: () => language.t(agent.labelKey),
-            active: () => workspaceKey(sidebarProjectRoot() ?? "") === workspaceKey(agent.directory),
-            available: () => enabled,
-            healthy: enabled ? () => server.healthyFor(extraAgentDomain(agent.id)) : undefined,
-            icon: agent.icon,
-            onOpen: () => openExtraAgent(agent.id),
-          }
-        })
-      }
       imChannels={() => {
         const cfg = globalSync.data.config.channels ?? {}
         const home = globalSync.data.path.home || ""

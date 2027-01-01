@@ -40,11 +40,11 @@ describe("modelProviderIconID", () => {
     const model = {
       id: "llm_0",
       name: "Generic LLM",
-      provider: { id: "genericagent", name: "GenericAgent" },
+      provider: { id: "custom-provider", name: "Custom Provider" },
     } satisfies IconModel
 
     expect(() => modelProviderIconID(model)).not.toThrow()
-    expect(modelProviderIconID(model)).toBe("genericagent")
+    expect(modelProviderIconID(model)).toBe("custom-provider")
   })
 
   test("infers provider icon from api id", () => {

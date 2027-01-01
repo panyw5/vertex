@@ -1,12 +1,10 @@
 import { Icon } from "@opencode-ai/ui/icon"
 import { ProviderIcon } from "@opencode-ai/ui/provider-icon"
-import hermesIcon from "../../../ui/src/assets/icons/agent/hermes.png"
-import genericagentIcon from "../../../ui/src/assets/icons/agent/genericagent.jpg"
 import qoderIcon from "../../../ui/src/assets/icons/agent/qoder.png"
 import mistralIcon from "../../../ui/src/assets/icons/agent/mistral.svg"
 
 /** Official brand marks for the external-agent cards on the config page. */
-export function ExtraAgentBrandIcon(props: { id: string }) {
+export function AgentBrandIcon(props: { id: string }) {
   const vector = "size-[18px] shrink-0"
   if (props.id === "kiro") return <ProviderIcon id="kiro" class={vector} aria-hidden="true" />
   if (props.id === "vibe")
@@ -14,17 +12,6 @@ export function ExtraAgentBrandIcon(props: { id: string }) {
   if (props.id === "codebuddy") return <ProviderIcon id="codebuddy" class={vector} aria-hidden="true" />
   if (props.id === "copilot") return <ProviderIcon id="github-copilot" class={vector} aria-hidden="true" />
   if (props.id === "opencode") return <ProviderIcon id="opencode" class={vector} aria-hidden="true" />
-  if (props.id === "openclaw") return <Icon name="openclaw" size="medium" />
-  // Official NousResearch nous-girl mark; black line art needs the light tile variant.
-  if (props.id === "hermes")
-    return (
-      <span class="flex size-full items-center justify-center rounded-md bg-white">
-        <img src={hermesIcon} alt="" aria-hidden="true" class="size-6 object-contain" />
-      </span>
-    )
-  // Official lsdefine/GenericAgent logo (logo.jpg).
-  if (props.id === "genericagent")
-    return <img src={genericagentIcon} alt="" aria-hidden="true" class="size-full rounded-md object-cover" />
   if (props.id === "gpt-pro" || props.id === "codex")
     return <ProviderIcon id="openai" class={vector} aria-hidden="true" />
   // Official pi.dev logo (pi.dev/logo-auto.svg).

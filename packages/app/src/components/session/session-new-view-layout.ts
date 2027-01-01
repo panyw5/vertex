@@ -6,8 +6,7 @@ export function sessionNewPane(width: number) {
   return "64rem"
 }
 
-export function sessionNewMeta(agent: boolean) {
-  if (agent) return ""
+export function sessionNewMeta() {
   return "md:max-w-[var(--session-content-width)] md:mx-auto pl-[var(--session-inset-left,0px)] pr-[var(--session-inset-right,0px)]"
 }
 

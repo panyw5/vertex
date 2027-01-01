@@ -8,7 +8,6 @@ import {
   handleNotificationClick,
   loadLocaleDict,
   normalizeLocale,
-  type ExtraAgentId,
   type Locale,
   type Platform,
   PlatformProvider,
@@ -32,7 +31,7 @@ import { readySshConnections } from "./ssh/connections"
 import { resetZoom, setPinchZoomEnabled, webviewZoom, zoomIn, zoomOut } from "./webview-zoom"
 import "./styles.css"
 import { useTheme } from "@opencode-ai/ui/theme"
-import type { ExtraAgentServer, LocalBackendState } from "../preload/types"
+import type { LocalBackendState } from "../preload/types"
 
 const root = document.getElementById("root")
 if (import.meta.env.DEV && !(root instanceof HTMLElement)) {
@@ -118,10 +117,7 @@ function DesktopMemoryRouter(props: BaseRouterProps) {
   return <MemoryRouter {...props} history={history} />
 }
 
-const createPlatform = (
-  refreshExtraAgents: () => Promise<unknown> | unknown,
-  backend: { fetch: typeof fetch; state: () => LocalBackendState },
-): Platform => {
+const createPlatform = (backend: { fetch: typeof fetch; state: () => LocalBackendState }): Platform => {
   const os = (() => {
     const ua = navigator.userAgent
     if (ua.includes("Mac")) return "macos"
@@ -594,56 +590,8 @@ const createPlatform = (
 
     listLocalDirectory: (path: string) => desktopApi.listLocalDirectory(path),
 
-    getOpenclawConfig: () => desktopApi.getOpenclawConfig(),
-
-    setOpenclawConfig: async (config) => {
-      await desktopApi.setOpenclawConfig(config)
-      await refreshExtraAgents?.()
-    },
-
-    testOpenclawConfig: (config) => desktopApi.testOpenclawConfig(config),
-
-    detectOpenclawConfig: () => desktopApi.detectOpenclawConfig(),
-
-    abortOpenclawTest: () => desktopApi.abortOpenclawTest(),
-
-    getGenericagentConfig: () => desktopApi.getGenericagentConfig(),
-
-    setGenericagentConfig: async (config) => {
-      await desktopApi.setGenericagentConfig(config)
-      await refreshExtraAgents?.()
-    },
-
-    testGenericagentConfig: (config) => desktopApi.testGenericagentConfig(config),
-
-    abortGenericagentTest: () => desktopApi.abortGenericagentTest(),
-
-    restartExtraAgent:
-      typeof desktopApi.restartExtraAgent === "function"
-        ? async (id: ExtraAgentId) => {
-            await desktopApi.restartExtraAgent(id)
-            await refreshExtraAgents?.()
-          }
-        : undefined,
-
-    getHermesConfig: () => desktopApi.getHermesConfig(),
-
-    setHermesConfig: async (config) => {
-      await desktopApi.setHermesConfig(config)
-      await refreshExtraAgents?.()
-    },
-
-    testHermesConfig: (config) => desktopApi.testHermesConfig(config),
-
-    abortHermesTest: () => desktopApi.abortHermesTest(),
-
     cliAgents: desktopApi.cliAgents,
     gptPro: desktopApi.gptPro,
-
-    getExtraAgentInfo:
-      typeof desktopApi.getExtraAgentInfo === "function"
-        ? (id, config) => desktopApi.getExtraAgentInfo(id, config)
-        : undefined,
 
     async readClipboardImage() {
       const image = await desktopApi.readClipboardImage().catch(() => null)
@@ -699,8 +647,6 @@ render(() => {
       }),
     )
   })
-  const [extraAgentVersion, setExtraAgentVersion] = createSignal(0)
-  let refreshExtraAgents: (() => Promise<ExtraAgentServer[] | undefined>) | undefined
   const [backendState, setBackendState] = createSignal<LocalBackendState>("ready")
   const backendTransport = createLocalBackendTransport((request) => fetch(request), (line) => console.debug(line))
   const updateBackendState = (state: LocalBackendState) => {
@@ -716,13 +662,7 @@ render(() => {
   void desktopApi.getLocalBackendState?.().then((state) => {
     if (!receivedBackendState) updateBackendState(state)
   }).catch((error) => console.warn(`[local-backend] initial state unavailable error=${String(error)}`))
-  const platform = createPlatform(async () => {
-    if (refreshExtraAgents) {
-      await refreshExtraAgents()
-      return
-    }
-    setExtraAgentVersion((value) => value + 1)
-  }, { fetch: backendTransport.fetch, state: backendState })
+  const platform = createPlatform({ fetch: backendTransport.fetch, state: backendState })
   const [windowConfig] = createResource(() => desktopApi.getWindowConfig().catch(() => ({ updaterEnabled: false })))
   const loadLocale = async () => {
     const current = await platform.storage?.("opencode.global.dat").getItem("language")
@@ -757,16 +697,6 @@ render(() => {
     const unsub = desktopApi.sshServers.subscribe((event) => setSshServersState(event.state))
     onCleanup(unsub)
   })
-  const [extraAgents, extraAgentActions] = createResource(extraAgentVersion, () =>
-    desktopApi.listExtraAgentServers().catch(() => []),
-  )
-  refreshExtraAgents = async () => {
-    const next = extraAgentActions.refetch()
-    if (!next) return extraAgents.latest
-    return Promise.resolve(next)
-  }
-  // Runtime extra-agent refreshes should update server state without remounting the app shell.
-  const extraAgentsInitialLoading = () => extraAgents.loading && extraAgents.latest === undefined
 
   const [defaultServer] = createResource(() =>
     platform.getDefaultServer?.().then((url) => {
@@ -788,11 +718,7 @@ render(() => {
         password: data.password ?? undefined,
       },
     }
-    return [
-      server,
-      ...readySshConnections(sshServersState()),
-      ...extraAgentConnections(extraAgents.latest ?? []),
-    ] as ServerConnection.Any[]
+    return [server, ...readySshConnections(sshServersState())]
   }
 
   function handleClick(e: MouseEvent) {
@@ -851,7 +777,6 @@ render(() => {
           when={
             !defaultServer.loading &&
             !sidecar.loading &&
-            !extraAgentsInitialLoading() &&
             !windowConfig.loading &&
             !windowCount.loading &&
             !locale.loading &&
@@ -877,22 +802,3 @@ render(() => {
     </PlatformProvider>
   )
 }, root!)
-
-function extraAgentConnections(items: ExtraAgentServer[]): ServerConnection.Http[] {
-  return items.map((item) => ({
-    displayName: extraAgentLabel(item.id),
-    integration: item.id,
-    type: "http",
-    http: {
-      url: item.url,
-      username: item.username ?? undefined,
-      password: item.password ?? undefined,
-    },
-  }))
-}
-
-function extraAgentLabel(id: ExtraAgentServer["id"]) {
-  if (id === "openclaw") return "OpenClaw"
-  if (id === "hermes") return "Hermes"
-  return "GenericAgent"
-}

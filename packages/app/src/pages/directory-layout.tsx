@@ -15,7 +15,7 @@ import { WorkspaceFileTreeProvider } from "@/context/file/workspace-tree"
 import { SkillsProvider } from "@/context/skills"
 import { sessionTabsTargetHref, useSessionTabs } from "@/context/session-tabs"
 import { SyncProvider, useSync } from "@/context/sync"
-import { domainFromDirectory, extraAgentByDirectory } from "@/pages/layout/extra-agents"
+import { domainFromDirectory } from "@/context/server/routing"
 import { openPresentationSource } from "@/pages/session/presentation-source"
 import { openPresentedTask } from "@/pages/layout/open-task"
 import { authTokenFromCredentials } from "@/utils/server"
@@ -277,7 +277,6 @@ function ProjectStatusPortal(props: { directory: Accessor<string> }) {
   const projectLabel = createMemo(() => {
     const dir = directory()
     return newSessionProjectLabel(dir, layout.projects.list(), {
-      extraName: extraAgentByDirectory(dir)?.label,
       sidebarRoot: layout.sidebar.project(),
     })
   })

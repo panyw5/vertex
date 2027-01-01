@@ -8,7 +8,7 @@
 
 ## ✨ 主要改进
 
-### OpenClaw、Hermes、GenericAgent、codex、claude、grok、dsh, ... 集成
+### codex、claude、grok、dsh 等外部智能体集成
 
 <img src="image/README/1794928541543.png" width="100%" />
 

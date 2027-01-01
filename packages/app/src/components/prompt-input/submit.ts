@@ -13,7 +13,6 @@ import { useSessionTabs } from "@/context/session-tabs"
 import { useLocal } from "@/context/local"
 import { usePermission } from "@/context/permission"
 import { type ContextItem, type ImageAttachmentPart, type Prompt, usePrompt } from "@/context/prompt"
-import { useServer } from "@/context/server"
 import { useSDK } from "@/context/sdk"
 import { useSync } from "@/context/sync"
 import { Identifier } from "@/utils/id"
@@ -448,7 +447,6 @@ export function createPromptSubmit(input: PromptSubmitInput) {
   const sync = useSync()
   const globalSync = useGlobalSync()
   const local = useLocal()
-  const server = useServer()
   const permission = usePermission()
   const prompt = usePrompt()
   const attachments = useComposerAttachments()
@@ -738,28 +736,14 @@ export function createPromptSubmit(input: PromptSubmitInput) {
       return
     }
 
-    const openclaw = server.current?.integration === "openclaw"
-    const genericagent = server.current?.integration === "genericagent"
-    const currentModel =
-      (activeChannel
-        ? {
-            id: activeChannel.model ?? "default",
-            name: activeChannel.model ?? "default",
-            provider: { id: `external-${activeChannel.advisor}`, name: activeChannel.advisor, models: {} },
-          }
-        : undefined) ??
-      local.model.current() ??
-      (openclaw
-        ? {
-            id: "claw",
-            name: "Claw",
-            provider: { id: "openclaw", name: "OpenClaw", models: {} },
-          }
-        : undefined)
-    const currentAgent =
-      (activeChannel ? { name: activeChannel.advisor } : undefined) ??
-      local.agent.current() ??
-      (openclaw ? { name: "claw" } : undefined)
+    const currentModel = activeChannel
+      ? {
+          id: activeChannel.model ?? "default",
+          name: activeChannel.model ?? "default",
+          provider: { id: `external-${activeChannel.advisor}`, name: activeChannel.advisor, models: {} },
+        }
+      : local.model.current()
+    const currentAgent = activeChannel ? { name: activeChannel.advisor } : local.agent.current()
     const variant = activeChannel ? undefined : local.model.variant.current()
     if (!currentModel || !currentAgent) {
       diagnose("skip", {
@@ -803,12 +787,8 @@ export function createPromptSubmit(input: PromptSubmitInput) {
     const creation = {
       channel: createChannel,
       projectTask: pendingMount?.taskID ? { taskID: pendingMount.taskID, inject: pendingMount.inject } : undefined,
-      target: genericagent
-        ? {
-            directory: currentDirectory,
-            cwd: worktreeSelection !== "main" && worktreeSelection !== "create" ? worktreeSelection : undefined,
-          }
-        : worktreeSelection === "create"
+      target:
+        worktreeSelection === "create"
           ? { newWorktreeAt: rootDirectory }
           : { directory: worktreeSelection === "main" ? rootDirectory : worktreeSelection },
     }
@@ -1001,7 +981,6 @@ export function createPromptSubmit(input: PromptSubmitInput) {
             options?: {
               body?: {
                 id?: string
-                cwd?: string
                 title?: string
                 channel?: { kind: "acp" | "cli"; advisor: string; model?: string; mode?: string; acpSessionID?: string }
               }
@@ -1009,7 +988,6 @@ export function createPromptSubmit(input: PromptSubmitInput) {
           ) => Promise<{ data?: Session }>
           const createBody = {
             ...(attempt ? { id: attempt.message.sessionID } : {}),
-            ...(target?.cwd ? { cwd: target.cwd } : {}),
             ...(channel ? { channel } : {}),
           }
           const created = await createSession(

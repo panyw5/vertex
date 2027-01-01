@@ -72,65 +72,6 @@ export type ConfigTreeItem = {
   kind: "file" | "directory"
 }
 
-export type OpenclawConfig = {
-  enabled: boolean
-  url?: string
-  token?: string
-}
-
-export type OpenclawServer = {
-  url: string
-  username?: string
-  password?: string
-}
-
-export type OpenclawTest = {
-  ok: boolean
-  logs: string[]
-}
-
-export type OpenclawDetection = {
-  ok: boolean
-  config?: OpenclawConfig
-  source?: string
-  logs: string[]
-}
-
-export type GenericagentConfig = {
-  enabled: boolean
-  pythonExecutable?: string
-  genericAgentDir?: string
-}
-
-export type GenericagentServer = {
-  url: string
-  username?: string
-  password?: string
-}
-
-export type GenericagentTest = {
-  ok: boolean
-  logs: string[]
-}
-
-export type HermesConfig = {
-  enabled: boolean
-  pythonExecutable?: string
-  hermesDir?: string
-  hermesHome?: string
-}
-
-export type HermesServer = {
-  url: string
-  username?: string
-  password?: string
-}
-
-export type HermesTest = {
-  ok: boolean
-  logs: string[]
-}
-
 export type CliAgentID =
   | "codex"
   | "claude"
@@ -251,23 +192,6 @@ export type CliAgents = {
     config: CliAgentConfig | undefined,
     input: { profile?: string; id: string; enabled: boolean },
   ): Promise<DshPluginInventory>
-}
-
-export type ExtraAgentId = "openclaw" | "hermes" | "genericagent"
-
-export type ExtraAgentInfo = {
-  id: ExtraAgentId
-  sourceUrl: string
-  localPath?: string
-  localVersion?: string
-  localCommit?: string
-  localBranch?: string
-  latestVersion?: string
-  latestCommit?: string
-  latestBranch?: string
-  updateAvailable?: boolean
-  checkedAt?: number
-  error?: string
 }
 
 export type ResourceUsageTargetId = "opencode-cache" | "opencode-logs" | "desktop-cache" | "desktop-logs"
@@ -443,57 +367,9 @@ export type Platform = {
   /** Validate a directory exists on an SSH remote host and return its realpath (desktop only) */
   validateRemoteDirectory?(target: string, path: string): Promise<string | null>
 
-  /** Get the configured OpenClaw integration (desktop only) */
-  getOpenclawConfig?(): Promise<OpenclawConfig>
-
-  /** Set the configured OpenClaw integration (desktop only) */
-  setOpenclawConfig?(config: OpenclawConfig): Promise<void> | void
-
-  /** Save and test the configured OpenClaw integration (desktop only) */
-  testOpenclawConfig?(config: OpenclawConfig): Promise<OpenclawTest>
-
-  /** Detect local OpenClaw gateway settings (desktop only) */
-  detectOpenclawConfig?(): Promise<OpenclawDetection>
-
-  /** Abort a running OpenClaw connection test (desktop only) */
-  abortOpenclawTest?(): Promise<boolean>
-
-  /** Get the configured Hermes integration (desktop only) */
-  getHermesConfig?(): Promise<HermesConfig>
-
-  /** Set the configured Hermes integration (desktop only) */
-  setHermesConfig?(config: HermesConfig): Promise<void> | void
-
-  /** Save and test the configured Hermes integration (desktop only) */
-  testHermesConfig?(config: HermesConfig): Promise<HermesTest>
-
-  /** Abort a running Hermes connection test (desktop only) */
-  abortHermesTest?(): Promise<boolean>
-
   /** Local CLI-backed agents exposed by the desktop process. */
   cliAgents?: CliAgents
   gptPro?: import("@opencode-ai/util/gpt-pro").GptProAPI
-
-  /** Get the configured GenericAgent integration (desktop only) */
-  getGenericagentConfig?(): Promise<GenericagentConfig>
-
-  /** Set the configured GenericAgent integration (desktop only) */
-  setGenericagentConfig?(config: GenericagentConfig): Promise<void> | void
-
-  /** Save and test the configured GenericAgent integration (desktop only) */
-  testGenericagentConfig?(config: GenericagentConfig): Promise<GenericagentTest>
-
-  /** Abort a running GenericAgent connection test (desktop only) */
-  abortGenericagentTest?(): Promise<boolean>
-
-  /** Restart a running external agent connection (desktop only) */
-  restartExtraAgent?(id: ExtraAgentId): Promise<void>
-
-  /** Inspect installed version and upstream status for an external agent (desktop only) */
-  getExtraAgentInfo?(
-    id: ExtraAgentId,
-    config?: OpenclawConfig | HermesConfig | GenericagentConfig,
-  ): Promise<ExtraAgentInfo>
 
   /** Get the preferred display backend (desktop only) */
   getDisplayBackend?(): Promise<DisplayBackend | null> | DisplayBackend | null

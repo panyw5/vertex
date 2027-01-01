@@ -2,7 +2,7 @@ import type { Part, UserMessage } from "@opencode-ai/sdk/v2"
 import { untrack } from "solid-js"
 import { createStore } from "solid-js/store"
 
-export type SessionCreationTarget = { directory: string; cwd?: string }
+export type SessionCreationTarget = { directory: string }
 export type SessionCreationInput = Readonly<{
   channel?: Readonly<{ kind: "acp" | "cli"; advisor: string; profileID?: string; model?: string; mode?: string }>
   projectTask?: Readonly<{ taskID: string; inject: boolean }>

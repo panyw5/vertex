@@ -45,7 +45,7 @@ describe("basic-tool args", () => {
 })
 
 describe("basic-tool glyph", () => {
-  test("maps hermes file and terminal tools to native icons", () => {
+  test("maps external file and terminal tools to native icons", () => {
     expect(glyph("read_file")).toBe("glasses")
     expect(glyph("search_files")).toBe("magnifying-glass-menu")
     expect(glyph("terminal")).toBe("console")

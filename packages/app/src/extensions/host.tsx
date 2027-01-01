@@ -937,10 +937,7 @@ export function ExtensionHostProvider(props: ParentProps) {
     })
   })
   const stop = globalSDK.listenAll((event) => {
-    // Status events arrive on the shared stream for every connected domain
-    // (extra agents included). Only react to events published by the server
-    // the extension manifests were loaded from — the current globalSDK url —
-    // so a foreign domain's status never mutates this host's state.
+    // Only react to status events from the server that supplied the manifests.
     let eventURL: string
     try {
       eventURL = globalSDK.forDomain(event.domain).url

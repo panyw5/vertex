@@ -19,7 +19,6 @@ const createdClients: string[] = []
 const createdSessions: string[] = []
 type SessionCreateBody = {
   id?: string
-  cwd?: string
   channel?: { kind: "acp" | "cli"; advisor: string; model?: string; mode?: string }
 }
 const sessionCreateOptions: Array<{ directory: string; body?: SessionCreateBody }> = []
@@ -56,7 +55,6 @@ let current = "/repo/worktree-a"
 let root = "/repo/main"
 let selected = "/repo/worktree-a"
 let variant: string | undefined
-let integration: string | undefined
 let channel: { kind?: "acp" | "cli"; advisor: string; model?: string; mode?: string } | undefined
 let localModel: { id: string; provider: { id: string } } | undefined = { id: "model", provider: { id: "provider" } }
 let localAgent: { name: string } | undefined = { name: "agent" }
@@ -421,13 +419,6 @@ beforeAll(async () => {
     }),
   }))
 
-  mock.module("@/context/server", () => ({
-    useServer: () => ({
-      isLocal: () => true,
-      current: integration ? { integration } : undefined,
-    }),
-  }))
-
   mock.module("@/context/language", () => ({
     useLanguage: () => ({
       t: (key: string) => key,
@@ -474,7 +465,6 @@ beforeEach(() => {
   root = "/repo/main"
   selected = "/repo/worktree-a"
   variant = undefined
-  integration = undefined
   channel = undefined
   worktreeCreations.length = 0
   taskMounts.length = 0
@@ -847,43 +837,6 @@ describe("prompt submit worktree selection", () => {
       "promote:/repo/main:session-1:draft-1:/repo/worktree-a",
       "navigate://repo/main/session/session-1",
     ])
-  })
-
-  test("keeps GenericAgent sessions on the extra-agent directory and sends selected cwd", async () => {
-    integration = "genericagent"
-    current = "/genericagent"
-    root = "/genericagent"
-    selected = "/repo/worktree-a"
-
-    const submit = createPromptSubmit({
-      info: () => undefined,
-      imageAttachments: () => [],
-      commentCount: () => 0,
-      autoAccept: () => false,
-      mode: () => "shell",
-      working: () => false,
-      editor: () => undefined,
-      queueScroll: () => undefined,
-      promptLength: (value) => value.reduce((sum, part) => sum + ("content" in part ? part.content.length : 0), 0),
-      addToHistory: () => undefined,
-      resetHistoryNavigation: () => undefined,
-      setMode: () => undefined,
-      setPopover: () => undefined,
-      resetInputUndo: () => undefined,
-      newSessionWorktree: () => selected,
-      onNewSessionWorktreeReset: () => undefined,
-      onSubmit: () => undefined,
-    })
-
-    const event = { preventDefault: () => undefined } as unknown as Event
-
-    await submit.handleSubmit(event)
-
-    expect(createdClients).toEqual([])
-    expect(createdSessions).toEqual(["/genericagent"])
-    expect(sessionCreateOptions).toEqual([{ directory: "/genericagent", body: { cwd: "/repo/worktree-a" } }])
-    expect(sentShell).toEqual(["/genericagent"])
-    expect(promoted).toEqual([{ directory: "/genericagent", sessionID: "session-1" }])
   })
 
   test("reads the latest worktree accessor value per submit", async () => {

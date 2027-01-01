@@ -31,7 +31,6 @@ import {
   sessionTreeIDs,
 } from "@/pages/session/composer/session-request-tree"
 import { domainFromDirectory, mainDomain } from "@/context/server/routing"
-import { extraAgentCapabilities, extraAgentIdFromDomain, type ExtraAgentCapabilities } from "@/pages/layout/extra-agents"
 import { formatServerError } from "@/utils/server-errors"
 import {
   collectSessionContext,
@@ -161,15 +160,7 @@ function pickAgent(store: State) {
 function choose(
   store: State,
   preferredModel: { providerID: string; modelID: string } | undefined,
-  override?: ExtraAgentCapabilities["agentChoose"],
 ) {
-  if (override) {
-    return {
-      agent: override.agent,
-      model: override.model,
-    } satisfies Pick
-  }
-
   const item = pickAgent(store)
   const agent = item?.name
   if (!agent) return
@@ -727,7 +718,6 @@ function QuickAssistantWindow(props: {
     if (same(current, root(), win())) return ""
     return current
   })
-  const agentChoose = createMemo(() => extraAgentCapabilities(extraAgentIdFromDomain(server.domain))?.agentChoose)
   const child = createMemo(() => {
     const next = root()
     if (!next) return
@@ -863,7 +853,7 @@ function QuickAssistantWindow(props: {
     const store = data()
     const model = settings.assistant.model()
     if (!store || model === "disabled") return
-    return choose(store, model === "auto" ? undefined : model, agentChoose())
+    return choose(store, model === "auto" ? undefined : model)
   })
   const models = useModels()
   const variantList = createMemo(() => {

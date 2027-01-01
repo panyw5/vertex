@@ -1155,11 +1155,6 @@
     animation: sidebar-session-loading-sheen 1.8s linear infinite;
   }
 
-  .genericagent-refresh-icon-spin {
-    transform-origin: center;
-    animation: genericagent-refresh-icon-spin 0.7s linear infinite;
-  }
-
   [data-component="prompt-stop-after-tool-spin"] {
     transform-origin: center;
     animation: prompt-stop-after-tool-spin 0.8s linear infinite;
@@ -1507,12 +1502,6 @@
   @keyframes sidebar-session-loading-sheen {
     to {
       transform: translateX(140%);
-    }
-  }
-
-  @keyframes genericagent-refresh-icon-spin {
-    to {
-      transform: rotate(360deg);
     }
   }
 

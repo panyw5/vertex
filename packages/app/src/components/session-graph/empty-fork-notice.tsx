@@ -6,7 +6,7 @@ import { showToast } from "@opencode-ai/ui/toast"
 import { useGlobalSDK } from "@/context/global-sdk"
 import { useLanguage } from "@/context/language"
 import type { Prompt } from "@/context/prompt"
-import { domainFromDirectory } from "@/pages/layout/extra-agents"
+import { domainFromDirectory } from "@/context/server/routing"
 import { extractPromptFromParts } from "@/utils/prompt"
 import { isBeforeFirstMessageFork, loadForkDraftParts } from "./fork-draft"
 

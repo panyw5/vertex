@@ -1,6 +1,6 @@
 import type { Message, Part, Session } from "@opencode-ai/sdk/v2/client"
 import { useGlobalSDK } from "@/context/global-sdk"
-import { domainFromDirectory } from "@/pages/layout/extra-agents"
+import { domainFromDirectory } from "@/context/server/routing"
 import type { GraphNode, GraphEdge } from "./model"
 import { graphNodeScope } from "./scope"
 

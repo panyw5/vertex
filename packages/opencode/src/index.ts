@@ -308,16 +308,6 @@ let cli = yargs(args)
     ),
   )
   .command(lazy({ command: "db", describe: "database tools" }, () => import("./cli/cmd/db").then((m) => m.DbCommand)))
-  .command(
-    lazy({ command: "openclaw-serve", describe: "start an OpenClaw gateway adapter server" }, () =>
-      import("./cli/cmd/openclaw-serve").then((m) => m.OpenClawServeCommand),
-    ),
-  )
-  .command(
-    lazy({ command: "extra-agent-serve", describe: "start an extra-agent bridge server by id" }, () =>
-      import("./cli/cmd/extra-agent-serve").then((m) => m.ExtraAgentServeCommand),
-    ),
-  )
 
 cli = cli
   .fail((msg, err) => {

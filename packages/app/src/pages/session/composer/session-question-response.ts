@@ -2,7 +2,7 @@ import type { QuestionRequest } from "@opencode-ai/sdk/v2"
 import { useGlobalSDK } from "@/context/global-sdk"
 import { useGlobalSync } from "@/context/global-sync-context"
 import { ServerConnection, useServer } from "@/context/server"
-import { domainFromDirectory } from "@/pages/layout/extra-agents"
+import { domainFromDirectory } from "@/context/server/routing"
 import { finishQuestionResponse } from "./session-question-dock-helpers"
 import { questionDrafts, questionKey } from "./session-question-draft"
 

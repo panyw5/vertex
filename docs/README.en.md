@@ -8,14 +8,7 @@ This is a personal fork of **OpenCode Desktop** with extensive UI improvements a
 
 ## ✨ Highlights
 
-### OpenClaw, Hermes, and GenericAgent Integration
-
-<p align="center">
-  <img width="165" height="128" alt="image" src="https://github.com/user-attachments/assets/598d7347-39e0-4662-85da-84fc4263131e" />
-  <img width="450" height="128" alt="image" src="https://github.com/NousResearch/hermes-agent/raw/main/assets/banner.png" />
-</p>
-
-<img src="../image/README/1786703087225.png" width="100%" />
+### External Agent Integrations
 
 <p align="center">
   <img src="../image/README/1786602375333.png" width="32%" />

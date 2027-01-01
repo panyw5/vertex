@@ -48,8 +48,8 @@ export function projectsKey(key: string) {
   return key
 }
 
-export function resolveProjectsListKey(input: { active: string; currentKey?: string; bucketOverride?: string }) {
-  return input.bucketOverride ?? projectsKey(input.currentKey || input.active)
+export function resolveProjectsListKey(input: { active: string; currentKey?: string }) {
+  return projectsKey(input.currentKey || input.active)
 }
 
 export function findRegularServer<T>(servers: readonly T[], domainOf: (server: T) => DomainId) {

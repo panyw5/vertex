@@ -19,16 +19,6 @@ import { RailTooltip } from "./rail-tooltip"
 import { AssistantSidebar } from "@/pages/assistant/sidebar"
 import type { StashedRailEntry } from "./sidebar-panel-stash"
 
-export type SidebarExtraAgent = {
-  id: string
-  label: Accessor<string>
-  active?: Accessor<boolean>
-  available?: Accessor<boolean>
-  healthy?: Accessor<boolean | undefined>
-  icon: IconName
-  onOpen: () => void
-}
-
 export type SidebarImChannel = {
   id: string
   label: Accessor<string>
@@ -58,7 +48,6 @@ export const SidebarContent = (props: {
   openProjectKeybind: Accessor<string | undefined>
   onOpenProject: () => void
   renderProjectOverlay: () => JSX.Element
-  extraAgents: Accessor<SidebarExtraAgent[]>
   imChannels?: Accessor<SidebarImChannel[]>
   imChannelsLabel?: Accessor<string>
   onOpenImChannelsConfig?: () => void
@@ -109,35 +98,11 @@ export const SidebarContent = (props: {
     }, 200)
   }
 
-  // Extra agents menu state
-  const [menuOpen, setMenuOpen] = createSignal(false)
-  let closeTimer: number | undefined
-
   // IM channels menu state
   const [imMenuOpen, setImMenuOpen] = createSignal(false)
   let imCloseTimer: number | undefined
 
-  const activeAgent = createMemo(() => props.extraAgents().find((agent) => agent.active?.()))
   const activeImChannel = createMemo(() => props.imChannels?.().find((ch) => ch.active?.()))
-  // GeneralAgent is the framework shell entry. The rail always shows a stable
-  // framework icon; which backend is active is a domain-internal detail revealed
-  // by the popover selector below.
-  const entryIcon = createMemo<IconName>(() => (props.extraAgents().length > 0 ? "robot" : "dot-grid"))
-
-  const handleMenuMouseEnter = () => {
-    if (closeTimer) {
-      clearTimeout(closeTimer)
-      closeTimer = undefined
-    }
-    setMenuOpen(true)
-  }
-
-  const handleMenuMouseLeave = () => {
-    closeTimer = window.setTimeout(() => {
-      setMenuOpen(false)
-    }, 200)
-  }
-
   const handleImMenuMouseEnter = () => {
     if (imCloseTimer) {
       clearTimeout(imCloseTimer)
@@ -179,9 +144,6 @@ export const SidebarContent = (props: {
   onCleanup(() => {
     if (homeCloseTimer) {
       clearTimeout(homeCloseTimer)
-    }
-    if (closeTimer) {
-      clearTimeout(closeTimer)
     }
     if (imCloseTimer) {
       clearTimeout(imCloseTimer)
@@ -390,63 +352,6 @@ export const SidebarContent = (props: {
           </DragDropProvider>
         </div>
         <div class="shrink-0 w-full pt-3 pb-6 flex flex-col items-center gap-2">
-          <Show when={props.extraAgents().length > 0}>
-            <Popover
-              open={menuOpen()}
-              onOpenChange={setMenuOpen}
-              placement={placement()}
-              trigger={
-                <div onMouseEnter={handleMenuMouseEnter} onMouseLeave={handleMenuMouseLeave}>
-                  <RailTooltip mobile={props.mobile} title="GeneralAgent" inactive={menuOpen()}>
-                    <IconButton
-                      icon={entryIcon()}
-                      variant="ghost"
-                      size="large"
-                      classList={{ "bg-surface-base-active": !!activeAgent() }}
-                      aria-label="GeneralAgent"
-                    />
-                  </RailTooltip>
-                </div>
-              }
-            >
-              <div
-                class="flex flex-col gap-1 p-2 min-w-[160px]"
-                onMouseEnter={handleMenuMouseEnter}
-                onMouseLeave={handleMenuMouseLeave}
-              >
-                <For each={props.extraAgents()}>
-                  {(agent) => (
-                    <button
-                      class="flex items-center gap-2 px-3 py-2 rounded-md text-text-base hover:bg-surface-base-hover transition-colors"
-                      classList={{
-                        "bg-surface-base-active": !!agent.active?.(),
-                        "opacity-50 cursor-not-allowed hover:bg-transparent": agent.available?.() === false,
-                      }}
-                      disabled={agent.available?.() === false}
-                      onClick={() => {
-                        agent.onOpen()
-                        setMenuOpen(false)
-                      }}
-                    >
-                      <Icon name={agent.icon} class="size-5 shrink-0" />
-                      <span class="text-14-regular flex-1 text-left">{agent.label()}</span>
-                      <Show when={agent.healthy}>
-                        <span
-                          aria-hidden="true"
-                          class="size-1.5 shrink-0 rounded-full"
-                          classList={{
-                            "bg-icon-success-base": agent.healthy?.() === true,
-                            "bg-icon-critical-base": agent.healthy?.() === false,
-                            "bg-border-weak-base": agent.healthy?.() === undefined,
-                          }}
-                        />
-                      </Show>
-                    </button>
-                  )}
-                </For>
-              </div>
-            </Popover>
-          </Show>
           <Show when={(props.imChannels?.().length ?? 0) > 0 || !!props.onOpenImChannelsConfig}>
             <Popover
               open={imMenuOpen()}

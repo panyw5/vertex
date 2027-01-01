@@ -81,14 +81,8 @@ import { useLanguage } from "@/context/language"
 import { useSettings } from "@/context/settings"
 import { dict as enDict } from "@/i18n/en"
 import { usePlatform } from "@/context/platform"
-import { useServer } from "@/context/server"
 import { useSessionLayout } from "@/pages/session/session-layout"
-import {
-  domainFromDirectory,
-  extraAgentByDirectory,
-  extraAgentCapabilities,
-  mainDomain,
-} from "@/pages/layout/extra-agents"
+import { domainFromDirectory, mainDomain } from "@/context/server/routing"
 import { loadProjectConfig } from "@/context/project-config-request"
 import { base64Encode } from "@opencode-ai/core/util/encode"
 import { createSessionTabs } from "@/pages/session/helpers"
@@ -225,19 +219,6 @@ function logPromptHover(name: string, phase: string, event?: { timeStamp?: numbe
 function logPromptOpen(name: string, fields: Record<string, string | number | boolean | undefined>) {
   if (!dbg()) return
   console.debug("[prompt:open]", { name, ...fields })
-}
-
-const isAbsolutePath = (input: string) =>
-  input.startsWith("/") ||
-  /^[A-Za-z]:[\\/]/.test(input) ||
-  /^[A-Za-z]:$/.test(input) ||
-  input.startsWith("\\\\") ||
-  input.startsWith("//")
-
-const joinPath = (directory: string, input: string) => {
-  if (!directory || isAbsolutePath(input)) return input
-  const separator = directory.includes("\\") && !directory.includes("/") ? "\\" : "/"
-  return `${directory.replace(/[\\/]+$/, "")}${separator}${input.replace(/^[\\/]+/, "")}`
 }
 
 const GitContext = () => {
@@ -506,7 +487,6 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
   type DictKey = keyof typeof enDict
   const kw = (...keys: DictKey[]) => (language.locale() === "en" ? undefined : keys.map((k) => enDict[k]).join(" "))
   const platform = usePlatform()
-  const server = useServer()
   const surface = usePromptSurface()
   const [composerSize, setComposerSize] = createStore({ width: surface.width })
   const compactComposer = () => composerControls({ width: composerSize.width }).compact
@@ -548,14 +528,6 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     workspace: sdk.directory,
     surface: "composer",
   }))
-  const extraAgentIntegration = createMemo(
-    () => extraAgentByDirectory(sdk.directory)?.id ?? server.current?.integration,
-  )
-  const extraAgentCaps = createMemo(() => extraAgentCapabilities(extraAgentIntegration()))
-  const hasAgentChoose = createMemo(() => !!extraAgentCaps()?.agentChoose)
-  const hideAgentSelector = createMemo(() => !!extraAgentCaps()?.hideAgent)
-  const hideVariantSelector = createMemo(() => !!extraAgentCaps()?.hideVariant)
-  const hideChannelSelector = createMemo(() => !!extraAgentCaps()?.hideAgent)
   const [channelState, setChannelState] = createStore<{
     config?: Parameters<typeof readyChannels>[0]
     pending: boolean
@@ -790,9 +762,6 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
       width: composerSize.width,
       advisor: currentChannel(),
       sessionID: params.id,
-      hideAgent: hideAgentSelector(),
-      hideVariant: hideVariantSelector(),
-      agentChoose: hasAgentChoose(),
     }),
   )
   const isChannel = createMemo(() => !!currentChannel())
@@ -1306,7 +1275,6 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
   const [readyConsults, setReadyConsults] = createSignal<ReadyConsultMention[]>([])
   const assistants = useAssistants()
   const assistantOptions = createMemo((): AtOption[] => {
-    if (domainFromDirectory(sdk.directory) !== mainDomain) return []
     return assistants.state.list.flatMap((assistant) =>
       assistant.settings.hidden || !assistant.work
         ? []
@@ -1451,16 +1419,6 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     if (locked) return [locked]
     return local.agent.list().map((agent) => agent.name)
   })
-  const genericAgentAtDirectory = createMemo(() => {
-    if (extraAgentIntegration() !== "genericagent") return
-    const sessionCwd = (info() as { cwd?: string } | undefined)?.cwd?.trim()
-    if (sessionCwd) return sessionCwd
-    if (params.id) return
-    const selected = props.newSessionWorktree?.trim()
-    if (!selected || selected === "main" || selected === "create") return
-    return selected
-  })
-
   const [atSources, setAtSources] = createStore({
     category: "all" as AtCategory,
     items: [] as AtReference[],
@@ -1641,17 +1599,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
       const consults = consultList()
       const agents = agentList()
       const open = recent()
-      const atDirectory = genericAgentAtDirectory()
-      let paths: string[] = []
-      if (query.trim()) {
-        paths = atDirectory
-          ? await sdk
-              .createClient({ directory: atDirectory, throwOnError: true })
-              .find.files({ query, dirs: "true" })
-              .then((x) => x.data ?? [])
-              .catch(() => [])
-          : await files.searchFilesAndDirectories(query)
-      }
+      const paths = query.trim() ? await files.searchFilesAndDirectories(query) : []
       const sources = filterAtFileSources(open, paths)
       if (sources.excluded > 0) {
         console.debug(`[gpt-pro-attachments] filtered legacy private autocomplete paths excluded=${sources.excluded}`)
@@ -1663,15 +1611,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
       const toFileOptions = (paths: string[]): AtOption[] =>
         paths
           .filter((path) => !seen.has(path))
-          .map((path) => {
-            if (!atDirectory) return { type: "file", path, display: path }
-            return {
-              type: "file",
-              path: joinPath(atDirectory, path),
-              display: path,
-              content: "@" + path,
-            }
-          })
+          .map((path) => ({ type: "file", path, display: path }))
       if (!query.trim()) {
         return [...assistantOptions(), ...imOptions(), ...consults, ...agents, ...pinned, ...references]
       }
@@ -1729,19 +1669,6 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
   })
 
   const slashCommands = createMemo<SlashCommand[]>(() => {
-    const integration = extraAgentIntegration()
-    const caps = extraAgentCaps()
-    if (integration && caps?.slashCommands) {
-      return caps.slashCommands.map(([trigger, description]) => ({
-        id: `${integration}.${trigger}`,
-        trigger,
-        title: trigger,
-        description,
-        type: "extra-agent" as const,
-        agentId: integration,
-      }))
-    }
-
     const builtin = command.options
       .filter((opt) => !opt.disabled && !opt.id.startsWith("suggested.") && opt.slash)
       .map((opt) => ({
@@ -1779,7 +1706,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     promptProbe.select(cmd.id)
     closePopover()
 
-    if (cmd.type === "custom" || cmd.type === "extra-agent" || cmd.type === "channel") {
+    if (cmd.type === "custom" || cmd.type === "channel") {
       const text = `/${cmd.trigger} `
       setEditorText(text)
       resetInputUndo()
@@ -3147,13 +3074,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
       class="relative size-full _max-h-[320px] flex flex-col gap-0"
     >
       <Show when={!read()}>
-        <Show
-          when={
-            !hideChannelSelector() &&
-            !params.id &&
-            (channelState.pending || sessionOptions().length > 0)
-          }
-        >
+        <Show when={!params.id && (channelState.pending || sessionOptions().length > 0)}>
           <div data-slot="prompt-channels-row" class="flex justify-center px-3 pb-4">
             <Show
               when={!channelState.pending}
@@ -3493,290 +3414,260 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                 <Show when={!compactComposer()}>
                   {surface.read}
                 </Show>
-                <Show
-                  when={hasAgentChoose()}
-                  fallback={
-                    <>
-                      <Show when={!compactComposer() && controls().nativeAgent}>
-                        <TooltipKeybind
-                          {...hover}
-                          placement="top"
-                          gutter={4}
-                          openDelay={promptTooltipDelay}
-                          lazyExpand={true}
-                          onOpenChange={
+                <Show when={!compactComposer() && controls().nativeAgent}>
+                  <TooltipKeybind
+                    {...hover}
+                    placement="top"
+                    gutter={4}
+                    openDelay={promptTooltipDelay}
+                    lazyExpand={true}
+                    onOpenChange={
+                      trace
+                        ? (open) => {
+                            logPromptHover("agent-selector", open ? "tooltip-open" : "tooltip-close")
+                          }
+                        : undefined
+                    }
+                    title={
+                      lockedAgent()
+                        ? language.t("session.mathMode.agentLocked")
+                        : language.t("command.agent.cycle")
+                    }
+                    keybind={command.keybind("agent.cycle")}
+                  >
+                    <Select
+                      debugName={trace ? "agent-selector" : undefined}
+                      triggerVariant="inline"
+                      options={agentNames()}
+                      current={local.agent.current()?.name ?? ""}
+                      onSelect={local.agent.set}
+                      class="prompt-agent capitalize"
+                      valueClass="truncate"
+                      triggerStyle={control()}
+                      triggerProps={{
+                        disabled: !!lockedAgent(),
+                        "aria-label": lockedAgent()
+                          ? language.t("session.mathMode.agentLocked")
+                          : language.t("command.agent.cycle"),
+                        ...(trace
+                          ? {
+                              onPointerEnter: (e: PointerEvent) =>
+                                logPromptHover("agent-selector", "pointer-enter", e),
+                              onPointerLeave: (e: PointerEvent) =>
+                                logPromptHover("agent-selector", "pointer-leave", e),
+                              onFocus: () => logPromptHover("agent-selector", "focus"),
+                              onBlur: () => logPromptHover("agent-selector", "blur"),
+                              onPointerDown: (e: PointerEvent) => uiPerfTriggerDown("agent-selector", e),
+                            }
+                          : {}),
+                      }}
+                      onOpenChange={
+                        trace
+                          ? (open) => {
+                              logPromptHover("agent-selector", open ? "select-open" : "select-close")
+                              logPromptOpen("agent-selector", {
+                                open,
+                                count: agentNames().length,
+                                current: local.agent.current()?.name ?? "none",
+                              })
+                              uiPerfOpen("agent-selector", open)
+                            }
+                          : undefined
+                      }
+                    />
+                  </TooltipKeybind>
+                </Show>
+                <Show when={!isChannel()}>
+                  <Show
+                    when={providers.paid().length > 0}
+                    fallback={
+                      <TooltipKeybind
+                        {...hover}
+                        placement="top"
+                        gutter={4}
+                        openDelay={promptTooltipDelay}
+                        lazyExpand={true}
+                        onOpenChange={
+                          trace
+                            ? (open) => {
+                                logPromptHover("model-selector-unpaid", open ? "tooltip-open" : "tooltip-close")
+                              }
+                            : undefined
+                        }
+                        title={language.t("command.model.choose")}
+                        keybind={command.keybind("model.choose")}
+                      >
+                        <Button
+                          as="div"
+                          variant="ghost"
+                          size="normal"
+                          data-select-trigger={compactComposer() ? undefined : "inline"}
+                          class={
+                            compactComposer()
+                              ? "prompt-model-trigger min-w-0 flex-1 h-11 justify-start gap-1 px-2"
+                              : "min-w-0 max-w-[320px] group"
+                          }
+                          style={compactComposer() ? undefined : control()}
+                          aria-label={language.t("command.model.choose")}
+                          onPointerEnter={
                             trace
-                              ? (open) => {
-                                  logPromptHover("agent-selector", open ? "tooltip-open" : "tooltip-close")
-                                }
+                              ? (e: PointerEvent) => logPromptHover("model-selector-unpaid", "pointer-enter", e)
                               : undefined
                           }
-                          title={
-                            lockedAgent()
-                              ? language.t("session.mathMode.agentLocked")
-                              : language.t("command.agent.cycle")
+                          onPointerLeave={
+                            trace
+                              ? (e: PointerEvent) => logPromptHover("model-selector-unpaid", "pointer-leave", e)
+                              : undefined
                           }
-                          keybind={command.keybind("agent.cycle")}
+                          onFocus={trace ? () => logPromptHover("model-selector-unpaid", "focus") : undefined}
+                          onBlur={trace ? () => logPromptHover("model-selector-unpaid", "blur") : undefined}
+                          onClick={(e: MouseEvent) => {
+                            logPromptHover("model-selector-unpaid", "click", e)
+                            dialog.showForOwner(() => <DialogSelectModelUnpaid />)
+                          }}
                         >
-                          <Select
-                            debugName={trace ? "agent-selector" : undefined}
-                            triggerVariant="inline"
-                            options={agentNames()}
-                            current={local.agent.current()?.name ?? ""}
-                            onSelect={local.agent.set}
-                            class="prompt-agent capitalize"
-                            valueClass="truncate"
-                            triggerStyle={control()}
-                            triggerProps={{
-                              disabled: !!lockedAgent(),
-                              "aria-label": lockedAgent()
-                                ? language.t("session.mathMode.agentLocked")
-                                : language.t("command.agent.cycle"),
-                              ...(trace
-                                ? {
-                                    onPointerEnter: (e: PointerEvent) =>
-                                      logPromptHover("agent-selector", "pointer-enter", e),
-                                    onPointerLeave: (e: PointerEvent) =>
-                                      logPromptHover("agent-selector", "pointer-leave", e),
-                                    onFocus: () => logPromptHover("agent-selector", "focus"),
-                                    onBlur: () => logPromptHover("agent-selector", "blur"),
-                                    onPointerDown: (e: PointerEvent) => uiPerfTriggerDown("agent-selector", e),
-                                  }
-                                : {}),
-                            }}
-                            onOpenChange={
-                              trace
-                                ? (open) => {
-                                    logPromptHover("agent-selector", open ? "select-open" : "select-close")
-                                    logPromptOpen("agent-selector", {
-                                      open,
-                                      count: agentNames().length,
-                                      current: local.agent.current()?.name ?? "none",
-                                    })
-                                    uiPerfOpen("agent-selector", open)
-                                  }
-                                : undefined
-                            }
-                          />
-                        </TooltipKeybind>
-                      </Show>
-                      <Show when={!isChannel()}>
-                        <Show
-                          when={providers.paid().length > 0}
-                          fallback={
-                            <TooltipKeybind
-                              {...hover}
-                              placement="top"
-                              gutter={4}
-                              openDelay={promptTooltipDelay}
-                              lazyExpand={true}
-                              onOpenChange={
-                                trace
-                                  ? (open) => {
-                                      logPromptHover("model-selector-unpaid", open ? "tooltip-open" : "tooltip-close")
-                                    }
-                                  : undefined
-                              }
-                              title={language.t("command.model.choose")}
-                              keybind={command.keybind("model.choose")}
-                            >
-                              <Button
-                                as="div"
-                                variant="ghost"
-                                size="normal"
-                                data-select-trigger={compactComposer() ? undefined : "inline"}
-                                class={
-                                  compactComposer()
-                                    ? "prompt-model-trigger min-w-0 flex-1 h-11 justify-start gap-1 px-2"
-                                    : "min-w-0 max-w-[320px] group"
-                                }
-                                style={compactComposer() ? undefined : control()}
-                                aria-label={language.t("command.model.choose")}
-                                onPointerEnter={
-                                  trace
-                                    ? (e: PointerEvent) => logPromptHover("model-selector-unpaid", "pointer-enter", e)
-                                    : undefined
-                                }
-                                onPointerLeave={
-                                  trace
-                                    ? (e: PointerEvent) => logPromptHover("model-selector-unpaid", "pointer-leave", e)
-                                    : undefined
-                                }
-                                onFocus={trace ? () => logPromptHover("model-selector-unpaid", "focus") : undefined}
-                                onBlur={trace ? () => logPromptHover("model-selector-unpaid", "blur") : undefined}
-                                onClick={(e: MouseEvent) => {
-                                  logPromptHover("model-selector-unpaid", "click", e)
-                                  dialog.showForOwner(() => <DialogSelectModelUnpaid />)
-                                }}
-                              >
-                                <Show when={!compactComposer() && local.model.current()?.provider?.id}>
-                                  <ProviderIcon
-                                    id={local.model.current()!.provider.id}
-                                    class="size-4 shrink-0 opacity-100"
-                                  />
-                                </Show>
-                                <span class="truncate">
-                                  {local.model.current()
-                                    ? compactComposer()
-                                      ? local.model.current()!.name
-                                      : `${local.model.current()!.provider?.id} / ${local.model.current()!.name}`
-                                    : language.t("dialog.model.select.title")}
-                                </span>
-                                <Icon name="chevron-down" size="small" class="shrink-0" />
-                              </Button>
-                            </TooltipKeybind>
-                          }
-                        >
-                          <TooltipKeybind
-                            {...hover}
-                            placement="top"
-                            gutter={4}
-                            openDelay={promptTooltipDelay}
-                            lazyExpand={true}
-                            onOpenChange={
-                              trace
-                                ? (open) => {
-                                    logPromptHover("model-selector", open ? "tooltip-open" : "tooltip-close")
-                                  }
-                                : undefined
-                            }
-                            title={language.t("command.model.choose")}
-                            keybind={command.keybind("model.choose")}
-                          >
-                            <ModelSelectorPopover
-                              debugName={trace ? "model-selector" : undefined}
-                              variants={controls().nativeVariant}
-                              triggerAs={Button}
-                              triggerProps={{
-                                variant: "ghost",
-                                size: "normal",
-                                "data-select-trigger": compactComposer() ? undefined : "inline",
-                                style: compactComposer() ? undefined : control(),
-                                class: compactComposer()
-                                  ? "prompt-model-trigger min-w-0 flex-1 h-11 justify-start gap-1 px-2"
-                                  : "min-w-0 max-w-[320px] group",
-                                "aria-label": language.t("command.model.choose"),
-                                ...(trace
-                                  ? {
-                                      onPointerEnter: (e: PointerEvent) =>
-                                        logPromptHover("model-selector", "pointer-enter", e),
-                                      onPointerLeave: (e: PointerEvent) =>
-                                        logPromptHover("model-selector", "pointer-leave", e),
-                                      onFocus: () => logPromptHover("model-selector", "focus"),
-                                      onBlur: () => logPromptHover("model-selector", "blur"),
-                                      onPointerDown: (e: PointerEvent) => uiPerfTriggerDown("model-selector", e),
-                                    }
-                                  : {}),
-                              }}
-                              onOpenChange={
-                                trace
-                                  ? (open) => {
-                                      logPromptHover("model-selector", open ? "popover-open" : "popover-close")
-                                      const list = local.model.list()
-                                      const visible = list.filter((item) =>
-                                        local.model.visible({ modelID: item.id, providerID: item.provider.id }),
-                                      )
-                                      const providers = new Set(visible.map((item) => item.provider.id))
-                                      logPromptOpen("model-selector", {
-                                        open,
-                                        total: list.length,
-                                        visible: visible.length,
-                                        providers: providers.size,
-                                        current: local.model.current()?.id ?? "none",
-                                        current_provider: local.model.current()?.provider?.id ?? "none",
-                                      })
-                                      uiPerfOpen("model-selector", open)
-                                    }
-                                  : undefined
-                              }
-                            >
-                              <Show when={!compactComposer() && local.model.current()?.provider?.id}>
-                                <ProviderIcon
-                                  id={local.model.current()!.provider.id}
-                                  class="size-4 shrink-0 opacity-100"
-                                />
-                              </Show>
-                              <span class="truncate">
-                                {local.model.current()
-                                  ? compactComposer()
-                                    ? local.model.current()!.name
-                                    : `${local.model.current()!.provider?.id} / ${local.model.current()!.name}`
-                                  : language.t("dialog.model.select.title")}
-                              </span>
-                              <Icon name="chevron-down" size="small" class="shrink-0" />
-                            </ModelSelectorPopover>
-                          </TooltipKeybind>
-                        </Show>
-                      </Show>
-                      <Show when={channelKind() === "cli" && currentChannel()} keyed>
-                        {(advisor) => (
-                          <>
-                            <Show when={isMultiAccountAdvisor(advisor)}>
-                              <ExternalAgentAccountPicker
-                                advisor={advisor}
-                                sessionID={boundSessionID()}
-                                profileID={channelProfileID()}
-                                onSelectProfile={setChannelProfile}
-                                compact={compactComposer()}
-                                triggerStyle={control()}
-                              />
-                            </Show>
-                            <CliModePicker
-                              advisor={advisor}
-                              sessionID={boundSessionID()}
-                              draftID={params.draftID}
-                              mode={params.id ? (info()?.channel?.mode ?? pendingChannel()?.mode) : draftChannelMode()}
-                              onSelectMode={setChannelMode}
-                              compact={compactComposer()}
-                              triggerStyle={control()}
+                          <Show when={!compactComposer() && local.model.current()?.provider?.id}>
+                            <ProviderIcon
+                              id={local.model.current()!.provider.id}
+                              class="size-4 shrink-0 opacity-100"
                             />
-                          </>
-                        )}
-                      </Show>
-                      <Show when={channelKind() !== "cli" && currentChannel()} keyed>
-                        {(advisor) => (
-                          <ChannelControls
-                            sessionID={boundSessionID()}
-                            promoted={promotedChannelSession()}
-                            advisor={advisor}
-                            profileID={channelProfileID()}
-                            onSelectProfile={setChannelProfile}
-                            model={draftChannelModel()}
-                            onSelectModel={setChannelModel}
-                            mode={draftChannelMode()}
-                            onSelectMode={setChannelMode}
-                            onReadyTarget={handleChannelReadyTarget}
-                            compact={compactComposer()}
-                            importSessions={controls().channelImport}
-                            triggerStyle={control()}
+                          </Show>
+                          <span class="truncate">
+                            {local.model.current()
+                              ? compactComposer()
+                                ? local.model.current()!.name
+                                : `${local.model.current()!.provider?.id} / ${local.model.current()!.name}`
+                              : language.t("dialog.model.select.title")}
+                          </span>
+                          <Icon name="chevron-down" size="small" class="shrink-0" />
+                        </Button>
+                      </TooltipKeybind>
+                    }
+                  >
+                    <TooltipKeybind
+                      {...hover}
+                      placement="top"
+                      gutter={4}
+                      openDelay={promptTooltipDelay}
+                      lazyExpand={true}
+                      onOpenChange={
+                        trace
+                          ? (open) => {
+                              logPromptHover("model-selector", open ? "tooltip-open" : "tooltip-close")
+                            }
+                          : undefined
+                      }
+                      title={language.t("command.model.choose")}
+                      keybind={command.keybind("model.choose")}
+                    >
+                      <ModelSelectorPopover
+                        debugName={trace ? "model-selector" : undefined}
+                        variants={controls().nativeVariant}
+                        triggerAs={Button}
+                        triggerProps={{
+                          variant: "ghost",
+                          size: "normal",
+                          "data-select-trigger": compactComposer() ? undefined : "inline",
+                          style: compactComposer() ? undefined : control(),
+                          class: compactComposer()
+                            ? "prompt-model-trigger min-w-0 flex-1 h-11 justify-start gap-1 px-2"
+                            : "min-w-0 max-w-[320px] group",
+                          "aria-label": language.t("command.model.choose"),
+                          ...(trace
+                            ? {
+                                onPointerEnter: (e: PointerEvent) =>
+                                  logPromptHover("model-selector", "pointer-enter", e),
+                                onPointerLeave: (e: PointerEvent) =>
+                                  logPromptHover("model-selector", "pointer-leave", e),
+                                onFocus: () => logPromptHover("model-selector", "focus"),
+                                onBlur: () => logPromptHover("model-selector", "blur"),
+                                onPointerDown: (e: PointerEvent) => uiPerfTriggerDown("model-selector", e),
+                              }
+                            : {}),
+                        }}
+                        onOpenChange={
+                          trace
+                            ? (open) => {
+                                logPromptHover("model-selector", open ? "popover-open" : "popover-close")
+                                const list = local.model.list()
+                                const visible = list.filter((item) =>
+                                  local.model.visible({ modelID: item.id, providerID: item.provider.id }),
+                                )
+                                const providers = new Set(visible.map((item) => item.provider.id))
+                                logPromptOpen("model-selector", {
+                                  open,
+                                  total: list.length,
+                                  visible: visible.length,
+                                  providers: providers.size,
+                                  current: local.model.current()?.id ?? "none",
+                                  current_provider: local.model.current()?.provider?.id ?? "none",
+                                })
+                                uiPerfOpen("model-selector", open)
+                              }
+                            : undefined
+                        }
+                      >
+                        <Show when={!compactComposer() && local.model.current()?.provider?.id}>
+                          <ProviderIcon
+                            id={local.model.current()!.provider.id}
+                            class="size-4 shrink-0 opacity-100"
                           />
-                        )}
+                        </Show>
+                        <span class="truncate">
+                          {local.model.current()
+                            ? compactComposer()
+                              ? local.model.current()!.name
+                              : `${local.model.current()!.provider?.id} / ${local.model.current()!.name}`
+                            : language.t("dialog.model.select.title")}
+                        </span>
+                        <Icon name="chevron-down" size="small" class="shrink-0" />
+                      </ModelSelectorPopover>
+                    </TooltipKeybind>
+                  </Show>
+                </Show>
+                <Show when={channelKind() === "cli" && currentChannel()} keyed>
+                  {(advisor) => (
+                    <>
+                      <Show when={isMultiAccountAdvisor(advisor)}>
+                        <ExternalAgentAccountPicker
+                          advisor={advisor}
+                          sessionID={boundSessionID()}
+                          profileID={channelProfileID()}
+                          onSelectProfile={setChannelProfile}
+                          compact={compactComposer()}
+                          triggerStyle={control()}
+                        />
                       </Show>
+                      <CliModePicker
+                        advisor={advisor}
+                        sessionID={boundSessionID()}
+                        draftID={params.draftID}
+                        mode={params.id ? (info()?.channel?.mode ?? pendingChannel()?.mode) : draftChannelMode()}
+                        onSelectMode={setChannelMode}
+                        compact={compactComposer()}
+                        triggerStyle={control()}
+                      />
                     </>
-                  }
-                >
-                  <div class="flex items-center gap-1.5 min-w-0">
-                    <Button
-                      as="div"
-                      variant="ghost"
-                      size="normal"
-                      data-select-trigger="inline"
-                      class="min-w-0 max-w-[160px]"
-                      style={control()}
-                    >
-                      <span class="truncate">OpenClaw</span>
-                    </Button>
-                    <Button
-                      as="div"
-                      variant="ghost"
-                      size="normal"
-                      data-select-trigger="inline"
-                      class="min-w-0 max-w-[220px]"
-                      style={control()}
-                    >
-                      <span class="truncate">Claw</span>
-                    </Button>
-                  </div>
+                  )}
+                </Show>
+                <Show when={channelKind() !== "cli" && currentChannel()} keyed>
+                  {(advisor) => (
+                    <ChannelControls
+                      sessionID={boundSessionID()}
+                      promoted={promotedChannelSession()}
+                      advisor={advisor}
+                      profileID={channelProfileID()}
+                      onSelectProfile={setChannelProfile}
+                      model={draftChannelModel()}
+                      onSelectModel={setChannelModel}
+                      mode={draftChannelMode()}
+                      onSelectMode={setChannelMode}
+                      onReadyTarget={handleChannelReadyTarget}
+                      compact={compactComposer()}
+                      importSessions={controls().channelImport}
+                      triggerStyle={control()}
+                    />
+                  )}
                 </Show>
                 <Show when={!compactComposer()}>
                   <div

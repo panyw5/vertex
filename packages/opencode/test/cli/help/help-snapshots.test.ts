@@ -63,8 +63,6 @@ const TOP_LEVEL = [
   "session",
   "desktop",
   "db",
-  "openclaw-serve",
-  "extra-agent-serve",
 ] as const
 
 // Subcommands worth pinning. Not exhaustive — the goal is one snapshot per

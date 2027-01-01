@@ -28,15 +28,12 @@ import {
   DEVIN_CONFIG_KEY,
   DROID_CONFIG_KEY,
   DSH_CONFIG_KEY,
-  GENERICAGENT_CONFIG_KEY,
-  HERMES_CONFIG_KEY,
   GROK_CONFIG_KEY,
   KIRO_CONFIG_KEY,
   VIBE_CONFIG_KEY,
   CODEBUDDY_CONFIG_KEY,
   COPILOT_CONFIG_KEY,
   OPENCODE_CONFIG_KEY,
-  OPENCLAW_CONFIG_KEY,
   PI_CONFIG_KEY,
   QODER_CONFIG_KEY,
 } from "./constants"
@@ -44,18 +41,9 @@ import { getStore } from "./store"
 import type {
   ConfigFile,
   ConfigTreeItem,
-  ExtraAgentId,
-  ExtraAgentInfo,
   ConfigWorkspace,
   CliAgentConfig,
   CliAgentID,
-  GenericagentConfig,
-  GenericagentTest,
-  HermesConfig,
-  HermesTest,
-  OpenclawConfig,
-  OpenclawDetection,
-  OpenclawTest,
 } from "../preload/types"
 import {
   CLI_COMMAND,
@@ -69,7 +57,6 @@ import { deployCli } from "./cli-deploy"
 
 const execFileAsync = promisify(execFile)
 const TEXT_FILE_LIMIT = 2 * 1024 * 1024
-const DEFAULT_OPENCLAW_GATEWAY_URL = "ws://127.0.0.1:18789"
 const allowedRoots = new Set<string>()
 
 type OpenEditor = {
@@ -358,66 +345,6 @@ export async function createTempMarkdownAttachment(
   return target
 }
 
-export function getOpenclawConfig(): OpenclawConfig {
-  return parseStoreObject<OpenclawConfig>(OPENCLAW_CONFIG_KEY, { enabled: false })
-}
-
-export function setOpenclawConfig(config: OpenclawConfig) {
-  getStore().set(OPENCLAW_CONFIG_KEY, config)
-}
-
-export async function detectOpenclawConfig(): Promise<OpenclawDetection> {
-  const logs: string[] = []
-  const found: Array<{ config: OpenclawConfig; source: string; score: number }> = []
-  const env = detectOpenclawFromEnv()
-  if (env) {
-    logs.push("Found OpenClaw gateway settings in environment variables.")
-    found.push({ config: withDefaultOpenclawUrl(env), source: "environment", score: 100 })
-  }
-
-  for (const file of openclawConfigPaths()) {
-    const config = await detectOpenclawFromFile(file)
-    if (!config) continue
-    logs.push(`Found OpenClaw gateway settings in ${file}.`)
-    found.push({ config: withDefaultOpenclawUrl(config), source: file, score: 80 })
-  }
-
-  const command = await detectOpenclawFromCommand()
-  if (command) {
-    logs.push(`Found OpenClaw gateway settings from ${command.source}.`)
-    found.push({ config: withDefaultOpenclawUrl(command.config), source: command.source, score: 90 })
-  }
-
-  found.push({
-    config: { enabled: true, url: DEFAULT_OPENCLAW_GATEWAY_URL },
-    source: "default local gateway",
-    score: 10,
-  })
-  logs.push(`Added default OpenClaw gateway candidate ${DEFAULT_OPENCLAW_GATEWAY_URL}.`)
-
-  const best = found.filter((item) => !!item.config.url?.trim()).sort((a, b) => b.score - a.score)[0]
-  if (!best) {
-    return { ok: false, logs: [...logs, "No OpenClaw gateway URL was detected."] }
-  }
-  return { ok: true, config: best.config, source: best.source, logs }
-}
-
-export function getGenericagentConfig(): GenericagentConfig {
-  return parseStoreObject<GenericagentConfig>(GENERICAGENT_CONFIG_KEY, { enabled: false })
-}
-
-export function setGenericagentConfig(config: GenericagentConfig) {
-  getStore().set(GENERICAGENT_CONFIG_KEY, config)
-}
-
-export function getHermesConfig(): HermesConfig {
-  return parseStoreObject<HermesConfig>(HERMES_CONFIG_KEY, { enabled: false })
-}
-
-export function setHermesConfig(config: HermesConfig) {
-  getStore().set(HERMES_CONFIG_KEY, config)
-}
-
 const cliAgentConfigKeys: Record<CliAgentID, string> = {
   pi: PI_CONFIG_KEY,
   codex: CODEX_CONFIG_KEY,
@@ -442,35 +369,6 @@ export function getCliAgentConfig(id: CliAgentID): CliAgentConfig {
 
 export function setCliAgentConfig(id: CliAgentID, config: CliAgentConfig) {
   getStore().set(cliAgentConfigKeys[id], config)
-}
-
-export async function getExtraAgentInfo(
-  id: ExtraAgentId,
-  config?: OpenclawConfig | HermesConfig | GenericagentConfig,
-): Promise<ExtraAgentInfo> {
-  const sourceUrl = extraAgentSourceUrl(id)
-  const info: ExtraAgentInfo = { id, sourceUrl, checkedAt: Date.now() }
-  const errors: string[] = []
-
-  try {
-    const local = await inspectLocalExtraAgent(id, config)
-    Object.assign(info, local)
-  } catch (error) {
-    errors.push(`Local: ${errorMessage(error)}`)
-  }
-
-  try {
-    const upstream = await inspectExtraAgentUpstream(sourceUrl, info.localCommit)
-    Object.assign(info, upstream)
-  } catch (error) {
-    errors.push(`Upstream: ${errorMessage(error)}`)
-  }
-
-  if (info.updateAvailable === undefined && info.localVersion && info.latestVersion) {
-    info.updateAvailable = normalizeVersion(info.localVersion) !== normalizeVersion(info.latestVersion)
-  }
-  if (errors.length) info.error = errors.join("\n")
-  return info
 }
 
 export async function bundledCliPath() {
@@ -515,297 +413,6 @@ function distName() {
   if (process.platform === "linux")
     return process.arch === "arm64" ? "opencode-linux-arm64" : "opencode-linux-x64-baseline"
   return "opencode"
-}
-
-function extraAgentSourceUrl(id: ExtraAgentId) {
-  if (id === "openclaw") return "https://github.com/openclaw/openclaw"
-  if (id === "hermes") return "https://github.com/NousResearch/hermes-agent"
-  return "https://github.com/lsdefine/GenericAgent"
-}
-
-async function inspectLocalExtraAgent(
-  id: ExtraAgentId,
-  config?: OpenclawConfig | HermesConfig | GenericagentConfig,
-): Promise<Partial<ExtraAgentInfo>> {
-  if (id === "openclaw") {
-    const version = await commandVersion(process.platform === "win32" ? ["openclaw.exe", "openclaw"] : ["openclaw"])
-    return version ? { localVersion: version } : {}
-  }
-
-  const localPath =
-    id === "hermes"
-      ? (config as HermesConfig | undefined)?.hermesDir
-      : (config as GenericagentConfig | undefined)?.genericAgentDir
-  if (!localPath?.trim()) return {}
-
-  const root = resolveDesktopPath(localPath)
-  const info = await stat(root).catch(() => undefined)
-  if (!info?.isDirectory()) return { localPath: root }
-
-  registerAllowedRoot(root)
-  const git = await readGitInfo(root)
-  const localVersion = (await readProjectVersion(root)) ?? git.tag
-  return {
-    localPath: root,
-    localVersion,
-    localCommit: git.commit,
-    localBranch: git.branch,
-  }
-}
-
-async function inspectExtraAgentUpstream(sourceUrl: string, localCommit?: string): Promise<Partial<ExtraAgentInfo>> {
-  const repo = githubRepo(sourceUrl)
-  if (!repo) return {}
-
-  const latestVersion = await githubLatestVersion(repo)
-    .catch(() => githubLatestRelease(repo))
-    .catch(() => githubLatestTag(repo))
-    .catch(() => githubLatestReleaseRedirect(repo))
-    .catch(() => githubLatestReleaseFeed(repo))
-    .catch(() => undefined)
-  const latestBranch = await githubDefaultBranch(repo).catch(() => undefined)
-  const latestCommit = latestBranch ? await githubCommit(repo, latestBranch).catch(() => undefined) : undefined
-  const updateAvailable = localCommit && latestCommit ? !sameCommit(localCommit, latestCommit) : undefined
-
-  return {
-    latestBranch,
-    latestCommit,
-    latestVersion,
-    updateAvailable,
-  }
-}
-
-async function commandVersion(commands: string[]) {
-  for (const command of commands) {
-    const result = await execFileAsync(command, ["--version"], { timeout: 3000, windowsHide: true }).catch(
-      () => undefined,
-    )
-    const text = result?.stdout?.trim() || result?.stderr?.trim()
-    if (text) return text.split(/\r?\n/)[0]
-  }
-}
-
-async function readProjectVersion(root: string) {
-  const pkg = parseJsonLike(await readFile(join(root, "package.json"), "utf8").catch(() => ""))
-  if (pkg && typeof pkg === "object") {
-    const version = readConfigString(pkg, ["version"])
-    if (version) return version
-  }
-
-  const pyproject = await readFile(join(root, "pyproject.toml"), "utf8").catch(() => "")
-  const pyVersion = pyproject.match(/^\s*version\s*=\s*["']([^"']+)["']/m)?.[1]
-  if (pyVersion) return pyVersion
-
-  const setup = await readFile(join(root, "setup.py"), "utf8").catch(() => "")
-  return setup.match(/version\s*=\s*["']([^"']+)["']/m)?.[1]
-}
-
-async function readGitInfo(root: string) {
-  const [commit, branch, tag] = await Promise.all([
-    execFileAsync("git", ["rev-parse", "--short=12", "HEAD"], { cwd: root, timeout: 3000, windowsHide: true })
-      .then((result) => result.stdout.trim())
-      .catch(() => undefined),
-    execFileAsync("git", ["branch", "--show-current"], { cwd: root, timeout: 3000, windowsHide: true })
-      .then((result) => result.stdout.trim() || undefined)
-      .catch(() => undefined),
-    execFileAsync("git", ["describe", "--tags", "--abbrev=0"], { cwd: root, timeout: 3000, windowsHide: true })
-      .then((result) => result.stdout.trim() || undefined)
-      .catch(() => undefined),
-  ])
-  return { commit, branch, tag }
-}
-
-async function githubCommit(repo: string, ref: string) {
-  const data = await githubJson(`https://api.github.com/repos/${repo}/commits/${encodeURIComponent(ref)}`)
-  return readConfigString(data, ["sha"])
-}
-
-async function githubDefaultBranch(repo: string) {
-  const data = await githubJson(`https://api.github.com/repos/${repo}`)
-  return readConfigString(data, ["default_branch"])
-}
-
-async function githubLatestVersion(repo: string) {
-  const data = await githubJson(`https://api.github.com/repos/${repo}/releases/latest`)
-  return readConfigString(data, ["tag_name", "name"])
-}
-
-async function githubLatestRelease(repo: string) {
-  const data = await githubJson(`https://api.github.com/repos/${repo}/releases?per_page=1`)
-  if (!Array.isArray(data)) return
-  return readConfigString(data[0], ["tag_name", "name"])
-}
-
-async function githubLatestTag(repo: string) {
-  const data = await githubJson(`https://api.github.com/repos/${repo}/tags?per_page=1`)
-  if (!Array.isArray(data)) return
-  return readConfigString(data[0], ["name"])
-}
-
-async function githubLatestReleaseRedirect(repo: string) {
-  const res = await fetch(`https://github.com/${repo}/releases/latest`, {
-    method: "HEAD",
-    redirect: "manual",
-    signal: AbortSignal.timeout(5000),
-  })
-  const location = res.headers.get("location")
-  return location?.match(/\/releases\/tag\/([^/?#]+)/)?.[1]
-}
-
-async function githubLatestReleaseFeed(repo: string) {
-  const res = await fetch(`https://github.com/${repo}/releases.atom`, { signal: AbortSignal.timeout(5000) })
-  if (!res.ok) throw new Error(`GitHub releases feed returned ${res.status}`)
-  const text = await res.text()
-  return text.match(
-    /<link rel="alternate" type="text\/html" href="https:\/\/github\.com\/[^"]+\/releases\/tag\/([^"]+)"/,
-  )?.[1]
-}
-
-async function githubJson(url: string) {
-  const res = await fetch(url, {
-    headers: {
-      accept: "application/vnd.github+json",
-      "user-agent": "opencode-desktop",
-    },
-    signal: AbortSignal.timeout(5000),
-  })
-  if (!res.ok) throw new Error(`GitHub returned ${res.status} for ${url}`)
-  return res.json()
-}
-
-function githubRepo(sourceUrl: string) {
-  return sourceUrl.match(/^https:\/\/github\.com\/([^/]+\/[^/]+?)(?:\.git)?\/?$/i)?.[1]
-}
-
-function sameCommit(a: string, b: string) {
-  const left = a.trim().toLowerCase()
-  const right = b.trim().toLowerCase()
-  return left === right || left.startsWith(right) || right.startsWith(left)
-}
-
-function normalizeVersion(value: string) {
-  return value.trim().replace(/^v/i, "")
-}
-
-function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : String(error)
-}
-
-function detectOpenclawFromEnv(): OpenclawConfig | undefined {
-  const url = firstString(
-    process.env.OPENCLAW_GATEWAY_URL,
-    process.env.OPENCLAW_URL,
-    process.env.OPENCLAW_GATEWAY_ENDPOINT,
-  )
-  const token = firstString(process.env.OPENCLAW_GATEWAY_TOKEN, process.env.OPENCLAW_TOKEN)
-  if (!url && !token) return
-  return { enabled: true, url, token }
-}
-
-function withDefaultOpenclawUrl(config: OpenclawConfig): OpenclawConfig {
-  return { ...config, url: config.url?.trim() || DEFAULT_OPENCLAW_GATEWAY_URL }
-}
-
-function openclawConfigPaths() {
-  const home = homedir()
-  const roots = [
-    process.env.OPENCLAW_HOME,
-    join(home, ".openclaw"),
-    join(home, ".config", "openclaw"),
-    join(home, ".config", "OpenClaw"),
-  ]
-  if (process.platform === "darwin") {
-    roots.push(join(home, "Library", "Application Support", "OpenClaw"))
-    roots.push(join(home, "Library", "Application Support", "openclaw"))
-  }
-  if (process.platform === "win32") {
-    const appData = process.env.APPDATA ?? join(home, "AppData", "Roaming")
-    const localAppData = process.env.LOCALAPPDATA ?? join(home, "AppData", "Local")
-    roots.push(join(appData, "OpenClaw"))
-    roots.push(join(appData, "openclaw"))
-    roots.push(join(localAppData, "OpenClaw"))
-    roots.push(join(localAppData, "openclaw"))
-  }
-  return [
-    ...new Set(
-      roots
-        .filter((item): item is string => !!item)
-        .flatMap((root) => [join(root, "openclaw.json"), join(root, "config.json")]),
-    ),
-  ]
-}
-
-async function detectOpenclawFromFile(file: string): Promise<OpenclawConfig | undefined> {
-  const text = await readFile(file, "utf8").catch(() => undefined)
-  if (!text) return
-  const data = parseJsonLike(text)
-  if (!data || typeof data !== "object") return
-  const url = readConfigString(data, [
-    "gatewayUrl",
-    "gatewayURL",
-    "gateway_url",
-    "gateway",
-    "url",
-    "endpoint",
-    "wsUrl",
-    "websocketUrl",
-  ])
-  const token = readConfigString(data, ["gatewayToken", "gateway_token", "token", "authToken", "apiKey"])
-  if (!url && !token) return
-  return { enabled: true, url, token }
-}
-
-async function detectOpenclawFromCommand(): Promise<{ config: OpenclawConfig; source: string } | undefined> {
-  const commands = process.platform === "win32" ? ["openclaw.exe", "openclaw"] : ["openclaw"]
-  for (const command of commands) {
-    const json = await runOpenclawStatus(command, true)
-    if (json) return { config: json, source: `${command} gateway status --json` }
-    const text = await runOpenclawStatus(command, false)
-    if (text) return { config: text, source: `${command} gateway status` }
-  }
-}
-
-async function runOpenclawStatus(command: string, json: boolean): Promise<OpenclawConfig | undefined> {
-  const args = ["gateway", "status", ...(json ? ["--json"] : [])]
-  const result = await execFileAsync(command, args, { timeout: 3000, windowsHide: true }).catch(() => undefined)
-  if (!result?.stdout) return
-  if (json) {
-    const data = parseJsonLike(result.stdout)
-    if (data && typeof data === "object") {
-      const url = readConfigString(data, ["gatewayUrl", "url", "endpoint", "wsUrl", "websocketUrl"])
-      const token = readConfigString(data, ["gatewayToken", "token"])
-      if (url || token) return { enabled: true, url, token }
-    }
-  }
-  const url = result.stdout.match(/\b(?:wss?|https?):\/\/[^\s"'<>]+/i)?.[0]
-  const token = result.stdout.match(/\b(?:token|gatewayToken)\s*[:=]\s*([^\s"'<>]+)/i)?.[1]
-  if (!url && !token) return
-  return { enabled: true, url, token }
-}
-
-function parseJsonLike(text: string): unknown {
-  try {
-    return JSON.parse(text)
-  } catch {
-    return undefined
-  }
-}
-
-function readConfigString(input: unknown, keys: string[]): string | undefined {
-  if (!input || typeof input !== "object") return
-  const record = input as Record<string, unknown>
-  for (const key of keys) {
-    const value = record[key]
-    if (typeof value === "string" && value.trim()) return value.trim()
-  }
-  for (const value of Object.values(record)) {
-    const nested = readConfigString(value, keys)
-    if (nested) return nested
-  }
-}
-
-function firstString(...values: Array<string | undefined>) {
-  return values.find((value) => typeof value === "string" && value.trim())?.trim()
 }
 
 async function configFile(id: string, label: string, path: string, scope: string, kind: string): Promise<ConfigFile> {

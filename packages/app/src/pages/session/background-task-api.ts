@@ -47,7 +47,7 @@ async function json<T>(platform: Platform, url: string, init?: RequestInit, auth
   }
 
   // SPA/HTML fallbacks return 200 with <!doctype… — do not call response.json()
-  // which throws "Unexpected token '<'" and was mislabeled as OpenClaw auth.
+  // which throws "Unexpected token '<'".
   if (contentType.includes("text/html") || /^\s*</.test(raw)) {
     throw new Error(
       "Background task promote returned HTML instead of JSON. The server may be outdated or missing POST /experimental/session/:id/background.",

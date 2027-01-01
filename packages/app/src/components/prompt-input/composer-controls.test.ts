@@ -43,18 +43,13 @@ describe("responsive composer controls", () => {
     }
   })
 
-  test("OpenCode never shows a cross-channel import and respects integration capabilities", () => {
+  test("OpenCode never shows a cross-channel import", () => {
     for (const width of [320, 760]) {
       expect(composerControls({ width })).toMatchObject({
         channelImport: false,
         nativeAgent: true,
         nativeVariant: true,
       })
-      expect(composerControls({ width, hideAgent: true, hideVariant: true })).toMatchObject({
-        nativeAgent: false,
-        nativeVariant: false,
-      })
-      expect(composerControls({ width, agentChoose: true })).toMatchObject({ nativeAgent: false, nativeVariant: false })
     }
   })
 })

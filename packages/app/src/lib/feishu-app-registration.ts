@@ -7,8 +7,6 @@ import { renderSVG } from "./uqr"
  *   init  → supported_auth_methods
  *   begin → device_code + verification_uri_complete (QR payload)
  *   poll  → client_id + client_secret after user scans with Feishu App
- *
- * Reference: Hermes-agent gateway/platforms/feishu.py `qr_register`.
  */
 
 export type FeishuDomain = "feishu" | "lark"

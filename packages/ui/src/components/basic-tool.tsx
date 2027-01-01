@@ -356,14 +356,7 @@ export function GenericTool(props: {
 
   const inputJson = () => {
     const v = props.input
-    if (!v || typeof v !== "object") return ""
-    const keys = Object.keys(v)
-    if (keys.length === 0) return ""
-    // single "input" raw fallback (set by parseGenericAgentCompactArgs when args
-    // couldn't be parsed as JSON) – show the raw string directly, not as JSON
-    if (keys.length === 1 && keys[0] === "input" && typeof (v as any).input === "string") {
-      return (v as any).input as string
-    }
+    if (!hasInput()) return ""
     try {
       return JSON.stringify(v, null, 2)
     } catch {

@@ -28,7 +28,6 @@ import { useSDK } from "@/context/sdk"
 import { useServer } from "@/context/server"
 import { useSync } from "@/context/sync"
 import { createFileTabListSync } from "@/pages/session/file-tab-scroll"
-import { extraAgentByIntegration } from "@/pages/layout/extra-agents"
 import { FileTabContent } from "@/pages/session/file-tabs"
 import { createFileTabKeepAlive } from "@/pages/session/file-tab-keepalive"
 import { ExtensionPanelContent, ExtensionPanelVisual } from "@/extensions/panel-content"
@@ -253,8 +252,6 @@ export function SessionSidePanel(props: {
     return state?.loading === true && file.tree.children("").length === 0
   })
   const issue = createMemo(() => permissionNotice(file.tree.state("")?.error, language.t, "file"))
-  const extraAgent = createMemo(() => extraAgentByIntegration(server.current?.integration))
-  const fileListEmptyKey = createMemo(() => extraAgent()?.fileListEmptyKey)
 
   const normalizeTab = (tab: string) => {
     if (!tab.startsWith("file://")) return tab
@@ -660,7 +657,6 @@ export function SessionSidePanel(props: {
                 <Tabs.Content value="all" class="bg-background-stronger px-3 py-0">
                   <FileTreeSearch onFileClick={(path) => openTab(file.tab(path))}>
                     <Switch>
-                      <Match when={fileListEmptyKey()}>{(key) => empty(language.t(key()))}</Match>
                       <Match when={issue()}>{empty(issue()!)}</Match>
                       <Match when={nofiles()}>{empty(language.t("session.files.empty"))}</Match>
                       <Match when={treeLoading()}>

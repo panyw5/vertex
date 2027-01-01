@@ -171,17 +171,17 @@ describe("Markdown component streaming, recovery, math, and 522KB regression", (
   const fenceLabels = { preview: "Preview", source: "Source", failed: "Failed", retry: "Retry" }
   const copyLabels = { copy: "Copy", copied: "Copied", expand: "Expand", collapse: "Collapse" }
 
-  test.each(["assistant before a tool", "genericagent", "user"])("only completed assistant text opts into previews: %s", async (kind) => {
+  test.each(["assistant before a tool", "assistant", "user"])("only completed assistant text opts into previews: %s", async (kind) => {
     const { PART_MAPPING } = (await server.ssrLoadModule(fileURLToPath(new URL("./message-part.tsx", import.meta.url)))) as typeof import("./message-part")
     const { DataProvider } = (await server.ssrLoadModule(fileURLToPath(new URL("../context/data.tsx", import.meta.url)))) as typeof import("../context/data")
     const part: TextPart = {
       type: "text", id: "text", sessionID: "session", messageID: "message",
-      text: kind === "genericagent" ? `${fence("one")}\n\n🛠️ shell()\n\nAfter tool` : fence("one"),
+      text: fence("one"),
     }
     const assistant: AssistantMessage = {
       id: part.messageID, sessionID: part.sessionID, role: "assistant", time: { created: 1 },
       parentID: "user", modelID: "model", providerID: "provider", mode: "build",
-      agent: kind === "genericagent" ? "genericagent" : "build", path: { cwd: "/", root: "/" },
+      agent: "build", path: { cwd: "/", root: "/" },
       cost: 0, tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
     }
     const user: UserMessage = {
@@ -223,7 +223,7 @@ describe("Markdown component streaming, recovery, math, and 522KB regression", (
     try {
       await flush(() => !!mounted.host.querySelector('[data-slot="markdown-copy-button"]'))
       expect(!!mounted.host.querySelector("pre code")).toBe(true)
-      if (kind === "genericagent") expect(mounted.host.querySelectorAll('[data-component="markdown"]').length).toBe(2)
+      expect(mounted.host.querySelectorAll('[data-component="markdown"]')).toHaveLength(1)
       expect(resolves).toBe(0)
       if (kind === "user") return
       setMessage({ ...assistant, time: { created: 1, completed: 2 } })

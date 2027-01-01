@@ -116,7 +116,7 @@ export const CONFIG_NAV_GROUPS: readonly ConfigNavGroup[] = [
         id: "claws",
         titleKey: "config.claws.title",
         descriptionKey: "config.nav.clawsDescription",
-        icon: "openclaw",
+        icon: "code",
         desktopOnly: true,
       },
     ],

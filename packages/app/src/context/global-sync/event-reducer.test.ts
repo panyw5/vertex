@@ -810,7 +810,7 @@ describe("applyDirectoryEvent", () => {
         store,
         setStore,
         push() {},
-        directory: "/genericagent",
+        directory: "/example",
         loadLsp() {},
       })
 
@@ -823,8 +823,8 @@ describe("applyDirectoryEvent", () => {
           role: "assistant",
           time: { created: 1 },
           parentID: "msg_user",
-          agent: "genericagent",
-          model: { providerID: "genericagent", modelID: "llm_0" },
+          agent: "example",
+          model: { providerID: "example", modelID: "llm_0" },
         } as unknown as Message,
       },
     })

@@ -56,7 +56,6 @@ import {
   domainForEvent,
   domainFromDirectory,
   mainDomain,
-  sessionListFailedTitleKey,
   type DomainId,
 } from "@/context/server/routing"
 import { workspaceKey, workspacePathContext } from "@/pages/layout/helpers"
@@ -912,10 +911,7 @@ function createGlobalSync() {
         setStore("session_error", note ?? formatServerError(err, language.t))
         if (opts?.silent || note) return
         const project = getFilename(logical)
-        const titleKey = sessionListFailedTitleKey(server.current)
-        const title = titleKey
-          ? language.t(titleKey)
-          : language.t("toast.session.listFailed.title", { project })
+        const title = language.t("toast.session.listFailed.title", { project })
         showToast({
           variant: "error",
           title,

@@ -1,5 +1,3 @@
-import { extraAgents, type ExtraAgentErrorMatcher } from "@/pages/layout/extra-agents"
-
 export type ConfigInvalidError = {
   name: "ConfigInvalidError"
   data: {
@@ -20,12 +18,6 @@ export type ProviderModelNotFoundError = {
 
 type Translator = (key: string, vars?: Record<string, string | number>) => string
 
-export type ExtraAgentErrorGuidance = {
-  agentId: string
-  kind: string
-  message: string
-}
-
 function tr(translator: Translator | undefined, key: string, text: string, vars?: Record<string, string | number>) {
   if (!translator) return text
   const out = translator(key, vars)
@@ -34,8 +26,6 @@ function tr(translator: Translator | undefined, key: string, text: string, vars?
 }
 
 export function formatServerError(error: unknown, translate?: Translator, fallback?: string) {
-  const extraAgent = parseExtraAgentError(error, translate)
-  if (extraAgent) return extraAgent.message
   if (isConfigInvalidErrorLike(error)) return parseReadableConfigInvalidError(error, translate)
   if (isProviderModelNotFoundErrorLike(error)) return parseReadableProviderModelNotFoundError(error, translate)
   const message = nestedMessage(error)
@@ -70,40 +60,6 @@ export function permissionNotice(error: unknown, translate?: Translator, kind: "
     "error.permission.fileProtected",
     "This directory is protected by the system and cannot be read.",
   )
-}
-
-export function parseExtraAgentError(error: unknown, translate?: Translator): ExtraAgentErrorGuidance | undefined {
-  const message =
-    nestedMessage(error) ?? (error instanceof Error ? error.message : typeof error === "string" ? error : "")
-  if (!message) return
-  const lower = message.toLowerCase()
-
-  for (const agent of extraAgents) {
-    const matchers = agent.capabilities?.errorMatchers
-    if (!matchers) continue
-    const hit = findMatcher(matchers, lower)
-    if (!hit) continue
-    const lines = hit.lines.map(({ key, fallback }) => tr(translate, key, fallback))
-    if (hit.appendOriginal) lines.push(message)
-    return {
-      agentId: agent.id,
-      kind: hit.kind,
-      message: lines.join("\n"),
-    }
-  }
-}
-
-function findMatcher(
-  matchers: ReadonlyArray<ExtraAgentErrorMatcher>,
-  lower: string,
-): ExtraAgentErrorMatcher | undefined {
-  for (const matcher of matchers) {
-    try {
-      if (matcher.match(lower)) return matcher
-    } catch {
-      continue
-    }
-  }
 }
 
 function nestedMessage(error: unknown, seen = new Set<unknown>()): string | undefined {

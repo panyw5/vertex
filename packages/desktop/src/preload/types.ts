@@ -133,47 +133,6 @@ export type ConfigTreeItem = {
   kind: "file" | "directory"
 }
 
-export type OpenclawConfig = {
-  enabled: boolean
-  url?: string
-  token?: string
-}
-
-export type OpenclawTest = {
-  ok: boolean
-  logs: string[]
-}
-
-export type OpenclawDetection = {
-  ok: boolean
-  config?: OpenclawConfig
-  source?: string
-  logs: string[]
-}
-
-export type GenericagentConfig = {
-  enabled: boolean
-  pythonExecutable?: string
-  genericAgentDir?: string
-}
-
-export type GenericagentTest = {
-  ok: boolean
-  logs: string[]
-}
-
-export type HermesConfig = {
-  enabled: boolean
-  pythonExecutable?: string
-  hermesDir?: string
-  hermesHome?: string
-}
-
-export type HermesTest = {
-  ok: boolean
-  logs: string[]
-}
-
 export type CliAgentID =
   | "codex"
   | "claude"
@@ -310,31 +269,6 @@ export type CliAgentsAPI = {
   ) => Promise<DshPluginInventory>
 }
 
-export type ExtraAgentId = "openclaw" | "hermes" | "genericagent"
-export type ExtraAgentExportResult = { path: string; incomplete: boolean }
-
-export type ExtraAgentServer = {
-  id: ExtraAgentId
-  url: string
-  username?: string | null
-  password?: string | null
-}
-
-export type ExtraAgentInfo = {
-  id: ExtraAgentId
-  sourceUrl: string
-  localPath?: string
-  localVersion?: string
-  localCommit?: string
-  localBranch?: string
-  latestVersion?: string
-  latestCommit?: string
-  latestBranch?: string
-  updateAvailable?: boolean
-  checkedAt?: number
-  error?: string
-}
-
 export type FatalRendererError = {
   error: string
   url: string
@@ -458,27 +392,7 @@ export type ElectronAPI = {
   getConfigWorkspace: () => Promise<ConfigWorkspace>
   listConfigDirectory: (path: string) => Promise<ConfigTreeItem[]>
   listLocalDirectory: (path: string) => Promise<ConfigTreeItem[]>
-  getOpenclawConfig: () => Promise<OpenclawConfig>
-  exportExtraAgentData: () => Promise<ExtraAgentExportResult | null>
-  setOpenclawConfig: (config: OpenclawConfig) => Promise<void>
-  testOpenclawConfig: (config: OpenclawConfig) => Promise<OpenclawTest>
-  detectOpenclawConfig: () => Promise<OpenclawDetection>
-  abortOpenclawTest: () => Promise<boolean>
-  getGenericagentConfig: () => Promise<GenericagentConfig>
-  setGenericagentConfig: (config: GenericagentConfig) => Promise<void>
-  testGenericagentConfig: (config: GenericagentConfig) => Promise<GenericagentTest>
-  abortGenericagentTest: () => Promise<boolean>
-  getHermesConfig: () => Promise<HermesConfig>
-  setHermesConfig: (config: HermesConfig) => Promise<void>
-  testHermesConfig: (config: HermesConfig) => Promise<HermesTest>
-  abortHermesTest: () => Promise<boolean>
   cliAgents: CliAgentsAPI
-  listExtraAgentServers: () => Promise<ExtraAgentServer[]>
-  restartExtraAgent: (id: ExtraAgentId) => Promise<void>
-  getExtraAgentInfo: (
-    id: ExtraAgentId,
-    config?: OpenclawConfig | HermesConfig | GenericagentConfig,
-  ) => Promise<ExtraAgentInfo>
   readClipboardImage: () => Promise<{ buffer: ArrayBuffer; width: number; height: number } | null>
   showNotification: (title: string, body?: string, href?: string, attention?: boolean) => Promise<void>
   claimNotification: (key: string) => Promise<boolean>

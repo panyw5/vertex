@@ -5,7 +5,6 @@ import { AgentBrandChip } from "../agent-brand-chip"
 import { AtMenuFileLabel } from "../at-menu-file-label"
 import { ChannelBrandIcon } from "../channel-brand-icon"
 import { ChannelIcon } from "../session-channel-picker"
-import { ExtraAgentBrandIcon } from "../extra-agent-brand-icon"
 import { atCategories, type AtCategory, type AtReference } from "./at-references"
 import type { ConsultMentionID } from "./consult-mentions"
 
@@ -23,7 +22,7 @@ export interface SlashCommand {
   title: string
   description?: string
   keybind?: string
-  type: "builtin" | "custom" | "extra-agent" | "channel"
+  type: "builtin" | "custom" | "channel"
   source?: "command" | "mcp" | "skill"
   agentId?: string
 }
@@ -237,9 +236,6 @@ export const PromptPopover: Component<PromptPopoverProps> = (props) => {
                           title={cmd.agentId ?? "OpenCode"}
                         >
                           <Switch fallback={<ProviderIcon id="opencode" class="size-4" aria-hidden="true" />}>
-                            <Match when={cmd.type === "extra-agent" && cmd.agentId}>
-                              {(agentId) => <ExtraAgentBrandIcon id={agentId()} />}
-                            </Match>
                             <Match when={cmd.type === "channel" && cmd.agentId}>
                               {(agentId) => <ChannelIcon id={agentId()} class="size-4" />}
                             </Match>

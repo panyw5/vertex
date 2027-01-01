@@ -21,7 +21,7 @@ import { BridgeClient } from "./browser-bridge-client"
 import { checkAppExists, resolveAppPath, wslPath } from "./apps"
 import { CHANNEL, IDENTITY, UPDATER_ENABLED } from "./constants"
 import { DATABASE_FILE, appDir } from "@opencode-ai/core/app-dir"
-import { configureExtraAgentStartupPaths, reloadExtraAgents } from "./extra-agents"
+import { migrateRetiredBridges } from "./retired-bridges"
 import { forwardInitializationFailure } from "./initialization"
 import { registerIpcHandlers, sendDeepLinks, sendMenuCommand, sendSqliteMigrationProgress } from "./ipc"
 import { exportDebugLogs, initCrashReporter, initLogging, startNetLog, write as writeLog } from "./logging"
@@ -143,7 +143,7 @@ async function quitBackends() {
 
 async function killBackends() {
   await remoteAccessController?.close()
-  await Promise.all([killSidecar(), reloadExtraAgents()])
+  await killSidecar()
 }
 
 function ensureLoopbackNoProxy() {
@@ -256,7 +256,7 @@ const main = Effect.gen(function* () {
     return
   }
 
-  configureExtraAgentStartupPaths(startupPaths)
+  migrateRetiredBridges(getStore, (line) => writeLog("main", line))
   const cliPath = yield* Effect.promise(() => bundledCliPath())
   logger.log("bundled CLI resolved", { path: cliPath })
   preferAppEnv(startupPaths, cliPath)

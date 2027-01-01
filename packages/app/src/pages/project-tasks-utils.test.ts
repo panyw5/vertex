@@ -487,7 +487,7 @@ describe("project tasks memory cache isolation & stale response guard", () => {
     }
     const keyBase = buildProjectTasksCacheKey(base)
     expect(buildProjectTasksCacheKey({ ...base })).toBe(keyBase)
-    expect(buildProjectTasksCacheKey({ ...base, domain: "extra-agent/codex" })).not.toBe(keyBase)
+    expect(buildProjectTasksCacheKey({ ...base, domain: "workspace/preview" })).not.toBe(keyBase)
     expect(buildProjectTasksCacheKey({ ...base, serverKey: "ssh:box" })).not.toBe(keyBase)
     expect(buildProjectTasksCacheKey({ ...base, url: "http://127.0.0.1:4097" })).not.toBe(keyBase)
     expect(buildProjectTasksCacheKey({ ...base, sdkVersion: 2 })).not.toBe(keyBase)

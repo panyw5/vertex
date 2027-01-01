@@ -9,16 +9,12 @@ import {
 
 describe("session new layout", () => {
   test("keeps regular projects aligned with session content width", () => {
-    expect(sessionNewMeta(false)).toBe(
+    expect(sessionNewMeta()).toBe(
       "md:max-w-[var(--session-content-width)] md:mx-auto pl-[var(--session-inset-left,0px)] pr-[var(--session-inset-right,0px)]",
     )
   })
 
-  test("keeps extra agents on wide layout", () => {
-    expect(sessionNewMeta(true)).toBe("")
-  })
-
-  test("expands extra agent pane by viewport width", () => {
+  test("expands the pane by viewport width", () => {
     expect(sessionNewPane(1200)).toBe("64rem")
     expect(sessionNewPane(1300)).toBe("72rem")
     expect(sessionNewPane(1600)).toBe("80rem")

@@ -1,13 +1,12 @@
 import { getFilename, Path, pathIdentityKey, type PathContext } from "@opencode-ai/core/util/path"
 import { type Message, type PermissionRequest, type Session, type SessionStatus } from "@opencode-ai/sdk/v2/client"
 import type { CommandSource } from "@/context/command"
-import { isVirtualWorkspacePath } from "@/context/server/routing"
 import { working } from "@opencode-ai/ui/session-activity"
 
 /**
  * Resolve the persistence namespace at the workspace boundary. `isLocal` is
  * supplied by the active server connection; the desktop host OS alone is not
- * authoritative because the app can browse SSH, WSL, or virtual workspaces.
+ * authoritative because the app can browse SSH or WSL workspaces.
  */
 export function workspacePathContext(input: {
   os?: "macos" | "windows" | "linux"
@@ -23,10 +22,9 @@ export function workspacePathContext(input: {
       : input.os === "macos"
         ? "darwin"
         : "linux"
-  const virtual = isVirtualWorkspacePath(input.directory)
   return {
     platform,
-    kind: virtual ? "virtual" : input.isLocal ? "local-filesystem" : "remote-filesystem",
+    kind: input.isLocal ? "local-filesystem" : "remote-filesystem",
   }
 }
 
@@ -328,7 +326,7 @@ export function imChannelMetaKey(type: string) {
 
 /**
  * Map a route/work directory back to an IM channel config entry.
- * Used so channel session lists are first-class domains (like extra agents),
+ * Used so channel session lists are first-class domains,
  * not filters nested under OpenCode project lists.
  */
 export function findImChannelByDirectory(
@@ -352,8 +350,7 @@ export function findImChannelByDirectory(
 
 /**
  * Virtual LocalProject for an IM channel work directory.
- * Mirrors extraAgentProject so resolveProject / sidebar treat the channel as
- * its own session list domain.
+ * Treat the channel as its own session list.
  */
 export function imChannelProject(
   name: string,
@@ -494,10 +491,9 @@ export function splitI18nTemplate(template: string, token: string): I18nTemplate
 export function newSessionProjectLabel(
   directory: string | undefined,
   projects: Array<{ name?: string; worktree: string; sandboxes?: string[] }>,
-  options?: { extraName?: string; sidebarRoot?: string },
+  options?: { sidebarRoot?: string },
 ) {
   if (!directory) return ""
-  if (options?.extraName) return options.extraName
   const owner = projectOwner(directory, projects)
   if (owner) return displayName(owner.project)
   const sidebarRoot = options?.sidebarRoot

@@ -47,7 +47,7 @@ describe("runtime contracts", () => {
     )
     expect(sessionKey(a, fixture.sessionID)).not.toContain(fixture.canonical)
     expect(sessionKey(a, fixture.sessionID)).not.toContain(fixture.legacy)
-    expect(sessionKey(a, fixture.sessionID)).not.toBe(sessionKey({ ...a, domain: "extra-agent" }, fixture.sessionID))
+    expect(sessionKey(a, fixture.sessionID)).not.toBe(sessionKey({ ...a, domain: "workspace/preview" }, fixture.sessionID))
   })
 
   test("scopes managed authorities to profile and saved connection, not endpoint ports", () => {

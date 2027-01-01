@@ -56,8 +56,7 @@ import { closeFocusedBrowserTab } from "@/browser/close-tab"
 import { dict as enDict } from "@/i18n/en"
 import { decode64 } from "@/utils/base64"
 import { ConstrainDragYAxis, getDraggableId } from "@/utils/solid-dnd"
-import { domainFromDirectory, mainDomain } from "@/context/server/routing"
-import { extraAgentByDirectory } from "@/pages/layout/extra-agents"
+import { domainFromDirectory } from "@/context/server/routing"
 import { projectOwner, sameWorkspacePath, workspaceKey } from "@/pages/layout/helpers"
 import { working } from "@opencode-ai/ui/session-activity"
 import { sessionPermissionRequest } from "@/pages/session/composer/session-request-tree"
@@ -290,8 +289,7 @@ export function SessionTabsBar() {
   /** Main-domain server whose sessions this window can currently verify. */
   const activeMainServer = () => server.regularKey
   /** Only a tab with a known owner may be evicted on 404. */
-  const knownOwner = (tab: SessionBarTab) =>
-    domainFromDirectory(tab.directory) !== mainDomain || !!layout.sessionBar.owner(tab)
+  const knownOwner = (tab: SessionBarTab) => !!layout.sessionBar.owner(tab)
   // `${marker}\n${workspaceKey}\n${tabKey}`: probe each tab at most once per runtime marker.
   const probed = new Set<string>()
   const probeKey = (marker: string, tab: SessionBarTab) =>
@@ -365,7 +363,7 @@ export function SessionTabsBar() {
       )
       const committed = await sessionTabs.reconcileDirectory({ directory, epoch, entries })
       const owner = activeMainServer()
-      if (committed && owner && domainFromDirectory(directory) === mainDomain) {
+      if (committed && owner) {
         layout.sessionBar.claim(
           entries.filter((entry) => entry.state === "present").map((entry) => entry.tab.id),
           owner,
@@ -403,7 +401,7 @@ export function SessionTabsBar() {
     for (const tab of tabs()) {
       // A tab owned by another server cannot be verified here: this server
       // answers 404 for it, which used to evict every other server's tabs.
-      if (domainFromDirectory(tab.directory) === mainDomain && !sessionTabOnServer(layout.sessionBar.owner(tab), active)) {
+      if (!sessionTabOnServer(layout.sessionBar.owner(tab), active)) {
         skipped.push(tab.id)
         continue
       }
@@ -467,8 +465,7 @@ export function SessionTabsBar() {
     const active = activeMainServer()
     for (const tab of tabs()) {
       if (tab.parentID !== undefined) continue
-      if (domainFromDirectory(tab.directory) === mainDomain && !sessionTabOnServer(layout.sessionBar.owner(tab), active))
-        continue
+      if (!sessionTabOnServer(layout.sessionBar.owner(tab), active)) continue
       const [child] = globalSync.child(tab.directory, { bootstrap: false })
       const sessionsReady = child.sessions === "ready"
       const session = sessionsReady ? child.session.find((item) => item.id === tab.id) : undefined
@@ -681,7 +678,7 @@ export function SessionTabsBar() {
           aria-current={active() ? "page" : undefined}
         >
           <span class="flex size-5 shrink-0 items-center justify-center text-icon-weak" aria-hidden="true">
-            <SessionTabBrand directory={tab.directory} advisor={tabAdvisor(tab)} />
+            <SessionTabBrand advisor={tabAdvisor(tab)} />
           </span>
           <div class="flex min-w-0 flex-1 items-center gap-3">
             <DropdownMenu.ItemLabel class="min-w-0 flex-1 truncate text-13-medium text-text-strong">
@@ -831,7 +828,7 @@ export function SessionTabsBar() {
                               class="flex size-5 shrink-0 items-center justify-center text-icon-weak"
                               aria-hidden="true"
                             >
-                              <SessionTabBrand directory={draft.directory} />
+                              <SessionTabBrand />
                             </span>
                             <div class="flex min-w-0 flex-1 items-center gap-3">
                               <DropdownMenu.ItemLabel class="min-w-0 flex-1 truncate text-13-medium text-text-strong">
@@ -1021,18 +1018,10 @@ const sessionTabPermissionLayoutEvent = "opencode:session-tab-permission-layout"
 const NO_SESSION_TABS: SessionBarTab[] = []
 const MISSING_SESSION_TAB: SessionBarTab = { directory: "", id: "" }
 
-function SessionTabBrand(props: { directory: string; advisor?: string }) {
-  const extra = createMemo(() => extraAgentByDirectory(props.directory))
+function SessionTabBrand(props: { advisor?: string }) {
   return (
-    <Show
-      when={!props.advisor && extra()}
-      fallback={
-        <Show when={props.advisor ?? NATIVE_CHANNEL_ID} keyed>
-          {(id) => <ChannelIcon id={id} class="size-4 shrink-0" />}
-        </Show>
-      }
-    >
-      {(agent) => <Icon name={agent().icon} size="small" />}
+    <Show when={props.advisor ?? NATIVE_CHANNEL_ID} keyed>
+      {(id) => <ChannelIcon id={id} class="size-4 shrink-0" />}
     </Show>
   )
 }
@@ -1655,7 +1644,7 @@ function SessionTab(props: {
         }}
       >
         <span class="session-tab-main-icon flex shrink-0" aria-hidden="true">
-          <SessionTabBrand directory={props.tab.directory} advisor={props.advisor} />
+          <SessionTabBrand advisor={props.advisor} />
         </span>
         <span class="min-w-0 flex-1 truncate">{title()}</span>
         <Show when={busy()}>
@@ -2234,7 +2223,7 @@ function DraftTab(props: { draft: SessionBarDraft; active: boolean; onOpen: () =
         }}
       >
         <span class="session-tab-main-icon flex shrink-0" aria-hidden="true">
-          <SessionTabBrand directory={props.draft.directory} />
+          <SessionTabBrand />
         </span>
         <span class="min-w-0 flex-1 truncate">{language.t("command.session.new")}</span>
         <span

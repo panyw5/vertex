@@ -102,7 +102,6 @@ import { PRESENTATION_SOURCE_EVENT, type PresentationSourceRequest } from "@/pag
 import { markdownHeadingLine } from "@/pages/session/markdown-heading-line"
 import { type DiffStyle, SessionReviewTab, type SessionReviewTabProps } from "@/pages/session/review-tab"
 import { useSessionLayout } from "@/pages/session/session-layout"
-import { isExtraAgentDirectory } from "@/pages/layout/extra-agents"
 import { syncSessionModel } from "@/pages/session/session-model-helpers"
 import { createReviewDataService } from "@/pages/session/review-data-service"
 import { DraftWorkspaceReview } from "@/pages/session/draft-workspace-review"
@@ -127,7 +126,7 @@ import {
   shouldShowJumpToLatest,
 } from "@/pages/session/use-session-scroll-utils"
 import { useServer } from "@/context/server"
-import { domainFromDirectory } from "@/pages/layout/extra-agents"
+import { domainFromDirectory } from "@/context/server/routing"
 import { setBackgroundShell } from "@/pages/session/background-shell-api"
 import { backgroundSessionTasks } from "@/pages/session/background-task-api"
 import {
@@ -332,16 +331,12 @@ export default function Page() {
     return !!params.id && entry?.sessionID === params.id && !entry.created
   }
 
-  // Track visited opencode sessions in a global history list so the
-  // extra-agent (GenericAgent / Hermes / OpenClaw) prompt-input picker can
-  // surface them later. Skip extra-agent directories — only real opencode
-  // sessions belong in this list.
+  // Track visited sessions for the prompt session picker.
   createEffect(() => {
     const id = params.id
     if (!id) return
     const directory = info()?.directory
     if (!directory || sessionCreating()) return
-    if (isExtraAgentDirectory(directory)) return
     const title = info()?.title ?? ""
     sessionHistory.record({ id, title, directory })
   })
@@ -3389,7 +3384,7 @@ export default function Page() {
       if (!promoted) {
         // Server returns false when the experimental flag is off, or when the
         // running task was not registered as a BackgroundJob (e.g. started
-        // before the flag was enabled). Surface a clear, non-OpenClaw message.
+        // before the flag was enabled). Surface a clear error.
         const error = new Error(
           "没有可转为背景的前台子智能体。请重启桌面端（需开启 OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS），并在任务仍在前台运行时再试。",
         )

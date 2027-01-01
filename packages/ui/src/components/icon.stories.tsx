@@ -36,7 +36,6 @@ const names = [
   "prompt",
   "book",
   "brain",
-  "hermes",
   "robot",
   "bullet-list",
   "check-small",

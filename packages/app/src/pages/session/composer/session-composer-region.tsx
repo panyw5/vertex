@@ -23,7 +23,7 @@ import { usePrompt } from "@/context/prompt"
 import { useComposerAttachments } from "@/components/prompt-input/use-composer-attachments"
 import { useSDK } from "@/context/sdk"
 import { useServer } from "@/context/server"
-import { domainFromDirectory } from "@/pages/layout/extra-agents"
+import { domainFromDirectory } from "@/context/server/routing"
 import { takeSessionContextHandoff } from "@/pages/session/handoff"
 import { useSessionKey } from "@/pages/session/session-layout"
 import {

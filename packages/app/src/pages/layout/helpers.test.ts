@@ -456,7 +456,7 @@ describe("layout workspace helpers", () => {
   })
 
   test("waits for async state to match before continuing", async () => {
-    let key = "openclaw"
+    let key = "ssh:me@host"
     setTimeout(() => {
       key = "sidecar"
     }, 0)
@@ -473,7 +473,7 @@ describe("layout workspace helpers", () => {
 
   test("reports when async state never matches", async () => {
     const matched = await waitForMatch(
-      () => "openclaw",
+      () => "ssh:me@host",
       (value) => value === "sidecar",
       { tries: 1, delay: 0 },
     )
@@ -915,7 +915,6 @@ describe("layout workspace helpers", () => {
     expect(newSessionProjectLabel("/repo/opencode", projects)).toBe("OpenCode")
     expect(newSessionProjectLabel("/repo/opencode-wt", projects)).toBe("OpenCode")
     expect(newSessionProjectLabel("/repo/other", projects)).toBe("Other")
-    expect(newSessionProjectLabel("/extra/codex", projects, { extraName: "Codex" })).toBe("Codex")
     expect(newSessionProjectLabel("/unknown/workspace", projects, { sidebarRoot: "/repo/opencode" })).toBe("OpenCode")
     expect(newSessionProjectLabel("/tmp/orphan-app", [])).toBe("orphan-app")
     expect(newSessionProjectLabel(undefined, projects)).toBe("")
@@ -953,16 +952,6 @@ describe("workspacePathContext", () => {
       platform: "linux",
       kind: "remote-filesystem",
     })
-    expect(workspacePathContext({ os: "windows", isLocal: false, directory: "/openclaw" })).toEqual({
-      platform: "linux",
-      kind: "virtual",
-    })
-    expect(workspacePathContext({ os: "windows", isLocal: true, directory: "/genericagent" })).toEqual({
-      platform: "win32",
-      kind: "virtual",
-    })
-    expect(workspacePathContext({ os: "windows", isLocal: false, directory: "/hermes/child" }).kind).toBe("virtual")
-    expect(workspacePathContext({ os: "windows", isLocal: false, directory: "/hermes-tools" }).kind).toBe("remote-filesystem")
   })
 })
 

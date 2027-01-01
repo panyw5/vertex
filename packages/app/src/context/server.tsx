@@ -15,7 +15,6 @@ import {
   type DomainId,
   type ServerKey,
 } from "./server/domain"
-import type { LegacyIntegrationFields } from "./server/legacy-extra-agent"
 import {
   domainFromServer,
   firstRegularServer,
@@ -23,7 +22,6 @@ import {
   lastRegularServerKey,
   projectBucketForServer,
   serverKey,
-  workspaceBucketOverride,
 } from "./server/routing"
 
 export { isOtherServerBucket, isServerBucket, projectsKey } from "./server/domain"
@@ -88,7 +86,7 @@ export function resolveServerList(input: {
 }
 
 export namespace ServerConnection {
-  type Base = { displayName?: string } & LegacyIntegrationFields
+  type Base = { displayName?: string }
 
   export type HttpBase = {
     url: string
@@ -373,9 +371,7 @@ export const { use: useServer, provider: ServerProvider } = createSimpleContext(
       if (fallback) return originFor(ServerConnection.key(fallback))
       return projectsKey(state.active)
     }
-    const persistOrigin = (directory?: string) => {
-      const bucket = workspaceBucketOverride(directory)
-      if (bucket) return bucket
+    const persistOrigin = () => {
       // SSH servers host their own filesystem, so their projects must not be
       // filed into the shared main bucket (which implies the local machine).
       const conn = current()
@@ -397,7 +393,7 @@ export const { use: useServer, provider: ServerProvider } = createSimpleContext(
       const next = items.filter((item) => !sameWorkspacePath(item.worktree, directory))
       return { next, removed: items.length - next.length }
     }
-    const writeProject = (directory: string, key = persistOrigin(directory)) => {
+    const writeProject = (directory: string, key = persistOrigin()) => {
       if (!key) {
         console.debug(`[project-open] skip empty-key directory=${directory}`)
         return false
@@ -508,10 +504,6 @@ export const { use: useServer, provider: ServerProvider } = createSimpleContext(
       get regularKey() {
         return domain() === mainDomain ? state.active : lastRegular()
       },
-      /** @deprecated Use lastRegular. Kept for legacy settings callers. */
-      get lastNonExtraAgent() {
-        return lastRegular()
-      },
       lastFor(input: DomainId) {
         if (input === mainDomain) return lastRegular()
         const conn = firstServerForDomain(allServers(), input)
@@ -540,7 +532,7 @@ export const { use: useServer, provider: ServerProvider } = createSimpleContext(
           writeProject(directory)
         },
         openFor(input: ServerConnection.Key | undefined, directory: string) {
-          const key = input ? originFor(input) : persistOrigin(directory)
+          const key = input ? originFor(input) : persistOrigin()
           writeProject(directory, key)
         },
         close(directory: string) {
@@ -596,7 +588,7 @@ export const { use: useServer, provider: ServerProvider } = createSimpleContext(
           if (!key) return
           const current = projectsFor()
           // IMPORTANT: current is the full persisted order, which may include
-          // hidden virtual projects. Dragging
+          // hidden projects. Dragging
           // in the rail happens against a filtered visible list, so this layer
           // must resolve the visible target project ID back into the real array
           // slot. Do not accept a filtered index here, or visible reorders will

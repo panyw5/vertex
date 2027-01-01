@@ -1,7 +1,6 @@
 import { expect, test, spyOn } from "bun:test"
 import { Effect } from "effect"
 import { Issue } from "../../src/issue/issue"
-import { IssueTracker } from "../../src/issue/external"
 import { Bus } from "../../src/bus"
 import { GlobalBus } from "../../src/bus/global"
 import { Session } from "../../src/session/session"
@@ -199,34 +198,3 @@ it.instance("replays redacted fallback records after database recovery", () =>
     expect(recovered.issue.message).not.toContain("private")
   }),
 )
-
-for (const domain of ["extra-agent/genericagent", "extra-agent/hermes", "extra-agent/openclaw"]) {
-  it.instance(`external bridge ${domain} records failures with original message ownership`, () =>
-    Effect.gen(function* () {
-      const { directory } = yield* TestInstance
-      const tracker = new IssueTracker(domain)
-      tracker.observe({
-        directory,
-        payload: {
-          type: "message.updated",
-          properties: { info: { id: "external-message", sessionID: "external-session", role: "assistant" } },
-        },
-      })
-      const event = {
-        directory,
-        payload: {
-          type: "session.error",
-          properties: {
-            sessionID: "external-session",
-            error: { name: "UnknownError", data: { message: "External failure" } },
-          } as Record<string, unknown>,
-        },
-      }
-      tracker.observe(event)
-      const current = Issue.get(event.payload.properties.issueID as string)!
-      expect(current.issue.domain).toBe(domain)
-      expect(current.issue.messageID).toBe("external-message")
-      expect(current.issue.state).toBe("failed")
-    }),
-  )
-}

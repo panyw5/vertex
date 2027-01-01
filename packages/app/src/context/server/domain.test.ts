@@ -28,9 +28,6 @@ describe("regular server routing", () => {
 
   test("prefers the resolved connection and protects other server buckets from alias cleanup", () => {
     expect(resolveProjectsListKey({ active: "sidecar", currentKey: "ssh:me@host" })).toBe("ssh:me@host")
-    expect(resolveProjectsListKey({ active: "sidecar", currentKey: "ssh:me@host", bucketOverride: "workspace" })).toBe(
-      "workspace",
-    )
     expect(isOtherServerBucket("ssh:me@host", new Set(["local"]))).toBe(true)
     expect(isOtherServerBucket("local", new Set(["local"]))).toBe(false)
   })

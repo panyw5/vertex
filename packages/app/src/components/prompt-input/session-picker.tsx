@@ -7,7 +7,6 @@ import { getFilename } from "@opencode-ai/core/util/path"
 import { useSessionHistory, type SessionHistoryEntry } from "@/context/session-history"
 import { useSync } from "@/context/sync"
 import { useLanguage } from "@/context/language"
-import { extraAgentByDirectory } from "@/pages/layout/extra-agents"
 
 export interface SessionPickerPopoverProps {
   onSelect: (entry: SessionHistoryEntry) => void | Promise<void>
@@ -45,7 +44,7 @@ export function SessionPickerPopover(props: SessionPickerPopoverProps) {
   const items = createMemo(() => {
     const entries = new Map(history.entries().map((entry) => [entry.id, entry]))
     for (const session of sync.data.session) {
-      if (session.time.archived || extraAgentByDirectory(session.directory)) continue
+      if (session.time.archived) continue
       entries.set(session.id, {
         id: session.id,
         title: session.title,

@@ -24,8 +24,7 @@ import { ActionStatusPopover } from "@/components/action-status-popover"
 import { cliAdvisors } from "@opencode-ai/util/cli-capabilities"
 import { createAgentBackendStatus, managedAcpUpgrade } from "@/components/agent-backend-status"
 import { DirectoryInput } from "@/components/directory-input"
-import { ExtraAgentInfoCard } from "@/components/extra-agent-info-card"
-import { ExtraAgentBrandIcon } from "@/components/extra-agent-brand-icon"
+import { AgentBrandIcon } from "@/components/agent-brand-icon"
 import { AgentStatusCard, AgentStatusGrid, type AgentStatusTone } from "@/components/agent-status-card"
 import {
   AgentSettingsCard,
@@ -54,7 +53,6 @@ import { paint } from "@/components/prompt-input/expand"
 import { handleTextareaIndent } from "@/components/markdown-editor-indent"
 import { MarkdownEditorField } from "@/components/markdown-editor-field"
 import { DialogConnectProvider } from "@/components/dialog-connect-provider"
-import { DialogSelectDirectory } from "@/components/dialog-select-directory"
 import {
   OPENAI_COMPATIBLE,
   customProviderNpmPackages,
@@ -88,10 +86,6 @@ import {
   type ConfigWorkspace,
   type DshPluginEntry,
   type DshPluginInventory,
-  type ExtraAgentInfo,
-  type GenericagentConfig,
-  type HermesConfig,
-  type OpenclawConfig,
   usePlatform,
 } from "@/context/platform"
 import { monoFontFamily, useSettings } from "@/context/settings"
@@ -108,7 +102,6 @@ import {
   type ConfigProviderItem,
 } from "./config-provider-list"
 import { createConfigLocalLoader } from "./config-local-loader"
-import { createExtraAgentInfoLoader } from "./config-extra-agent-info"
 import {
   CONFIG_MIDDLE_ITEM_ACTIVE_CLASS,
   CONFIG_MIDDLE_ITEM_CLASS,
@@ -123,9 +116,8 @@ import {
 } from "./config-shell"
 import { ConfigCreateMenu } from "./config-create-menu"
 import { findImChannelByDirectory } from "./layout/helpers"
-import { ServerConnection, useServer } from "@/context/server"
+import { useServer } from "@/context/server"
 import { mainDomain } from "@/context/server/domain"
-import { extraAgentById, extraAgents } from "@/pages/layout/extra-agents"
 import {
   basename,
   classifyPluginSource,
@@ -183,12 +175,10 @@ import {
 } from "./config-extensions"
 
 const CORE_SECTIONS = CORE_CONFIG_SECTIONS
-type CoreSection = CoreConfigSection
-type Section = CoreSection | (string & {})
+type Section = CoreConfigSection
 
-function isKnownSection(value: string): boolean {
-  if ((CORE_SECTIONS as readonly string[]).includes(value)) return true
-  return extraAgents.some((agent) => agent.configSection === value)
+function isKnownSection(value: string): value is Section {
+  return (CORE_SECTIONS as readonly string[]).includes(value)
 }
 
 type SkillGroup = "opencode" | "claude" | "project" | "external" | "plugin" | "global" | "builtin" | "config"
@@ -1163,53 +1153,6 @@ function providerCfg(input: ProviderCfg | undefined): CustomState {
   }
 }
 
-function clawCfg(input?: OpenclawConfig) {
-  return {
-    enabled: input?.enabled ?? false,
-    url: input?.url ?? "",
-    token: input?.token ?? "",
-    saving: false,
-    testing: false,
-    detecting: false,
-    err: {
-      url: "",
-    },
-    test: undefined as undefined | { ok: boolean; logs: string[] },
-    run: 0,
-  }
-}
-
-function gaCfg(input?: GenericagentConfig) {
-  return {
-    enabled: input?.enabled ?? false,
-    pythonExecutable: input?.pythonExecutable ?? "",
-    genericAgentDir: input?.genericAgentDir ?? "",
-    saving: false,
-    testing: false,
-    err: {
-      genericAgentDir: "",
-    },
-    test: undefined as undefined | { ok: boolean; logs: string[] },
-    run: 0,
-  }
-}
-
-function hmCfg(input?: HermesConfig) {
-  return {
-    enabled: input?.enabled ?? false,
-    pythonExecutable: input?.pythonExecutable ?? "",
-    hermesDir: input?.hermesDir ?? "",
-    hermesHome: input?.hermesHome ?? "",
-    saving: false,
-    testing: false,
-    err: {
-      hermesDir: "",
-    },
-    test: undefined as undefined | { ok: boolean; logs: string[] },
-    run: 0,
-  }
-}
-
 function cliAgentCfg(
   input?: CliAgentConfig & {
     provider?: string
@@ -2118,17 +2061,13 @@ function ClawFormActions(props: {
   dirty: boolean
   busy: boolean
   canTest: boolean
-  canDetect?: boolean
   saving: boolean
   testing: boolean
-  detecting?: boolean
   testResult?: { ok: boolean; logs: string[] }
   testingLogText?: string
   resetKey?: string
   onSave: () => void
   onTest: () => void
-  onDetect?: () => void
-  onAbort?: () => void
 }) {
   const language = useLanguage()
   const settings = useSettings()
@@ -2148,22 +2087,6 @@ function ClawFormActions(props: {
 
   return (
     <div class="flex flex-wrap items-center justify-end gap-2">
-      <Show when={props.canDetect && props.onDetect}>
-        <Button
-          size="small"
-          variant="ghost"
-          icon="magnifying-glass"
-          onClick={() => props.onDetect?.()}
-          disabled={props.busy || props.saving || props.testing || props.detecting}
-        >
-          <Show when={props.detecting} fallback={language.t("config.claws.action.detect")}>
-            <span class="inline-flex items-center gap-2">
-              <Spinner class="size-3" />
-              {language.t("config.claws.action.detecting")}
-            </span>
-          </Show>
-        </Button>
-      </Show>
       <ActionStatusPopover
         anchor="claw-test"
         open={testPopoverOpen() && (props.testing || !!props.testResult)}
@@ -2180,7 +2103,7 @@ function ClawFormActions(props: {
               setTestPopoverOpen(true)
               props.onTest()
             }}
-            disabled={!props.canTest || props.busy || props.saving || props.testing || props.detecting}
+            disabled={!props.canTest || props.busy || props.saving || props.testing}
           >
             {language.t("config.claws.action.test")}
           </Button>
@@ -2188,13 +2111,6 @@ function ClawFormActions(props: {
       >
         <div class="flex flex-col gap-3">
           <ConnectionTestStatus testing={props.testing} result={props.testResult} />
-          <Show when={props.testing && props.onAbort}>
-            <div class="flex justify-end">
-              <Button size="small" variant="ghost" icon="stop" onClick={() => props.onAbort?.()}>
-                {language.t("config.claws.action.abort")}
-              </Button>
-            </div>
-          </Show>
           <AgentSettingsDetails title={language.t("config.claws.debug.logs")}>
             <p>{language.t("config.claws.debug.description")}</p>
             <pre
@@ -2211,7 +2127,7 @@ function ClawFormActions(props: {
       <SaveButton
         label={language.t("config.claws.action.save")}
         onClick={props.onSave}
-        disabled={props.busy || props.saving || props.testing || props.detecting || !props.dirty}
+        disabled={props.busy || props.saving || props.testing || !props.dirty}
       />
     </div>
   )
@@ -2335,203 +2251,6 @@ function ConnectionTestStatus(props: { testing: boolean; result?: { ok: boolean 
                 : language.t("config.claws.status.failed")
         }
       />
-    </div>
-  )
-}
-
-function ClawEditor(props: {
-  item?: ClawItem
-  info?: ExtraAgentInfo
-  infoLoading?: boolean
-  infoError?: string
-  form: ReturnType<typeof clawCfg>
-  dirty: boolean
-  busy: boolean
-  canTest: boolean
-  canDetect: boolean
-  onChange: (key: "enabled" | "url" | "token", value: string | boolean) => void
-  onSave: () => void
-  onTest: () => void
-  onDetect: () => void
-  onAbort?: () => void
-}) {
-  const language = useLanguage()
-  const settings = useSettings()
-
-  return (
-    <div class="flex h-full min-h-0 flex-col">
-      <Show
-        when={props.item}
-        fallback={<div class="px-4 py-10 text-13-regular text-text-weak">{language.t("config.claws.empty")}</div>}
-      >
-        <ClawHeader
-          item={props.item}
-          enabled={props.form.enabled}
-          busy={props.busy}
-          saving={props.form.saving}
-          testing={props.form.testing}
-          onEnabled={(value) => props.onChange("enabled", value)}
-        />
-
-        <div class="config-scrollbar min-h-0 flex-1 overflow-y-auto p-4">
-          <div class="flex w-full flex-col gap-6">
-            <ExtraAgentInfoCard info={props.info} loading={props.infoLoading} error={props.infoError} t={language.t} />
-
-            <AgentSettingsGrid>
-              <AgentSettingsCard
-                title={language.t("agentSettings.connection")}
-                badge={language.t("agentSettings.required")}
-                size="wide"
-              >
-                <AgentSettingsField wide>
-                  <TextField
-                    type="text"
-                    label={language.t("config.claws.field.url")}
-                    placeholder="ws://127.0.0.1:18789"
-                    value={props.form.url}
-                    validationState={props.form.err.url ? "invalid" : undefined}
-                    error={props.form.err.url}
-                    disabled={props.busy || props.form.saving || props.form.testing}
-                    onChange={(value) => props.onChange("url", value)}
-                  />
-                </AgentSettingsField>
-              </AgentSettingsCard>
-              <AgentSettingsCard
-                title={language.t("agentSettings.credentials")}
-                badge={language.t("agentSettings.optional")}
-                size="standard"
-              >
-                <AgentSettingsField wide>
-                  <TextField
-                    type="password"
-                    label={language.t("config.claws.field.token")}
-                    placeholder={language.t("config.claws.field.tokenPlaceholder")}
-                    value={props.form.token}
-                    disabled={props.busy || props.form.saving || props.form.testing}
-                    onChange={(value) => props.onChange("token", value)}
-                  />
-                </AgentSettingsField>
-              </AgentSettingsCard>
-            </AgentSettingsGrid>
-            <AgentSettingsDetails title={language.t("agentSettings.help")}>
-              <p>{language.t("config.claws.field.urlDescription")}</p>
-              <p>{language.t("config.claws.field.tokenDescription")}</p>
-            </AgentSettingsDetails>
-
-            <ClawFormActions
-              dirty={props.dirty}
-              busy={props.busy}
-              canTest={props.canTest}
-              canDetect={props.canDetect}
-              saving={props.form.saving}
-              testing={props.form.testing}
-              detecting={props.form.detecting}
-              testResult={props.form.test}
-              testingLogText={language.t("config.claws.logs.testing", { url: props.form.url.trim() || "-" })}
-              resetKey={props.item?.id}
-              onSave={props.onSave}
-              onTest={props.onTest}
-              onDetect={props.onDetect}
-              onAbort={props.onAbort}
-            />
-          </div>
-        </div>
-      </Show>
-    </div>
-  )
-}
-
-function GenericAgentEditor(props: {
-  item?: ClawItem
-  info?: ExtraAgentInfo
-  infoLoading?: boolean
-  infoError?: string
-  form: ReturnType<typeof gaCfg>
-  dirty: boolean
-  busy: boolean
-  canTest: boolean
-  onChange: (key: "enabled" | "pythonExecutable" | "genericAgentDir", value: string | boolean) => void
-  onChooseDir: () => void
-  onSave: () => void
-  onTest: () => void
-  onAbort?: () => void
-}) {
-  const language = useLanguage()
-  const settings = useSettings()
-
-  return (
-    <div class="flex h-full min-h-0 flex-col">
-      <Show
-        when={props.item}
-        fallback={<div class="px-4 py-10 text-13-regular text-text-weak">{language.t("config.claws.empty")}</div>}
-      >
-        <ClawHeader
-          item={props.item}
-          enabled={props.form.enabled}
-          busy={props.busy}
-          saving={props.form.saving}
-          testing={props.form.testing}
-          onEnabled={(value) => props.onChange("enabled", value)}
-        />
-
-        <div class="config-scrollbar min-h-0 flex-1 overflow-y-auto p-4">
-          <div class="flex w-full flex-col gap-6">
-            <ExtraAgentInfoCard info={props.info} loading={props.infoLoading} error={props.infoError} t={language.t} />
-
-            <AgentSettingsGrid>
-              <AgentSettingsCard
-                title={language.t("agentSettings.agentDirectory")}
-                badge={language.t("agentSettings.required")}
-                size="wide"
-              >
-                <AgentSettingsField wide>
-                  <DirectoryInput
-                    label={language.t("config.claws.field.genericAgentDir")}
-                    placeholder={language.t("config.claws.field.genericAgentDirPlaceholder")}
-                    value={props.form.genericAgentDir}
-                    error={props.form.err.genericAgentDir}
-                    disabled={props.busy || props.form.saving || props.form.testing}
-                    onBrowse={props.onChooseDir}
-                    onChange={(value) => props.onChange("genericAgentDir", value)}
-                  />
-                </AgentSettingsField>
-              </AgentSettingsCard>
-              <AgentSettingsCard title={language.t("agentSettings.runtimeOverrides")} size="standard">
-                <AgentSettingsField wide>
-                  <TextField
-                    type="text"
-                    label={language.t("config.claws.field.pythonExecutable")}
-                    placeholder={language.t("config.claws.field.pythonExecutablePlaceholder")}
-                    value={props.form.pythonExecutable}
-                    disabled={props.busy || props.form.saving || props.form.testing}
-                    onChange={(value) => props.onChange("pythonExecutable", value)}
-                  />
-                </AgentSettingsField>
-              </AgentSettingsCard>
-            </AgentSettingsGrid>
-            <AgentSettingsDetails title={language.t("agentSettings.help")}>
-              <p>{language.t("config.claws.field.genericAgentDirDescription")}</p>
-              <p>{language.t("config.claws.field.pythonExecutableDescription")}</p>
-            </AgentSettingsDetails>
-
-            <ClawFormActions
-              dirty={props.dirty}
-              busy={props.busy}
-              canTest={props.canTest}
-              saving={props.form.saving}
-              testing={props.form.testing}
-              testResult={props.form.test}
-              testingLogText={language.t("config.claws.logs.testingGa", {
-                dir: props.form.genericAgentDir.trim() || "-",
-              })}
-              resetKey={props.item?.id}
-              onSave={props.onSave}
-              onTest={props.onTest}
-              onAbort={props.onAbort}
-            />
-          </div>
-        </div>
-      </Show>
     </div>
   )
 }
@@ -3197,114 +2916,6 @@ function CliAgentEditor(props: {
   )
 }
 
-function HermesEditor(props: {
-  item?: ClawItem
-  info?: ExtraAgentInfo
-  infoLoading?: boolean
-  infoError?: string
-  form: ReturnType<typeof hmCfg>
-  dirty: boolean
-  busy: boolean
-  canTest: boolean
-  onChange: (key: "enabled" | "pythonExecutable" | "hermesDir" | "hermesHome", value: string | boolean) => void
-  onChooseDir: () => void
-  onSave: () => void
-  onTest: () => void
-  onAbort?: () => void
-}) {
-  const language = useLanguage()
-  const settings = useSettings()
-
-  return (
-    <div class="flex h-full min-h-0 flex-col">
-      <Show
-        when={props.item}
-        fallback={<div class="px-4 py-10 text-13-regular text-text-weak">{language.t("config.claws.empty")}</div>}
-      >
-        <ClawHeader
-          item={props.item}
-          enabled={props.form.enabled}
-          busy={props.busy}
-          saving={props.form.saving}
-          testing={props.form.testing}
-          onEnabled={(value) => props.onChange("enabled", value)}
-        />
-
-        <div class="config-scrollbar min-h-0 flex-1 overflow-y-auto p-4">
-          <div class="flex w-full flex-col gap-6">
-            <ExtraAgentInfoCard info={props.info} loading={props.infoLoading} error={props.infoError} t={language.t} />
-
-            <AgentSettingsGrid>
-              <AgentSettingsCard
-                title={language.t("agentSettings.agentDirectory")}
-                badge={language.t("agentSettings.required")}
-                size="wide"
-              >
-                <AgentSettingsField wide>
-                  <DirectoryInput
-                    label={language.t("config.claws.field.hermesDir")}
-                    placeholder={language.t("config.claws.field.hermesDirPlaceholder")}
-                    value={props.form.hermesDir}
-                    error={props.form.err.hermesDir}
-                    disabled={props.busy || props.form.saving || props.form.testing}
-                    onBrowse={props.onChooseDir}
-                    onChange={(value) => props.onChange("hermesDir", value)}
-                  />
-                </AgentSettingsField>
-              </AgentSettingsCard>
-              <AgentSettingsCard title={language.t("agentSettings.runtimeOverrides")} size="wide">
-                <AgentSettingsGrid>
-                  <AgentSettingsField>
-                    <TextField
-                      type="text"
-                      label={language.t("config.claws.field.pythonExecutable")}
-                      placeholder={language.t("config.claws.field.pythonExecutablePlaceholder")}
-                      value={props.form.pythonExecutable}
-                      disabled={props.busy || props.form.saving || props.form.testing}
-                      onChange={(value) => props.onChange("pythonExecutable", value)}
-                    />
-                  </AgentSettingsField>
-                  <AgentSettingsField>
-                    <DirectoryInput
-                      label={language.t("config.claws.field.hermesHome")}
-                      placeholder={language.t("config.claws.field.hermesHomePlaceholder")}
-                      value={props.form.hermesHome}
-                      disabled={props.busy || props.form.saving || props.form.testing}
-                      onChange={(value) => props.onChange("hermesHome", value)}
-                    />
-                  </AgentSettingsField>
-                </AgentSettingsGrid>
-              </AgentSettingsCard>
-            </AgentSettingsGrid>
-            <AgentSettingsDetails title={language.t("agentSettings.help")}>
-              <p>{language.t("config.claws.field.hermesDirDescription")}</p>
-              <p>{language.t("config.claws.field.pythonExecutableDescription")}</p>
-              <p>{language.t("config.claws.field.hermesHomeDescription")}</p>
-            </AgentSettingsDetails>
-
-            <ClawFormActions
-              dirty={props.dirty}
-              busy={props.busy}
-              canTest={props.canTest}
-              saving={props.form.saving}
-              testing={props.form.testing}
-              testResult={props.form.test}
-              testingLogText={language.t("config.claws.logs.testingHermes", {
-                dir: props.form.hermesDir.trim() || "-",
-                home: props.form.hermesHome.trim() || "~/.hermes",
-              })}
-              resetKey={props.item?.id}
-              onSave={props.onSave}
-              onTest={props.onTest}
-              onAbort={props.onAbort}
-            />
-          </div>
-        </div>
-      </Show>
-    </div>
-  )
-}
-
 const MODEL_ROW_CHUNK = 12
 
 function CustomEditor(props: {
@@ -3738,9 +3349,9 @@ export default function ConfigPage() {
   const [query] = useSearchParams<{ section?: string; pick?: string }>()
   const initialSection = (() => {
     const section = query.section
-    if (typeof section !== "string" || !isKnownSection(section)) return "providers" as Section
-    if (section === "claws" && platform.platform !== "desktop") return "providers" as Section
-    return section as Section
+    if (typeof section !== "string" || !isKnownSection(section)) return "providers"
+    if (section === "claws" && platform.platform !== "desktop") return "providers"
+    return section
   })()
   const initialPick = initialSection && typeof query.pick === "string" ? query.pick : ""
 
@@ -3781,9 +3392,6 @@ export default function ConfigPage() {
     customID: "",
     customApiDirty: false,
     custom: providerCfg(undefined),
-    claw: clawCfg(),
-    ga: gaCfg(),
-    hm: hmCfg(),
     cliAgents: {} as Partial<Record<CliAgentID, ReturnType<typeof cliAgentCfg>>>,
     agentTitle: "",
     agentErr: "",
@@ -3813,9 +3421,6 @@ export default function ConfigPage() {
     skillRev: 0,
     pluginRev: 0,
     agentRev: 0,
-    clawRev: 0,
-    gaRev: 0,
-    hmRev: 0,
     commandRev: 0,
     cmdTitle: "",
     cmdPath: "",
@@ -3865,7 +3470,7 @@ export default function ConfigPage() {
 
   const refreshAfterBackendReload = () => {
     console.info("[config] backend reload refresh started")
-    bump("workspaceRev", "skillRev", "pluginRev", "agentRev", "clawRev", "gaRev", "hmRev", "agentsMdRev")
+    bump("workspaceRev", "skillRev", "pluginRev", "agentRev", "agentsMdRev")
     console.info("[config] backend reload refresh completed")
   }
 
@@ -3888,9 +3493,6 @@ export default function ConfigPage() {
       | "skillRev"
       | "pluginRev"
       | "agentRev"
-      | "clawRev"
-      | "gaRev"
-      | "hmRev"
       | "commandRev"
       | "agentsMdRev"
     >
@@ -4337,31 +3939,6 @@ export default function ConfigPage() {
     ),
   )
 
-  const openclawConfigLoader = createConfigLocalLoader(
-    () =>
-      state.section === "claws" && state.pick === "claw:openclaw" && platform.getOpenclawConfig ? state.clawRev : false,
-    async () => ({ config: await platform.getOpenclawConfig?.() }),
-    "extra-agent-config.openclaw",
-  )
-  const genericagentConfigLoader = createConfigLocalLoader(
-    () =>
-      state.section === "claws" && state.pick === "claw:genericagent" && platform.getGenericagentConfig
-        ? state.gaRev
-        : false,
-    async () => ({ config: await platform.getGenericagentConfig?.() }),
-    "extra-agent-config.genericagent",
-  )
-  const hermesConfigLoader = createConfigLocalLoader(
-    () => (state.section === "claws" && state.pick === "claw:hermes" && platform.getHermesConfig ? state.hmRev : false),
-    async () => ({ config: await platform.getHermesConfig?.() }),
-    "extra-agent-config.hermes",
-  )
-  const openclawConfig = () => openclawConfigLoader.latest?.config
-  const genericagentConfig = () => genericagentConfigLoader.latest?.config
-  const hermesConfig = () => hermesConfigLoader.latest?.config
-  const openclawLoading = () => openclawConfigLoader.loading
-  const genericagentLoading = () => genericagentConfigLoader.loading
-  const hermesLoading = () => hermesConfigLoader.loading
   const [cliAgentDescriptors, setCliAgentDescriptors] = createSignal<CliAgentDescriptor[]>([])
   const [cliAgentConfigs, setCliAgentConfigs] = createStore<Partial<Record<CliAgentID, CliAgentConfig>>>({})
   const [cliAgentInfo, setCliAgentInfo] = createStore<Partial<Record<CliAgentID, CliAgentInfo>>>({})
@@ -4694,7 +4271,7 @@ export default function ConfigPage() {
   const querySection = createMemo<Section | undefined>(() => {
     const value = query.section
     if (typeof value === "string" && isKnownSection(value)) {
-      return value as Section
+      return value
     }
   })
   const opened = createMemo<LocalProject[]>(() =>
@@ -5863,39 +5440,7 @@ export default function ConfigPage() {
   })
   const claws = createMemo<ClawItem[]>(() => {
     if (platform.platform !== "desktop") return []
-    const items: ClawItem[] = extraAgents.map((agent) => {
-      if (agent.id === "openclaw") {
-        const cfg = openclawConfig()
-        return {
-          id: "claw:openclaw",
-          label: agent.label,
-          note: t("config.claws.note.openclaw"),
-          meta: cfg?.url?.trim() || "ws://127.0.0.1:18789",
-          sourceUrl: agent.sourceUrl,
-          enabled: cfg?.enabled ?? false,
-        }
-      }
-      if (agent.id === "hermes") {
-        const cfg = hermesConfig()
-        return {
-          id: "claw:hermes",
-          label: agent.label,
-          note: t("config.claws.note.hermes"),
-          meta: cfg?.hermesDir?.trim() || "/path/to/hermes-agent",
-          sourceUrl: agent.sourceUrl,
-          enabled: cfg?.enabled ?? false,
-        }
-      }
-      const cfg = genericagentConfig()
-      return {
-        id: "claw:genericagent",
-        label: agent.label,
-        note: t("config.claws.note.genericagent"),
-        meta: cfg?.genericAgentDir?.trim() || "/path/to/GenericAgent",
-        sourceUrl: agent.sourceUrl,
-        enabled: cfg?.enabled ?? false,
-      }
-    })
+    const items: ClawItem[] = []
     if (platform.gptPro)
       items.push({
         id: "claw:gpt-pro",
@@ -6045,66 +5590,10 @@ export default function ConfigPage() {
   )
   const selectedPlugin = createMemo(() => plugins()?.find((item) => item.id === state.pick))
   const selectedClaw = createMemo(() => claws().find((item) => item.id === state.pick))
-  const selectedExtraAgentId = createMemo(() => {
-    if (selectedClaw()?.id === "claw:openclaw") return "openclaw" as const
-    if (selectedClaw()?.id === "claw:hermes") return "hermes" as const
-    if (selectedClaw()?.id === "claw:genericagent") return "genericagent" as const
-  })
-  const selectedExtraAgentConfig = createMemo(() => {
-    const id = selectedExtraAgentId()
-    if (id === "openclaw") return openclawConfig()
-    if (id === "hermes") return hermesConfig()
-    if (id === "genericagent") return genericagentConfig()
-  })
-  const selectedExtraAgentConfigReady = createMemo(() => {
-    const id = selectedExtraAgentId()
-    if (!id) return false
-    if (id === "openclaw") return !platform.getOpenclawConfig || (!!openclawConfig() && !openclawLoading())
-    if (id === "hermes") return !platform.getHermesConfig || (!!hermesConfig() && !hermesLoading())
-    if (id === "genericagent")
-      return !platform.getGenericagentConfig || (!!genericagentConfig() && !genericagentLoading())
-    return false
-  })
-  const extraAgentInfo = createExtraAgentInfoLoader({
-    selected: () => (state.section === "claws" ? selectedExtraAgentId() : undefined),
-    ready: selectedExtraAgentConfigReady,
-    config: selectedExtraAgentConfig,
-    configError: () => {
-      const id = selectedExtraAgentId()
-      if (id === "openclaw") return openclawConfigLoader.error
-      if (id === "hermes") return hermesConfigLoader.error
-      if (id === "genericagent") return genericagentConfigLoader.error
-      return undefined
-    },
-    inspect: platform.getExtraAgentInfo,
-  })
-  const extraAgentInfoState = () => extraAgentInfo.latest
-  const extraAgentInfoLoading = () => extraAgentInfo.loading
-  const extraAgentInfoError = () => (extraAgentInfo.error === undefined ? undefined : String(extraAgentInfo.error))
   const selectedCustom = createMemo(() =>
     providers().find((item) => item.id === state.pick.replace(/^provider:/, "") && item.custom),
   )
   const dirty = createMemo(() => !!currentDoc() && state.doc === state.pick && state.text !== state.saved)
-  const clawDirty = createMemo(() => {
-    const cfg = openclawConfig()
-    if (!cfg || state.section !== "claws") return false
-    return (
-      state.claw.enabled !== (cfg.enabled ?? false) ||
-      state.claw.url.trim() !== (cfg.url?.trim() ?? "") ||
-      state.claw.token.trim() !== (cfg.token?.trim() ?? "")
-    )
-  })
-
-  const gaDirty = createMemo(() => {
-    const cfg = genericagentConfig()
-    if (!cfg || state.section !== "claws") return false
-    return (
-      state.ga.enabled !== (cfg.enabled ?? false) ||
-      state.ga.pythonExecutable.trim() !== (cfg.pythonExecutable?.trim() ?? "") ||
-      state.ga.genericAgentDir.trim() !== (cfg.genericAgentDir?.trim() ?? "")
-    )
-  })
-
   const cliAgentDirty = (id: CliAgentID) => {
     const config = cliAgentConfigs[id]
     const form = state.cliAgents[id]
@@ -6123,17 +5612,6 @@ export default function ConfigPage() {
     const defaultsDirty = JSON.stringify(form.dshDefaults) !== JSON.stringify(dshDefaultsForm(config.defaults))
     return baseDirty || providerDirty || modelDirty || baseUrlDirty || keyDirty || defaultsDirty
   }
-
-  const hmDirty = createMemo(() => {
-    const cfg = hermesConfig()
-    if (!cfg || state.section !== "claws") return false
-    return (
-      state.hm.enabled !== (cfg.enabled ?? false) ||
-      state.hm.pythonExecutable.trim() !== (cfg.pythonExecutable?.trim() ?? "") ||
-      state.hm.hermesDir.trim() !== (cfg.hermesDir?.trim() ?? "") ||
-      state.hm.hermesHome.trim() !== (cfg.hermesHome?.trim() ?? "")
-    )
-  })
 
   const currentSkillRoot = createMemo(() => {
     const item = currentSkill()
@@ -6232,36 +5710,6 @@ export default function ConfigPage() {
   const toggleTree = (path: string) => setState("treeClosed", path, (value) => !value)
   const groupOpen = (key: string) => !!state.treeClosed[`skill-group:${key}`]
   const toggleGroup = (key: string) => setState("treeClosed", `skill-group:${key}`, (value) => !value)
-
-  createEffect(
-    on(
-      () => openclawConfig(),
-      (item) => {
-        if (!item) return
-        setState("claw", clawCfg(item))
-      },
-    ),
-  )
-
-  createEffect(
-    on(
-      () => genericagentConfig(),
-      (item) => {
-        if (!item) return
-        setState("ga", gaCfg(item))
-      },
-    ),
-  )
-
-  createEffect(
-    on(
-      () => hermesConfig(),
-      (item) => {
-        if (!item) return
-        setState("hm", hmCfg(item))
-      },
-    ),
-  )
 
   createEffect(() => {
     const section = querySection()
@@ -6437,7 +5885,7 @@ export default function ConfigPage() {
   function moveLeft(delta: number) {
     const list = sidebarSections()
     if (list.length === 0) return
-    const current = list.indexOf(state.section as CoreSection)
+    const current = list.indexOf(state.section)
     const index = current < 0 ? 0 : (current + delta + list.length) % list.length
     const next = list[index]
     if (!next) return
@@ -6867,371 +6315,6 @@ export default function ConfigPage() {
     showToast({ variant: "success", title: t("common.save"), description: name })
   }
 
-  function validateClaw(required = state.claw.enabled) {
-    const url = state.claw.url.trim()
-    const err = required && !url ? t("config.claws.error.urlRequired") : ""
-    setState("claw", "err", "url", err)
-    return !err
-  }
-
-  function clawInput(): OpenclawConfig {
-    return {
-      enabled: state.claw.enabled,
-      url: state.claw.url.trim() || undefined,
-      token: state.claw.token.trim() || undefined,
-    }
-  }
-
-  async function saveClaw() {
-    if (!platform.setOpenclawConfig) return
-    if (!validateClaw()) return
-    const config = clawInput()
-    setState("claw", "saving", true)
-    setState("claw", "test", undefined)
-    if (server.current?.integration === "openclaw" && !state.claw.enabled) {
-      const key = server.lastNonExtraAgent
-      if (key) {
-        server.setActive(key)
-      }
-    }
-    await Promise.resolve(platform.setOpenclawConfig(config))
-      .then(async () => {
-        openclawConfigLoader.replace({ config })
-        showToast({ variant: "success", title: t("common.save"), description: selectedClaw()?.label ?? "OpenClaw" })
-      })
-      .catch((err: unknown) => {
-        showToast({
-          title: language.t("common.requestFailed"),
-          description: err instanceof Error ? err.message : String(err),
-        })
-      })
-      .finally(() => setState("claw", "saving", false))
-  }
-
-  async function testClaw() {
-    if (!platform.testOpenclawConfig) return
-    if (!validateClaw(true)) return
-    const run = state.claw.run + 1
-    setState("claw", "run", run)
-    setState("claw", "testing", true)
-    setState("claw", "test", undefined)
-    await platform
-      .testOpenclawConfig(clawInput())
-      .then((item) => {
-        if (state.claw.run !== run) return
-        setState("claw", "test", { ok: item.ok, logs: item.logs })
-        showToast({
-          variant: item.ok ? "success" : "error",
-          icon: item.ok ? "circle-check" : undefined,
-          title: t("config.claws.action.test"),
-          description: item.ok
-            ? t("config.claws.test.success")
-            : (item.logs[item.logs.length - 1] ?? t("common.requestFailed")),
-        })
-      })
-      .catch((err: unknown) => {
-        if (state.claw.run !== run) return
-        const message = err instanceof Error ? err.message : String(err)
-        setState("claw", "test", { ok: false, logs: [message] })
-        showToast({ title: language.t("common.requestFailed"), description: message })
-      })
-      .finally(() => {
-        if (state.claw.run !== run) return
-        setState("claw", "testing", false)
-      })
-  }
-
-  async function detectClaw() {
-    if (!platform.detectOpenclawConfig) return
-    setState("claw", "detecting", true)
-    setState("claw", "test", undefined)
-    await platform
-      .detectOpenclawConfig()
-      .then((item) => {
-        const config = item.config
-        if (!item.ok || !config?.url) {
-          setState("claw", "test", { ok: false, logs: item.logs })
-          showToast({
-            title: t("config.claws.detect.failed"),
-            description: item.logs[item.logs.length - 1] ?? t("common.requestFailed"),
-          })
-          return
-        }
-        batch(() => {
-          setState("claw", "enabled", config.enabled ?? true)
-          setState("claw", "url", config.url ?? "")
-          setState("claw", "token", config.token ?? "")
-          setState("claw", "err", "url", "")
-          setState("claw", "test", { ok: true, logs: item.logs })
-        })
-        showToast({
-          variant: "success",
-          icon: "circle-check",
-          title: t("config.claws.action.detect"),
-          description: item.source
-            ? t("config.claws.detect.successSource", { source: item.source })
-            : t("config.claws.detect.success"),
-        })
-      })
-      .catch((err: unknown) => {
-        const message = err instanceof Error ? err.message : String(err)
-        if (message.includes("No handler registered for 'detect-openclaw-config'")) {
-          const url = "ws://127.0.0.1:18789"
-          batch(() => {
-            setState("claw", "enabled", true)
-            setState("claw", "url", url)
-            setState("claw", "err", "url", "")
-            setState("claw", "test", {
-              ok: true,
-              logs: [
-                "Desktop main process has not registered detect-openclaw-config yet.",
-                `Using default OpenClaw gateway candidate ${url}.`,
-                "Restart the desktop app to enable full auto-detection from environment variables and config files.",
-              ],
-            })
-          })
-          showToast({
-            variant: "success",
-            icon: "circle-check",
-            title: t("config.claws.action.detect"),
-            description: t("config.claws.detect.fallbackRestart"),
-          })
-          return
-        }
-        setState("claw", "test", { ok: false, logs: [message] })
-        showToast({ title: t("config.claws.detect.failed"), description: message })
-      })
-      .finally(() => setState("claw", "detecting", false))
-  }
-
-  async function abortClaw() {
-    setState("claw", "run", (value) => value + 1)
-    setState("claw", "testing", false)
-    setState("claw", "test", {
-      ok: false,
-      logs: ["Starting OpenClaw connection test", "Test aborted by user"],
-    })
-    await platform.abortOpenclawTest?.().catch(() => false)
-  }
-
-  function setClaw(key: "enabled" | "url" | "token", value: string | boolean) {
-    setState("claw", key, value)
-    if (key === "url") setState("claw", "err", "url", "")
-    setState("claw", "test", undefined)
-  }
-
-  function validateGa(required = state.ga.enabled) {
-    const dir = state.ga.genericAgentDir.trim()
-    const err = required && !dir ? t("config.claws.error.gaDirRequired") : ""
-    setState("ga", "err", "genericAgentDir", err)
-    return !err
-  }
-
-  function gaInput(): GenericagentConfig {
-    return {
-      enabled: state.ga.enabled,
-      pythonExecutable: state.ga.pythonExecutable.trim() || undefined,
-      genericAgentDir: state.ga.genericAgentDir.trim() || undefined,
-    }
-  }
-
-  async function saveGa() {
-    if (!platform.setGenericagentConfig) return
-    if (!validateGa()) return
-    const config = gaInput()
-    setState("ga", "saving", true)
-    setState("ga", "test", undefined)
-    if (server.current?.integration === "genericagent" && !state.ga.enabled) {
-      const key = server.lastNonExtraAgent
-      if (key) {
-        server.setActive(key)
-      }
-    }
-    await Promise.resolve(platform.setGenericagentConfig(config))
-      .then(async () => {
-        genericagentConfigLoader.replace({ config })
-        showToast({ variant: "success", title: t("common.save"), description: "GenericAgent" })
-      })
-      .catch((err: unknown) => {
-        showToast({
-          title: language.t("common.requestFailed"),
-          description: err instanceof Error ? err.message : String(err),
-        })
-      })
-      .finally(() => setState("ga", "saving", false))
-  }
-
-  async function testGa() {
-    if (!platform.testGenericagentConfig) return
-    if (!validateGa(true)) return
-    const run = state.ga.run + 1
-    setState("ga", "run", run)
-    setState("ga", "testing", true)
-    setState("ga", "test", undefined)
-    await platform
-      .testGenericagentConfig(gaInput())
-      .then((item) => {
-        if (state.ga.run !== run) return
-        setState("ga", "test", { ok: item.ok, logs: item.logs })
-        showToast({
-          variant: item.ok ? "success" : "error",
-          icon: item.ok ? "circle-check" : undefined,
-          title: t("config.claws.action.test"),
-          description: item.ok
-            ? t("config.claws.test.success")
-            : (item.logs[item.logs.length - 1] ?? t("common.requestFailed")),
-        })
-      })
-      .catch((err: unknown) => {
-        if (state.ga.run !== run) return
-        const message = err instanceof Error ? err.message : String(err)
-        setState("ga", "test", { ok: false, logs: [message] })
-        showToast({ title: language.t("common.requestFailed"), description: message })
-      })
-      .finally(() => {
-        if (state.ga.run !== run) return
-        setState("ga", "testing", false)
-      })
-  }
-
-  async function abortGa() {
-    setState("ga", "run", (value) => value + 1)
-    setState("ga", "testing", false)
-    setState("ga", "test", {
-      ok: false,
-      logs: ["Starting GenericAgent connection test", "Test aborted by user"],
-    })
-    await platform.abortGenericagentTest?.().catch(() => false)
-  }
-
-  function setGa(key: "enabled" | "pythonExecutable" | "genericAgentDir", value: string | boolean) {
-    setState("ga", key, value)
-    if (key === "genericAgentDir") setState("ga", "err", "genericAgentDir", "")
-    setState("ga", "test", undefined)
-  }
-
-  function chooseGenericAgentDir() {
-    dialog.show(() => (
-      <DialogSelectDirectory
-        title={t("config.claws.field.genericAgentDir")}
-        domain={mainDomain}
-        onSelect={(value) => {
-          if (typeof value !== "string") return
-          setGa("genericAgentDir", value)
-        }}
-      />
-    ))
-  }
-
-  function validateHm(required = state.hm.enabled) {
-    const dir = state.hm.hermesDir.trim()
-    const err = required && !dir ? t("config.claws.error.hermesDirRequired") : ""
-    setState("hm", "err", "hermesDir", err)
-    return !err
-  }
-
-  function hmInput(): HermesConfig {
-    return {
-      enabled: state.hm.enabled,
-      pythonExecutable: state.hm.pythonExecutable.trim() || undefined,
-      hermesDir: state.hm.hermesDir.trim() || undefined,
-      hermesHome: state.hm.hermesHome.trim() || undefined,
-    }
-  }
-
-  async function saveHm() {
-    if (!platform.setHermesConfig) return
-    if (!validateHm()) return
-    const cfg = hmInput()
-    console.debug("[config] save hermes", {
-      enabled: cfg.enabled,
-      python: cfg.pythonExecutable ?? null,
-      dir: cfg.hermesDir ?? null,
-      home: cfg.hermesHome ?? null,
-    })
-    setState("hm", "saving", true)
-    setState("hm", "test", undefined)
-    if (server.current?.integration === "hermes" && !state.hm.enabled) {
-      const key = server.lastNonExtraAgent
-      if (key) {
-        server.setActive(key)
-      }
-    }
-    await Promise.resolve(platform.setHermesConfig(cfg))
-      .then(async () => {
-        console.debug("[config] save hermes ok")
-        hermesConfigLoader.replace({ config: cfg })
-        showToast({ variant: "success", title: t("common.save"), description: "Hermes" })
-      })
-      .catch((err: unknown) => {
-        console.debug("[config] save hermes failed", { err })
-        showToast({
-          title: language.t("common.requestFailed"),
-          description: err instanceof Error ? err.message : String(err),
-        })
-      })
-      .finally(() => setState("hm", "saving", false))
-  }
-
-  async function testHm() {
-    if (!platform.testHermesConfig) return
-    if (!validateHm(true)) return
-    const cfg = hmInput()
-    console.debug("[config] test hermes", {
-      enabled: cfg.enabled,
-      python: cfg.pythonExecutable ?? null,
-      dir: cfg.hermesDir ?? null,
-      home: cfg.hermesHome ?? null,
-    })
-    const run = state.hm.run + 1
-    setState("hm", "run", run)
-    setState("hm", "testing", true)
-    setState("hm", "test", undefined)
-    await platform
-      .testHermesConfig(cfg)
-      .then((item) => {
-        if (state.hm.run !== run) return
-        console.debug("[config] test hermes done", { ok: item.ok, logs: item.logs.length })
-        setState("hm", "test", { ok: item.ok, logs: item.logs })
-        showToast({
-          variant: item.ok ? "success" : "error",
-          icon: item.ok ? "circle-check" : undefined,
-          title: t("config.claws.action.test"),
-          description: item.ok
-            ? t("config.claws.test.success")
-            : (item.logs[item.logs.length - 1] ?? t("common.requestFailed")),
-        })
-      })
-      .catch((err: unknown) => {
-        if (state.hm.run !== run) return
-        console.debug("[config] test hermes failed", { err })
-        const message = err instanceof Error ? err.message : String(err)
-        setState("hm", "test", { ok: false, logs: [message] })
-        showToast({ title: language.t("common.requestFailed"), description: message })
-      })
-      .finally(() => {
-        if (state.hm.run !== run) return
-        setState("hm", "testing", false)
-      })
-  }
-
-  async function abortHm() {
-    console.debug("[config] abort hermes test")
-    setState("hm", "run", (value) => value + 1)
-    setState("hm", "testing", false)
-    setState("hm", "test", {
-      ok: false,
-      logs: ["Starting Hermes connection test", "Test aborted by user"],
-    })
-    await platform.abortHermesTest?.().catch(() => false)
-  }
-
-  function setHm(key: "enabled" | "pythonExecutable" | "hermesDir" | "hermesHome", value: string | boolean) {
-    setState("hm", key, value)
-    if (key === "hermesDir") setState("hm", "err", "hermesDir", "")
-    setState("hm", "test", undefined)
-  }
-
   function cliAgentInput(id: CliAgentID): CliAgentConfig {
     const form = state.cliAgents[id] ?? cliAgentCfg()
     return {
@@ -7525,19 +6608,6 @@ export default function ConfigPage() {
     } finally {
       if (state.cliAgents[id]?.run === run) setState("cliAgents", id, "testing", false)
     }
-  }
-
-  function chooseHermesDir() {
-    dialog.show(() => (
-      <DialogSelectDirectory
-        title={t("config.claws.field.hermesDir")}
-        domain={mainDomain}
-        onSelect={(value) => {
-          if (typeof value !== "string") return
-          setHm("hermesDir", value)
-        }}
-      />
-    ))
   }
 
   function openFolder() {
@@ -9004,7 +8074,7 @@ export default function ConfigPage() {
                               title={item.label}
                               note={item.note}
                               meta={item.meta}
-                              icon={<ExtraAgentBrandIcon id={item.id.slice(5)} />}
+                              icon={<AgentBrandIcon id={item.id.slice(5)} />}
                               onClick={() => selectClaw(item.id)}
                               extra={
                                 <div class="flex shrink-0 flex-col items-end gap-1">
@@ -9600,45 +8670,9 @@ export default function ConfigPage() {
                   when={selectedClaw()}
                   fallback={<div class="px-5 py-10 text-13-regular text-text-weak">{t("config.claws.empty")}</div>}
                 >
-                  <Switch
-                    fallback={
-                      <ClawEditor
-                        item={selectedClaw()}
-                        info={extraAgentInfoState()}
-                        infoLoading={extraAgentInfoLoading()}
-                        infoError={extraAgentInfoError()}
-                        form={state.claw}
-                        dirty={clawDirty()}
-                        busy={openclawLoading()}
-                        canTest={!!platform.testOpenclawConfig}
-                        canDetect={!!platform.detectOpenclawConfig}
-                        onChange={setClaw}
-                        onSave={() => void saveClaw()}
-                        onTest={() => void testClaw()}
-                        onDetect={() => void detectClaw()}
-                        onAbort={platform.abortOpenclawTest ? () => void abortClaw() : undefined}
-                      />
-                    }
-                  >
+                  <Switch>
                     <Match when={selectedClaw()?.id === "claw:gpt-pro"}>
                       <GptProSettings onConfig={(config) => setGptProConfig(config)} />
-                    </Match>
-                    <Match when={selectedClaw()?.id === "claw:hermes"}>
-                      <HermesEditor
-                        item={selectedClaw()}
-                        info={extraAgentInfoState()}
-                        infoLoading={extraAgentInfoLoading()}
-                        infoError={extraAgentInfoError()}
-                        form={state.hm}
-                        dirty={hmDirty()}
-                        busy={hermesLoading()}
-                        canTest={!!platform.testHermesConfig}
-                        onChange={setHm}
-                        onChooseDir={chooseHermesDir}
-                        onSave={() => void saveHm()}
-                        onTest={() => void testHm()}
-                        onAbort={platform.abortHermesTest ? () => void abortHm() : undefined}
-                      />
                     </Match>
                     <Match when={cliAgentDescriptors().find((agent) => `claw:${agent.id}` === selectedClaw()?.id)}>
                       {(descriptor) => (
@@ -9722,23 +8756,6 @@ export default function ConfigPage() {
                           }
                         />
                       )}
-                    </Match>
-                    <Match when={selectedClaw()?.id === "claw:genericagent"}>
-                      <GenericAgentEditor
-                        item={selectedClaw()}
-                        info={extraAgentInfoState()}
-                        infoLoading={extraAgentInfoLoading()}
-                        infoError={extraAgentInfoError()}
-                        form={state.ga}
-                        dirty={gaDirty()}
-                        busy={genericagentLoading()}
-                        canTest={!!platform.testGenericagentConfig}
-                        onChange={setGa}
-                        onChooseDir={chooseGenericAgentDir}
-                        onSave={() => void saveGa()}
-                        onTest={() => void testGa()}
-                        onAbort={platform.abortGenericagentTest ? () => void abortGa() : undefined}
-                      />
                     </Match>
                   </Switch>
                 </Show>

@@ -108,7 +108,7 @@ describe("context-aware path identity", () => {
     expect(String(Path.identity("file:///C:/Repo/File.ts", windowsLocal))).toBe("c:/repo/file.ts")
     expect(String(Path.identity("file:///C:/Repo/File.ts", windowsRemote))).toBe("file:///C:/Repo/File.ts")
     expect(String(Path.identity("ssh://host/home/User/repo", windowsUrl))).toBe("ssh://host/home/User/repo")
-    expect(String(Path.identity("/openclaw", windowsLocal))).toBe("/openclaw")
+    expect(String(Path.identity("/Project", windowsLocal))).toBe("/Project")
   })
 
   test("keeps legacy helpers compatible", () => {

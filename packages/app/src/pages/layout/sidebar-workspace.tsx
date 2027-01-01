@@ -12,15 +12,12 @@ import { Icon } from "@opencode-ai/ui/icon"
 import { IconButton } from "@opencode-ai/ui/icon-button"
 import { Spinner } from "@opencode-ai/ui/spinner"
 import { Tooltip } from "@opencode-ai/ui/tooltip"
-import { showToast } from "@opencode-ai/ui/toast"
 import { type Session } from "@opencode-ai/sdk/v2/client"
 import { type LocalProject, useLayout } from "@/context/layout"
 import { useGlobalSync } from "@/context/global-sync"
 import { useLanguage } from "@/context/language"
-import { usePlatform } from "@/context/platform"
 import { sessionTabsTargetHref, useSessionTabs } from "@/context/session-tabs"
 import { ChannelBrandIcon } from "@/components/channel-brand-icon"
-import { extraAgentByDirectory, extraAgentDomain } from "./extra-agents"
 import { NewSessionItem, SessionItem, SessionGroupHeader, SessionSearchBar } from "./sidebar-items"
 import { createSessionListPagination } from "./session-list-pagination"
 import {
@@ -285,10 +282,6 @@ const WorkspaceSessionList = (props: {
   forceExpandForks?: Accessor<boolean>
   hasMore: Accessor<boolean>
   loadMore: () => Promise<void>
-  refresh?: () => Promise<void>
-  refreshing?: Accessor<boolean>
-  restart?: () => Promise<void>
-  restarting?: Accessor<boolean>
   language: ReturnType<typeof useLanguage>
   sortNow: Accessor<number>
 }): JSX.Element => {
@@ -322,52 +315,6 @@ const WorkspaceSessionList = (props: {
 
   return (
     <nav data-slot="sidebar-session-list" class="flex flex-col gap-1 px-3">
-      <Show when={!!props.refresh}>
-        <div class="flex gap-1 px-2 pb-1">
-          <Tooltip value={props.language.t("sidebar.sessions.refresh.genericagent")} placement="top">
-            <Button
-              variant="ghost"
-              size="large"
-              class="flex h-8 min-w-0 flex-1 items-center justify-center gap-1 rounded-lg border border-border bg-surface-raised-base/35 px-2 text-12-medium text-text-weak transition-colors hover:border-border-strong hover:bg-surface-raised-base-hover hover:text-text"
-              disabled={props.loading() || props.restarting?.()}
-              aria-busy={props.refreshing?.() ? "true" : "false"}
-              onClick={(event: MouseEvent) => {
-                event.preventDefault()
-                void props.refresh?.()
-              }}
-            >
-              <Icon
-                name="arrow-sync"
-                size="small"
-                classList={{ "genericagent-refresh-icon-spin": !!props.refreshing?.() }}
-              />
-              {props.language.t("sidebar.sessions.refresh.genericagent")}
-            </Button>
-          </Tooltip>
-          <Show when={!!props.restart}>
-            <Tooltip value={props.language.t("sidebar.sessions.restart.genericagent")} placement="top">
-              <Button
-                variant="ghost"
-                size="large"
-                class="flex h-8 min-w-0 flex-1 items-center justify-center gap-1 rounded-lg border border-border bg-surface-raised-base/35 px-2 text-12-medium text-text-weak transition-colors hover:border-border-strong hover:bg-surface-raised-base-hover hover:text-text"
-                disabled={props.loading() || props.refreshing?.() || props.restarting?.()}
-                aria-busy={props.restarting?.() ? "true" : "false"}
-                onClick={(event: MouseEvent) => {
-                  event.preventDefault()
-                  void props.restart?.()
-                }}
-              >
-                <Icon
-                  name="arrow-sync"
-                  size="small"
-                  classList={{ "genericagent-refresh-icon-spin": !!props.restarting?.() }}
-                />
-                {props.language.t("sidebar.sessions.restart.genericagent.short")}
-              </Button>
-            </Tooltip>
-          </Show>
-        </div>
-      </Show>
       <Show when={props.showNew()}>
         <NewSessionItem
           slug={props.slug()}
@@ -669,7 +616,7 @@ export const SortableWorkspace = (props: {
 
 /**
  * First-class IM channel session panel.
- * Same role as an extra-agent / project session list: occupies its own domain
+ * Like a project session list, this occupies its own domain
  * when the route directory is the channel work folder. Not a nested filter
  * under OpenCode project sessions.
  */
@@ -825,10 +772,7 @@ export const LocalWorkspace = (props: {
 }): JSX.Element => {
   const globalSync = useGlobalSync()
   const language = useLanguage()
-  const platform = usePlatform()
   const [searchQuery, setSearchQuery] = createSignal("")
-  const [refreshing, setRefreshing] = createSignal(false)
-  const [restarting, setRestarting] = createSignal(false)
   // Project view paginates the merged, sorted session list; per-directory store
   // limits would make worktrees compete and cause rows to appear mid-list later.
   const { limit: visibleLimit, loadMore } = createSessionListPagination(() => {
@@ -858,50 +802,7 @@ export const LocalWorkspace = (props: {
       .map((item) => item[0].session_error)
       .find(Boolean),
   )
-  const extraAgent = createMemo(() => extraAgentByDirectory(props.project.worktree))
   const initialFullRequested = new Set<string>()
-  const refresh = async () => {
-    if (refreshing()) return
-    const directories = dirs()
-    setRefreshing(true)
-    try {
-      await Promise.all([
-        Promise.all(directories.map((directory) => globalSync.project.loadSessions(directory, { force: true }))),
-        new Promise((resolve) => window.setTimeout(resolve, 700)),
-      ])
-    } finally {
-      setRefreshing(false)
-    }
-  }
-  const restart = async () => {
-    if (restarting()) return
-    if (!platform.restartExtraAgent) {
-      showToast({
-        title: language.t("sidebar.sessions.restart.genericagent.unavailable.title"),
-        description: language.t("sidebar.sessions.restart.genericagent.unavailable.description"),
-      })
-      return
-    }
-    setRestarting(true)
-    try {
-      await platform.restartExtraAgent("genericagent")
-      await new Promise((resolve) => window.setTimeout(resolve, 0))
-      await globalSync.provider.refresh(extraAgentDomain("genericagent"))
-      await refresh()
-      showToast({
-        variant: "success",
-        icon: "circle-check",
-        title: language.t("sidebar.sessions.restart.genericagent.toast.title"),
-      })
-    } catch (err) {
-      showToast({
-        title: language.t("common.requestFailed"),
-        description: err instanceof Error ? err.message : String(err),
-      })
-    } finally {
-      setRestarting(false)
-    }
-  }
   createEffect(() => {
     const root = props.project.worktree
     const activeKey = workspaceKey(props.ctx.currentDir())
@@ -969,10 +870,6 @@ export const LocalWorkspace = (props: {
         forceExpandForks={() => !!searchQuery().trim()}
         hasMore={hasMore}
         loadMore={loadMore}
-        refresh={extraAgent()?.id === "genericagent" ? refresh : undefined}
-        refreshing={refreshing}
-        restart={extraAgent()?.id === "genericagent" ? restart : undefined}
-        restarting={restarting}
         language={language}
         sortNow={props.sortNow}
       />

@@ -590,7 +590,7 @@ async function handleMessage(input: {
     })
   }
 
-  // Progressive Feishu task card (GenericAgent-style): collapsible turns + final answer.
+  // Progressive Feishu task card: collapsible turns + final answer.
   const card = new FeishuTaskCard({
     client: input.client,
     chatId,

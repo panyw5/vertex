@@ -68,13 +68,6 @@ describe("phosphor icon pack", () => {
     }
   })
 
-  test("keeps product marks on the hand-drawn set", () => {
-    expect(iconUsesPhosphor("openclaw")).toBe(false)
-    expect(iconUsesPhosphor("hermes")).toBe(false)
-    expect(phosphorIcons.openclaw).toBeUndefined()
-    expect(phosphorIcons.hermes).toBeUndefined()
-  })
-
   test("is the default pack for mapped names", () => {
     expect(iconUsesPhosphor("shopping-bag")).toBe(true)
     expect(iconUsesPhosphor("shopping-bag", "legacy")).toBe(false)
@@ -91,13 +84,6 @@ describe("tabler icon pack", () => {
     }
   })
 
-  test("keeps product marks on the hand-drawn set", () => {
-    expect(iconUsesTabler("openclaw")).toBe(false)
-    expect(iconUsesTabler("hermes")).toBe(false)
-    expect(tablerIcons.openclaw).toBeUndefined()
-    expect(tablerIcons.hermes).toBeUndefined()
-  })
-
   test("is not the default pack", () => {
     expect(iconUsesTabler("shopping-bag", "legacy")).toBe(false)
     expect(iconUsesTabler("shopping-bag", "phosphor")).toBe(false)
@@ -112,13 +98,9 @@ describe("lucide icon pack", () => {
     }
   })
 
-  test("keeps product marks and brand logos on the hand-drawn set", () => {
-    expect(iconUsesLucide("openclaw")).toBe(false)
-    expect(iconUsesLucide("hermes")).toBe(false)
+  test("keeps brand logos on the hand-drawn set", () => {
     expect(iconUsesLucide("github")).toBe(false)
     expect(iconUsesLucide("discord")).toBe(false)
-    expect(lucideIcons.openclaw).toBeUndefined()
-    expect(lucideIcons.hermes).toBeUndefined()
   })
 
   test("is not the default pack", () => {

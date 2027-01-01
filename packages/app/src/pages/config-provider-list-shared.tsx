@@ -1,7 +1,7 @@
 import { ProviderIcon } from "@opencode-ai/ui/provider-icon"
 import { Icon } from "@opencode-ai/ui/icon"
 import { createMemo, Match, Show, Switch, type JSX } from "solid-js"
-import { ExtraAgentBrandIcon } from "@/components/extra-agent-brand-icon"
+import { AgentBrandIcon } from "@/components/agent-brand-icon"
 // App artwork from openai.com/codex and gemini.google.com, bundled for offline use.
 import codex from "../../../ui/src/assets/icons/agent/codex.png"
 import gemini from "../../../ui/src/assets/icons/agent/gemini.png"
@@ -55,10 +55,10 @@ function ProviderMark(props: { id: string }) {
           <img src={mistral} alt="" />
         </Match>
         <Match when={props.id === "anthropic" || props.id === "claude"}>
-          <ExtraAgentBrandIcon id="claude" />
+          <AgentBrandIcon id="claude" />
         </Match>
         <Match when={props.id === "deepseek"}>
-          <ExtraAgentBrandIcon id="dsh" />
+          <AgentBrandIcon id="dsh" />
         </Match>
       </Switch>
     </span>

@@ -7,7 +7,7 @@ import { usePermission } from "@/context/permission"
 import { usePlatform } from "@/context/platform"
 import { useServer } from "@/context/server"
 import { useSessionTabs } from "@/context/session-tabs"
-import { domainFromDirectory, mainDomain } from "@/pages/layout/extra-agents"
+import { domainFromDirectory, mainDomain } from "@/context/server/routing"
 import {
   consultPermissionNotice,
   consultWriteOnceOnly,

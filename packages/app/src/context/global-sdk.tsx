@@ -210,10 +210,7 @@ export function GlobalSDKProvider(props: ParentProps) {
       let attempt: AbortController | undefined
       let lastEventAt = Date.now()
       let heartbeat: ReturnType<typeof setTimeout> | undefined
-      // Suppress error logs during the cold-start race where extra-agent
-      // backends are still spawning. Once the stream has yielded at least
-      // one event we know the server is reachable, so subsequent failures
-      // are worth logging immediately.
+      // Allow cold-start retries, then log failures immediately once connected.
       let everConnected = false
       let failedAttempts = 0
       let attemptID = 0
@@ -229,12 +226,7 @@ export function GlobalSDKProvider(props: ParentProps) {
             `request=${(event.payload.properties as { requestID?: string }).requestID}`,
           )
         }
-        // The per-domain emitter's `emit` drives `.on(key)` subscribers
-        // (see `SDKProvider`, `quick-assistant.tsx`). `listenAll`
-        // subscribers are dispatched directly below because the emitter's
-        // global `.listen` callback was observed to go silent for
-        // extra-agent domains (even though `emit` ran), which would drop
-        // every message/part update for those domains.
+        // Dispatch listenAll directly so it does not depend on keyed subscriptions.
         domainEmitter.emit(event.directory, event.payload)
         for (const entry of listenAllEntries) {
           try {

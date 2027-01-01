@@ -23,7 +23,7 @@ describe("startWithPortRetry", () => {
   test("does not retry non-binding startup failures", async () => {
     let allocations = 0
     const error = await startWithPortRetry({
-      component: "Extra-agent bridge",
+      component: "WSL sidecar",
       allocatePort: async () => ++allocations,
       start: async () => {
         throw new Error("invalid configuration")
