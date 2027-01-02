@@ -6,6 +6,7 @@ import { Issue } from "@/issue/issue"
 export { Config } from "@/config/config"
 export { Server } from "./server/server"
 export { bootstrap } from "./cli/bootstrap"
+export { disposeAllInstances } from "@/project/instance-runtime"
 export * as Log from "@opencode-ai/core/util/log"
 
 interface DatabaseStartup {

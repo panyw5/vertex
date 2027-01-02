@@ -222,7 +222,16 @@ export const layer = Layer.effect(
       const s = yield* state
       if (s.subscribed) return
       s.subscribed = true
-      yield* Scope.addFinalizer(s.scope, Effect.sync(s.shared.close))
+      yield* Scope.addFinalizer(
+        s.scope,
+        Effect.sync(() => {
+          const activeCount = Array.from(s.shells.values()).filter((item) => item.info.status === "running").length
+          if (activeCount > 0) {
+            log.info("closing background shell registry on workspace dispose", { activeCount })
+          }
+          s.shared.close()
+        }),
+      )
       const stream = yield* Scope.provide(s.scope)(bus.subscribe(Pty.Event.Exited))
       yield* Stream.runForEach(stream, onPtyExited).pipe(Effect.ignore, Effect.forkIn(s.scope))
       yield* monitor(s).pipe(Effect.forkIn(s.scope))

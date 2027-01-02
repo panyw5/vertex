@@ -83,6 +83,11 @@ it.instance(
       const messages = yield* sessions.messages({ sessionID: first.sessionID })
       expect(messages[0]?.parts).toContainEqual(expect.objectContaining({ type: "text", synthetic: true, text: expect.stringContaining("[Assistant handoff]") }))
       expect([...Session.listGlobal()].some((session) => session.id === target.sessionID)).toBe(false)
+      const scopedList = yield* (yield* LocationLifecycle.Service).provide(
+        { directory: primary.directory, purpose: "session-run" },
+        sessions.list({ directory: primary.directory, roots: true }),
+      )
+      expect(scopedList.some((session) => session.id === target.sessionID)).toBe(true)
       expect(
         messages
           .find((m) => m.info.id === second.messageID)

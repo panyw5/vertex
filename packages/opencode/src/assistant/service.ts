@@ -335,8 +335,9 @@ const make = Effect.gen(function* () {
           yield* validate(binding)
           yield* validate(work)
           const id = AssistantID.make(ulidWithPrefix("ast"))
-          const directory = path.join(Global.Path.data, "assistants", id)
-          yield* io(() => Memory.init(directory, input.primary ?? false, input.persona))
+          const rawDirectory = path.join(Global.Path.data, "assistants", id)
+          yield* io(() => Memory.init(rawDirectory, input.primary ?? false, input.persona))
+          const directory = yield* io(() => fs.realpath(rawDirectory))
           const row = Store.create({
             id,
             directory,

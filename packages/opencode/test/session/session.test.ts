@@ -17,6 +17,9 @@ import { BackgroundJob } from "@/background/job"
 import { Database } from "@/storage/db"
 import { eq, sql } from "drizzle-orm"
 import { SessionContentSearch } from "@/session/content-search"
+import { SessionHistory } from "@/session/history"
+import { SessionStatus } from "@/session/status"
+import { SessionLineage } from "@/session/lineage"
 import { SessionTable } from "@/session/session.sql"
 
 void Log.init({ print: false })
@@ -24,6 +27,9 @@ void Log.init({ print: false })
 const it = testEffect(
   Layer.mergeAll(
     SessionNs.layer.pipe(
+      Layer.provide(SessionHistory.defaultLayer),
+      Layer.provide(SessionStatus.defaultLayer),
+      Layer.provide(SessionLineage.defaultLayer),
       Layer.provide(Bus.layer),
       Layer.provide(Storage.defaultLayer),
       Layer.provide(SyncEvent.defaultLayer),
@@ -727,6 +733,121 @@ describe("orphaned assistant recovery", () => {
 
       yield* session.remove(parent.id)
     }),
+  )
+
+  it.instance(
+    "finalizes historical orphaned assistant bash tools even after newer completed turns and with staleAfterMs",
+    () =>
+      Effect.gen(function* () {
+        const session = yield* SessionNs.Service
+        const info = yield* session.create({})
+        const firstUser = yield* session.updateMessage({
+          id: MessageID.ascending(),
+          sessionID: info.id,
+          role: "user",
+          time: { created: Date.now() - 5000 },
+          agent: "build",
+          model: ref,
+        })
+        const orphanedAssistant = yield* session.updateMessage({
+          id: MessageID.ascending(),
+          sessionID: info.id,
+          parentID: firstUser.id,
+          role: "assistant",
+          mode: "build",
+          agent: "build",
+          path: { cwd: "/tmp", root: "/tmp" },
+          cost: 0,
+          tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+          modelID: ref.modelID,
+          providerID: ref.providerID,
+          time: { created: Date.now() - 4000 },
+        } satisfies MessageV2.Assistant)
+        const strandedBash = yield* session.updatePart({
+          id: PartID.ascending(),
+          messageID: orphanedAssistant.id,
+          sessionID: info.id,
+          type: "tool",
+          callID: "call_stranded_bash",
+          tool: "bash",
+          state: {
+            status: "running",
+            input: { command: "sleep 30", description: "Stranded foreground shell" },
+            metadata: { background: false, jobId: "job_dead_fg", status: "running" },
+            time: { start: Date.now() - 3500 },
+          },
+        } satisfies MessageV2.ToolPart)
+
+        // A subsequent turn completed normally after the stranded turn.
+        const secondUser = yield* session.updateMessage({
+          id: MessageID.ascending(),
+          sessionID: info.id,
+          role: "user",
+          time: { created: Date.now() - 2000 },
+          agent: "build",
+          model: ref,
+        })
+        const latestAssistant = yield* session.updateMessage({
+          id: MessageID.ascending(),
+          sessionID: info.id,
+          parentID: secondUser.id,
+          role: "assistant",
+          mode: "build",
+          agent: "build",
+          path: { cwd: "/tmp", root: "/tmp" },
+          cost: 0,
+          tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+          modelID: ref.modelID,
+          providerID: ref.providerID,
+          time: { created: Date.now() - 1500, completed: Date.now() - 1000 },
+          finish: "stop",
+        } satisfies MessageV2.Assistant)
+        const deadBgBash = yield* session.updatePart({
+          id: PartID.ascending(),
+          messageID: latestAssistant.id,
+          sessionID: info.id,
+          type: "tool",
+          callID: "call_dead_bg_bash",
+          tool: "bash",
+          state: {
+            status: "completed",
+            input: { command: "bun run dev", description: "Dead background shell", background: true },
+            output: "background_shell_id: job_dead_bg",
+            title: "Dead background shell",
+            metadata: { background: true, jobId: "job_dead_bg", status: "running" },
+            time: { start: Date.now() - 1400, end: Date.now() - 1200 },
+          },
+        } satisfies MessageV2.ToolPart)
+
+        // Even with a 24h staleAfterMs gate, historical orphans and dead background shell metadata are reconciled.
+        yield* session.finalizeOrphanedAssistant(info.id, {
+          staleAfterMs: SessionNs.ORPHANED_ASSISTANT_STALE_AFTER_MS,
+        })
+
+        const messages = yield* session.messages({ sessionID: info.id })
+        const recoveredHistorical = messages.find((m) => m.info.id === orphanedAssistant.id)
+        expect(recoveredHistorical?.info.role).toBe("assistant")
+        if (!recoveredHistorical || recoveredHistorical.info.role !== "assistant") return
+        expect(recoveredHistorical.info.time.completed).toBeNumber()
+        expect(recoveredHistorical.info.error?.name).toBe("MessageAbortedError")
+        const recoveredBash = recoveredHistorical.parts.find(
+          (p): p is MessageV2.ToolPart => p.type === "tool" && p.id === strandedBash.id,
+        )
+        expect(recoveredBash?.state.status).toBe("error")
+        if (!recoveredBash || recoveredBash.state.status !== "error") return
+        expect(recoveredBash.state.metadata?.status).toBe("error")
+        expect(recoveredBash.state.metadata?.interrupted).toBe(true)
+
+        const recoveredLatest = messages.find((m) => m.info.id === latestAssistant.id)
+        const recoveredBg = recoveredLatest?.parts.find(
+          (p): p is MessageV2.ToolPart => p.type === "tool" && p.id === deadBgBash.id,
+        )
+        expect(recoveredBg?.state.status).toBe("completed")
+        if (!recoveredBg || recoveredBg.state.status !== "completed") return
+        expect(recoveredBg.state.metadata?.status).toBe("stopped")
+
+        yield* session.remove(info.id)
+      }),
   )
 })
 

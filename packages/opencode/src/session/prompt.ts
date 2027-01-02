@@ -2265,6 +2265,21 @@ export const layer = Layer.effect(
           return
         }
 
+        // We hold the exclusive native run lease and the local runner is idle,
+        // so any unfinished assistant message or active tool part is orphaned
+        // (e.g., after taking over from a dead process before RunMonitor ticks).
+        const tookOver = (yield* RunScope.Writer).tokens.get(sessionID)?.tookOver
+        yield* elog.info("checking orphaned assistants before inbox drain", {
+          sessionID,
+          source,
+          tookOverPid: tookOver?.pid,
+          tookOverEpoch: tookOver?.epoch,
+        })
+        yield* sessions.finalizeOrphanedAssistant(sessionID, {
+          abortSource: "orphan-finalizer",
+          abortReason: tookOver ? "Session owner process exited" : "Orphaned assistant finalized before inbox drain",
+        })
+
         const materialized = yield* promoteInbox(sessionID)
         if (materialized === 0) return
         yield* elog.info("inbox loop started", {
@@ -2428,9 +2443,19 @@ export const layer = Layer.effect(
         status: currentStatus.type,
         noReply: input.noReply === true,
       })
+      const tookOver = (yield* RunScope.Writer).tokens.get(input.sessionID)?.tookOver
       if (currentStatus.type === "idle") {
+        if (tookOver) {
+          yield* elog.info("finalizing orphaned assistants after dead-owner takeover in prompt", {
+            sessionID: input.sessionID,
+            tookOverPid: tookOver.pid,
+            tookOverEpoch: tookOver.epoch,
+          })
+        }
         yield* sessions.finalizeOrphanedAssistant(input.sessionID, {
-          staleAfterMs: Session.ORPHANED_ASSISTANT_STALE_AFTER_MS,
+          ...(tookOver
+            ? { abortSource: "orphan-finalizer" as const, abortReason: "Session owner process exited" }
+            : { staleAfterMs: Session.ORPHANED_ASSISTANT_STALE_AFTER_MS }),
         })
       }
       const message = yield* history.withLock(
@@ -3084,10 +3109,63 @@ export const layer = Layer.effect(
       ].join("\n")
     }
 
+    const syncBackgroundShellToolPart = Effect.fn("SessionPrompt.syncBackgroundShellToolPart")(function* (
+      info: BackgroundShell.Info,
+    ) {
+      if (!info.background || info.observed || !info.messageID || !info.callID) return
+      const existing = yield* MessageV2.get({
+        sessionID: info.sessionID,
+        messageID: info.messageID,
+      }).pipe(Effect.map(Option.some), Effect.catchCause(() => Effect.succeed(Option.none<MessageV2.WithParts>())))
+      if (Option.isNone(existing)) return
+      const part = existing.value.parts.find(
+        (item): item is MessageV2.ToolPart =>
+          item.type === "tool" &&
+          item.tool === "bash" &&
+          item.callID === info.callID &&
+          item.state.status === "completed" &&
+          item.state.metadata?.background === true &&
+          item.state.metadata?.jobId === info.id &&
+          item.state.metadata?.status === "running",
+      )
+      if (!part || part.state.status !== "completed") return
+      yield* elog.info("syncing exited background shell status to tool part", {
+        sessionID: info.sessionID,
+        messageID: info.messageID,
+        partID: part.id,
+        jobID: info.id,
+        status: info.status,
+        exitCode: info.exitCode,
+      })
+      yield* sessions
+        .updatePart({
+          ...part,
+          state: {
+            ...part.state,
+            metadata: {
+              ...part.state.metadata,
+              status: info.status,
+              exit: info.exitCode ?? null,
+            },
+          },
+        })
+        .pipe(
+          Effect.catchCause((cause) =>
+            elog.warn("failed to sync exited background shell status to tool part", {
+              sessionID: info.sessionID,
+              partID: part.id,
+              jobID: info.id,
+              reason: Cause.pretty(cause),
+            }),
+          ),
+        )
+    })
+
     const injectBackgroundShellExit = Effect.fn("SessionPrompt.injectBackgroundShellExit")(function* (
       info: BackgroundShell.Info,
     ) {
       if (!info.background || info.observed) return
+      yield* syncBackgroundShellToolPart(info)
       if (info.status === "stopped") return
       const parent = yield* sessions.get(info.sessionID).pipe(Effect.option)
       if (Option.isNone(parent)) return

@@ -51,6 +51,8 @@ import { ProjectTaskID } from "../project-task/schema"
 import { WorkspaceID } from "../control-plane/schema"
 import { SessionID, MessageID, PartID } from "./schema"
 import * as RunScope from "./run-scope"
+import * as RunOwner from "./run-owner"
+import { ShellTable } from "@/background/shell.sql"
 import { removeSessionArtifacts } from "./presentation"
 import { ModelID, ProviderID } from "@/provider/schema"
 
@@ -999,6 +1001,7 @@ export const layer: Layer.Layer<
       const outputMetadata = input.output === undefined ? {} : { output: input.output }
       const metadata = {
         ...existingMetadata,
+        ...(existingMetadata.status === "running" ? { status: "error" } : {}),
         ...(input.metadata ?? {}),
         ...childMetadata,
         ...outputMetadata,
@@ -1340,6 +1343,15 @@ export const layer: Layer.Layer<
       return child
     }
 
+    function isStaleBackgroundShellPart(part: MessageV2.Part, liveBackgroundShellIDs: ReadonlySet<string>): part is MessageV2.ToolPart {
+      if (part.type !== "tool" || part.tool !== "bash") return false
+      if (part.state.status !== "completed") return false
+      const meta = part.state.metadata
+      if (!meta || meta.background !== true || meta.status !== "running") return false
+      const jobID = typeof meta.jobId === "string" ? meta.jobId : undefined
+      return !jobID || !liveBackgroundShellIDs.has(jobID)
+    }
+
     function finalizeOrphanedAssistantInner(
       sessionID: SessionID,
       visited: Set<SessionID>,
@@ -1349,85 +1361,217 @@ export const layer: Layer.Layer<
         if (visited.has(sessionID)) return
         visited.add(sessionID)
 
-        const latest = yield* findMessage(sessionID, (item) => item.info.role === "assistant").pipe(
-          Effect.catchCause(() => Effect.succeed(Option.none<MessageV2.WithParts>())),
-        )
-        if (Option.isNone(latest)) return
+        const { latestAssistantID, candidateIDs, liveBackgroundShellIDs } = Database.use((db) => {
+          const latestRow = db
+            .select({ id: MessageTable.id })
+            .from(MessageTable)
+            .where(
+              and(
+                eq(MessageTable.session_id, sessionID),
+                sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`,
+              ),
+            )
+            .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
+            .limit(1)
+            .get()
 
-        const message = latest.value
-        if (message.info.role !== "assistant") return
+          const incompleteRows = db
+            .select({ id: MessageTable.id })
+            .from(MessageTable)
+            .where(
+              and(
+                eq(MessageTable.session_id, sessionID),
+                sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`,
+                sql`json_extract(${MessageTable.data}, '$.time.completed') IS NULL`,
+              ),
+            )
+            .all()
 
-        const now = Date.now()
-        const elapsedMs = now - message.info.time.created
-        if (options.staleAfterMs !== undefined && elapsedMs < options.staleAfterMs) return
-        const abortReason =
-          options.abortReason ??
-          (options.staleAfterMs === undefined
-            ? undefined
-            : staleOrphanedAssistantReason({ elapsedMs, staleAfterMs: options.staleAfterMs }))
-        const activeTaskParts = message.parts.filter(
-          (part): part is MessageV2.ToolPart => isActiveTool(part) && part.tool === "task",
-        )
-        const childCandidates =
-          activeTaskParts.length > 0 && !message.info.time.completed
-            ? yield* children(sessionID).pipe(Effect.catchCause(() => Effect.succeed([] as Info[])))
-            : []
-        const usedChildren = new Set<SessionID>()
-        const linkedChildren = new Map<PartID, Info>()
+          const activePartRows = db
+            .select({ messageID: PartTable.message_id })
+            .from(PartTable)
+            .where(
+              and(
+                eq(PartTable.session_id, sessionID),
+                sql`json_extract(${PartTable.data}, '$.type') = 'tool'`,
+                or(
+                  sql`json_extract(${PartTable.data}, '$.state.status') IN ('running', 'pending')`,
+                  and(
+                    sql`json_extract(${PartTable.data}, '$.tool') = 'bash'`,
+                    sql`json_extract(${PartTable.data}, '$.state.status') = 'completed'`,
+                    sql`json_extract(${PartTable.data}, '$.state.metadata.background') = 1`,
+                    sql`json_extract(${PartTable.data}, '$.state.metadata.status') = 'running'`,
+                  ),
+                ),
+              ),
+            )
+            .all()
 
-        for (const part of activeTaskParts) {
-          const child = matchChildSession(part, childCandidates, usedChildren)
-          if (child) linkedChildren.set(part.id, child)
-        }
+          const shellRows = db
+            .select({
+              id: ShellTable.id,
+              ownerID: ShellTable.owner_id,
+              pid: ShellTable.pid,
+              info: ShellTable.info,
+            })
+            .from(ShellTable)
+            .where(eq(ShellTable.session_id, sessionID))
+            .all()
 
-        yield* Effect.forEach(
-          childCandidates,
-          (child) => RunScope.recover(child.id, finalizeOrphanedAssistantInner(child.id, visited, options)),
-          { concurrency: "unbounded", discard: true },
-        )
+          const live = new Set<string>()
+          for (const row of shellRows) {
+            if (RunOwner.confirmedDead({ ownerID: row.ownerID, pid: row.pid })) continue
+            if (row.info && row.info.status !== "running") continue
+            live.add(row.id)
+          }
 
-        for (const part of message.parts) {
-          if (!isActiveTool(part)) continue
-          const child = linkedChildren.get(part.id)
-          yield* abortToolPart({
-            sessionID,
-            messageID: message.info.id,
-            partID: part.id,
-            source: options.abortSource ?? "orphan-finalizer",
-            ...(abortReason === undefined ? {} : { reason: abortReason }),
-            ...(child === undefined ? {} : { childSessionID: child.id }),
-          })
-        }
+          const ids = new Set<MessageID>()
+          if (latestRow) ids.add(latestRow.id)
+          for (const row of incompleteRows) ids.add(row.id)
+          for (const row of activePartRows) ids.add(row.messageID)
+          return {
+            latestAssistantID: latestRow?.id,
+            candidateIDs: [...ids],
+            liveBackgroundShellIDs: live,
+          }
+        })
 
-        // Open-ended text/reasoning parts (e.g. external transcripts that never
-        // stamped an end) also mark the turn interrupted for prompt replay and
-        // keep stale elapsed times; close them alongside the message.
-        for (const part of message.parts) {
-          if (
-            (part.type === "text" || part.type === "reasoning") &&
-            part.time?.start !== undefined &&
-            part.time.end === undefined
-          ) {
-            yield* updatePart({ ...part, time: { start: part.time.start, end: now } })
+        if (candidateIDs.length === 0) return
+
+        const candidates: MessageV2.WithParts[] = []
+        for (const messageID of candidateIDs) {
+          const loaded = yield* MessageV2.get({ sessionID, messageID }).pipe(
+            Effect.map(Option.some),
+            Effect.catchCause(() => Effect.succeed(Option.none<MessageV2.WithParts>())),
+          )
+          if (Option.isSome(loaded) && loaded.value.info.role === "assistant") {
+            candidates.push(loaded.value)
           }
         }
+        candidates.sort((a, b) => a.info.time.created - b.info.time.created || a.info.id.localeCompare(b.info.id))
 
-        if (message.info.time.completed) return
-        yield* updateMessage({
-          ...message.info,
-          error:
-            message.info.error ??
-            (options.error === false
-              ? undefined
-              : MessageV2.fromError(new DOMException("Aborted", "AbortError"), {
-                  providerID: message.info.providerID,
-                  aborted: true,
-                })),
-          time: {
-            ...message.info.time,
-            completed: now,
-          },
+        let childCandidatesCache: Info[] | undefined
+        const loadChildren = Effect.gen(function* () {
+          if (childCandidatesCache !== undefined) return childCandidatesCache
+          childCandidatesCache = yield* children(sessionID).pipe(Effect.catchCause(() => Effect.succeed([] as Info[])))
+          return childCandidatesCache
         })
+        const usedChildren = new Set<SessionID>()
+
+        for (const message of candidates) {
+          if (message.info.role !== "assistant") continue
+          const isLatest = message.info.id === latestAssistantID
+          const now = Date.now()
+
+          // Reconcile completed background bash parts whose owning shell process is no longer alive.
+          for (const part of message.parts) {
+            if (!isStaleBackgroundShellPart(part, liveBackgroundShellIDs)) continue
+            if (part.state.status !== "completed") continue
+            log.info("reconciling stale background shell tool part", {
+              sessionID,
+              messageID: message.info.id,
+              partID: part.id,
+              jobID: part.state.metadata?.jobId,
+            })
+            yield* updatePart({
+              ...part,
+              state: {
+                ...part.state,
+                metadata: {
+                  ...part.state.metadata,
+                  status: "stopped",
+                },
+              },
+            })
+          }
+
+          const activeTools = message.parts.filter(isActiveTool)
+          const openTextParts = message.parts.filter(
+            (part): part is MessageV2.TextPart | MessageV2.ReasoningPart =>
+              (part.type === "text" || part.type === "reasoning") &&
+              part.time?.start !== undefined &&
+              part.time.end === undefined,
+          )
+          const isIncomplete = !message.info.time.completed
+          if (activeTools.length === 0 && openTextParts.length === 0 && !isIncomplete) continue
+
+          const elapsedMs = now - message.info.time.created
+          if (options.staleAfterMs !== undefined && isLatest && elapsedMs < options.staleAfterMs) continue
+
+          const abortReason =
+            options.abortReason ??
+            (!isLatest
+              ? "Historical assistant turn had unfinished execution"
+              : options.staleAfterMs === undefined
+                ? undefined
+                : staleOrphanedAssistantReason({ elapsedMs, staleAfterMs: options.staleAfterMs }))
+
+          log.info("finalizing orphaned assistant", {
+            sessionID,
+            messageID: message.info.id,
+            isLatest,
+            incomplete: isIncomplete,
+            activeTools: activeTools.length,
+            openTextParts: openTextParts.length,
+            abortSource: options.abortSource ?? "orphan-finalizer",
+            abortReason,
+          })
+
+          const activeTaskParts = activeTools.filter((part) => part.tool === "task")
+          const childCandidates =
+            activeTaskParts.length > 0 && isIncomplete ? yield* loadChildren : ([] as Info[])
+          const linkedChildren = new Map<PartID, Info>()
+
+          for (const part of activeTaskParts) {
+            const child = matchChildSession(part, childCandidates, usedChildren)
+            if (child) linkedChildren.set(part.id, child)
+          }
+
+          if (childCandidates.length > 0) {
+            yield* Effect.forEach(
+              childCandidates,
+              (child) => RunScope.recover(child.id, finalizeOrphanedAssistantInner(child.id, visited, options)),
+              { concurrency: "unbounded", discard: true },
+            )
+          }
+
+          for (const part of activeTools) {
+            const child = linkedChildren.get(part.id)
+            yield* abortToolPart({
+              sessionID,
+              messageID: message.info.id,
+              partID: part.id,
+              source: options.abortSource ?? "orphan-finalizer",
+              ...(abortReason === undefined ? {} : { reason: abortReason }),
+              ...(child === undefined ? {} : { childSessionID: child.id }),
+            })
+          }
+
+          // Open-ended text/reasoning parts (e.g. external transcripts that never
+          // stamped an end) also mark the turn interrupted for prompt replay and
+          // keep stale elapsed times; close them alongside the message.
+          for (const part of openTextParts) {
+            if (part.time?.start === undefined) continue
+            yield* updatePart({ ...part, time: { start: part.time.start, end: now } })
+          }
+
+          if (message.info.time.completed) continue
+          yield* updateMessage({
+            ...message.info,
+            error:
+              message.info.error ??
+              (options.error === false
+                ? undefined
+                : MessageV2.fromError(new DOMException("Aborted", "AbortError"), {
+                    providerID: message.info.providerID,
+                    aborted: true,
+                  })),
+            time: {
+              ...message.info.time,
+              completed: now,
+            },
+          })
+        }
       })
     }
 
@@ -1522,7 +1666,11 @@ function* listByProject(
   console.log(
     `[session.listByProject] input projectID=${input.projectID} locationID=${input.locationID} directory=${input.directory} path=${input.path} scope=${input.scope} roots=${input.roots} start=${input.start} limit=${input.limit}`,
   )
-  const conditions = [eq(SessionTable.project_id, input.projectID), ordinarySession]
+  // Assistant brain sessions live in their own hidden internal project directory
+  // (excluded from Project.list() and listGlobal()). Scoped project/directory
+  // queries (such as globalSync.project.loadSessions on an open assistant dir)
+  // must return that directory's sessions instead of wiping the client store.
+  const conditions = [eq(SessionTable.project_id, input.projectID)]
   if (input.locationID) conditions.push(eq(SessionTable.location_id, input.locationID))
 
   if (input.workspaceID) {

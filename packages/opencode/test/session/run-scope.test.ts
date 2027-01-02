@@ -1,11 +1,14 @@
 import { expect } from "bun:test"
+import { eq } from "drizzle-orm"
 import { Effect, Exit, Layer } from "effect"
 import { CrossSpawnSpawner } from "@opencode-ai/core/cross-spawn-spawner"
+import { Database } from "@/storage/db"
 import { Session } from "@/session/session"
 import { MessageID, PartID } from "@/session/schema"
 import { ModelID, ProviderID } from "@/provider/schema"
 import * as RunScope from "@/session/run-scope"
 import * as RunOwner from "@/session/run-owner"
+import { RunOwnerTable } from "@/session/run-owner.sql"
 import { EffectBridge } from "@/effect/bridge"
 import { testEffect } from "../lib/effect"
 
@@ -103,5 +106,37 @@ it.instance("a callback from an older run cannot overwrite messages or parts aft
       }),
     )
     expect(RunOwner.active(session.id)).toBeUndefined()
+  }),
+)
+
+it.instance("RunOwner.acquire records tookOver when replacing an unreleased dead owner", () =>
+  Effect.gen(function* () {
+    const session = yield* (yield* Session.Service).create({})
+    const first = RunOwner.acquire(session.id, "native")
+    if (!first) throw new Error("Missing initial run")
+    expect(first.tookOver).toBeUndefined()
+
+    const deadPid = 2147483646
+    Database.use((db) =>
+      db
+        .update(RunOwnerTable)
+        .set({ pid: deadPid, owner_id: "dead-process:unknown" })
+        .where(eq(RunOwnerTable.session_id, session.id))
+        .run(),
+    )
+
+    const replacement = RunOwner.acquire(session.id, "native")
+    if (!replacement) throw new Error("Failed to take over dead owner")
+    expect(replacement.tookOver).toEqual({
+      pid: deadPid,
+      epoch: first.epoch,
+      runID: first.runID,
+    })
+    expect(RunOwner.release(replacement)).toBe(true)
+
+    const clean = RunOwner.acquire(session.id, "native")
+    if (!clean) throw new Error("Missing clean run")
+    expect(clean.tookOver).toBeUndefined()
+    expect(RunOwner.release(clean)).toBe(true)
   }),
 )

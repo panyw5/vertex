@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 import { execFileSync } from "node:child_process"
 import { and, eq, isNull, sql } from "drizzle-orm"
 import { Context, Fiber } from "effect"
+import * as Log from "@opencode-ai/core/util/log"
 import { Database } from "@/storage/db"
 import { RunOwnerTable as runs, RunRequestTable as requests } from "./run-owner.sql"
 import type { SessionID } from "./schema"
@@ -11,6 +12,8 @@ import type { InstanceContext } from "@/project/instance-context"
 import type { WorkspaceID } from "@/control-plane/schema"
 import { Writer } from "./run-scope"
 import type { Info as SessionStatus } from "./status"
+
+const log = Log.create({ service: "session.run-owner" })
 
 // The nonce distinguishes independent runtimes. The kernel start time lets a
 // survivor distinguish a suspended owner from a new process using its PID.
@@ -43,6 +46,11 @@ export interface Token {
   ownerID: string
   pid: number
   kind: string
+  tookOver?: {
+    pid: number
+    epoch: number
+    runID: string
+  }
 }
 
 export function active(sessionID: SessionID): Token | undefined {
@@ -79,6 +87,10 @@ export function acquire(sessionID: SessionID, kind: string, expected?: Token): T
           previous.owner_id !== observed.ownerID)
       )
         return undefined
+      const tookOver =
+        previous && previous.released_at === null
+          ? { pid: previous.pid, epoch: previous.epoch, runID: previous.run_id }
+          : undefined
       const row = {
         session_id: sessionID,
         run_id: randomUUID(),
@@ -92,7 +104,26 @@ export function acquire(sessionID: SessionID, kind: string, expected?: Token): T
       }
       db.insert(runs).values(row).onConflictDoUpdate({ target: runs.session_id, set: row }).run()
       if (previous) db.delete(requests).where(eq(requests.run_id, previous.run_id)).run()
-      return { sessionID, runID: row.run_id, epoch: row.epoch, ownerID, pid: row.pid, kind }
+      if (tookOver) {
+        log.info("took over unreleased dead session owner", {
+          sessionID,
+          kind,
+          runID: row.run_id,
+          epoch: row.epoch,
+          previousPid: tookOver.pid,
+          previousEpoch: tookOver.epoch,
+          previousRunID: tookOver.runID,
+        })
+      }
+      return {
+        sessionID,
+        runID: row.run_id,
+        epoch: row.epoch,
+        ownerID,
+        pid: row.pid,
+        kind,
+        ...(tookOver ? { tookOver } : {}),
+      }
     },
     { behavior: "immediate", operation: "session run admission" },
   )
