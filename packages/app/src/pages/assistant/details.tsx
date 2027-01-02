@@ -1,13 +1,17 @@
 import { For, Show, createEffect, createSignal, on } from "solid-js"
 import { createStore } from "solid-js/store"
 import { Button } from "@opencode-ai/ui/button"
+import { Card } from "@opencode-ai/ui/card"
+import { Switch } from "@opencode-ai/ui/switch"
+import { TextField } from "@opencode-ai/ui/text-field"
 import { useLanguage } from "@/context/language"
 import { useAssistants } from "@/context/assistant/store"
 import type { Assistant, AssistantPatch, AssistantSettings, Binding, createAssistantApi } from "@/context/assistant/api"
-import { AdvisorAvailability, AssistantError, BindingPicker, fieldClass, useAction, useAdvisorChoices } from "./controls"
+import { AdvisorAvailability, AssistantError, BindingPicker, useAction, useAdvisorChoices } from "./controls"
 
 const switches = ["confirmDispatch", "notify", "mute", "hidden"] as const
 const numbers = ["handoffBudget", "maxConcurrent"] as const
+const sectionClass = "min-w-0 gap-3 border! border-border-weak-base! bg-surface-base! p-3! before:hidden"
 type Api = ReturnType<typeof createAssistantApi>
 
 export function AssistantDetails(props: { assistant: Assistant; api: Api }) {
@@ -48,30 +52,34 @@ export function AssistantDetails(props: { assistant: Assistant; api: Api }) {
   })
   return <form class="flex flex-col gap-3" onSubmit={(event) => { event.preventDefault(); if (valid() && dirty()) save() }}>
     <fieldset disabled={action.state.busy} class="flex min-w-0 flex-col gap-3">
-      <label class="flex flex-col gap-1">{t("assistant.name")}
-        <input class={fieldClass} maxLength={40} required value={draft.name ?? props.assistant.name} onInput={(event) => setDraft("name", event.currentTarget.value)} />
-      </label>
-      <BindingPicker label={t("assistant.brain")} choices={choices()} current={(draft.brain ?? props.assistant.brain)?.advisor} onSelect={(id) => {
-        if (id !== "same-as-brain") setDraft("brain", id === props.assistant.brain?.advisor ? undefined : { advisor: id })
-      }} />
-      <BindingPicker label={t("assistant.workAdvisor")} choices={choices()} current={(draft.work ?? props.assistant.work)?.advisor} onSelect={(id) => {
-        if (id !== "same-as-brain") setDraft("work", id === props.assistant.work?.advisor ? undefined : { advisor: id })
-      }} />
-      <AdvisorAvailability loading={advisors.loading} error={advisors()?.error} empty={!choices().length} retry={() => { void refetch() }} />
-      <label class="flex flex-col gap-1">{t("assistant.instructions")}
-        <textarea class={`${fieldClass} min-h-24 resize-y`} maxLength={20000} value={draft.standingInstructions ?? props.assistant.standingInstructions} onInput={(event) => setDraft("standingInstructions", event.currentTarget.value)} />
-      </label>
-      <fieldset class="flex min-w-0 flex-col gap-2 border-t border-border-weak-base pt-2">
-        <legend class="pr-2 text-12-medium text-text-strong">{t("assistant.settings")}</legend>
-        <For each={numbers}>{(key) => <label class="flex items-center justify-between gap-2">
-          {t(`assistant.settings.${key}`)}
-          <input type="number" min="1" max={key === "handoffBudget" ? 512_000 : undefined} step="1" class={`${fieldClass} max-w-28`} value={draft.numbers[key] ?? props.assistant.settings[key]} onInput={(event) => setDraft("numbers", key, event.currentTarget.value)} />
-        </label>}</For>
-        <For each={switches}>{(key) => <label class="flex items-center gap-2">
-          <input type="checkbox" checked={draft.flags[key] ?? props.assistant.settings[key]} onChange={(event) => setDraft("flags", key, event.currentTarget.checked)} />
-          {t(`assistant.settings.${key}`)}
-        </label>}</For>
-      </fieldset>
+      <Card class={sectionClass}>
+        <h2 class="text-13-medium text-text-strong">{t("assistant.profile")}</h2>
+        <TextField label={t("assistant.name")} maxLength={40} required value={draft.name ?? props.assistant.name} onChange={(value) => setDraft("name", value)} />
+        <TextField multiline label={t("assistant.instructions")} class="max-h-48 min-h-20" maxLength={20000} value={draft.standingInstructions ?? props.assistant.standingInstructions ?? ""} onChange={(value) => setDraft("standingInstructions", value)} />
+      </Card>
+      <Card class={sectionClass}>
+        <h2 class="text-13-medium text-text-strong">{t("assistant.advisors")}</h2>
+        <BindingPicker label={t("assistant.brain")} choices={choices()} disabled={action.state.busy} current={(draft.brain ?? props.assistant.brain)?.advisor} onSelect={(id) => {
+          if (id !== "same-as-brain") setDraft("brain", id === props.assistant.brain?.advisor ? undefined : { advisor: id })
+        }} />
+        <BindingPicker label={t("assistant.workAdvisor")} choices={choices()} disabled={action.state.busy} current={(draft.work ?? props.assistant.work)?.advisor} onSelect={(id) => {
+          if (id !== "same-as-brain") setDraft("work", id === props.assistant.work?.advisor ? undefined : { advisor: id })
+        }} />
+        <AdvisorAvailability loading={advisors.loading} error={advisors()?.error} empty={!choices().length} retry={() => { void refetch() }} />
+      </Card>
+      <Card class={sectionClass}>
+        <h2 class="text-13-medium text-text-strong">{t("assistant.settings")}</h2>
+        <For each={numbers}>{(key) => (
+          <TextField label={t(`assistant.settings.${key}`)} type="number" min={1} max={key === "handoffBudget" ? 512_000 : undefined} step={1} value={String(draft.numbers[key] ?? props.assistant.settings[key])} onChange={(value) => setDraft("numbers", key, value)} />
+        )}</For>
+        <div class="flex flex-col gap-2 border-t border-border-weak-base pt-3">
+          <For each={switches}>{(key) => (
+            <Switch class="w-full justify-between" disabled={action.state.busy} checked={draft.flags[key] ?? props.assistant.settings[key]} onChange={(checked) => setDraft("flags", key, checked)}>
+              {t(`assistant.settings.${key}`)}
+            </Switch>
+          )}</For>
+        </div>
+      </Card>
     </fieldset>
     <Show when={action.state.error}><AssistantError error={action.state.error} /></Show>
     <div class="flex items-center gap-2">

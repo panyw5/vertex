@@ -1,5 +1,6 @@
 import { createResource, createSignal, For, Show } from "solid-js"
 import { Button } from "@opencode-ai/ui/button"
+import { Icon } from "@opencode-ai/ui/icon"
 import type { MemoryFile, createAssistantApi } from "@/context/assistant/api"
 import { useLanguage } from "@/context/language"
 import { AssistantError, fieldClass, useAction } from "./controls"
@@ -17,15 +18,18 @@ export function AssistantMemory(props: { id: string; api: Api }) {
     <Show when={files()?.files}>
       {(entries) => <Show when={entries().length} fallback={<p>{t("assistant.emptyMemory")}</p>}>
         <div role="group" aria-label={t("assistant.memoryFile")} class="flex flex-col gap-1">
-          <span class="pb-1 text-12-medium">{t("assistant.memoryFile")}</span>
+          <h2 class="px-2 pb-1 text-13-medium text-text-strong">{t("assistant.memoryFile")}</h2>
           <For each={entries()}>{(entry) => (
             <button
               type="button"
               aria-pressed={path() === entry.path}
-              class="truncate rounded-md px-2 py-1.5 text-left font-mono text-text-base hover:bg-surface-raised-base-hover aria-pressed:bg-surface-inset-base aria-pressed:text-text-strong focus-visible:outline focus-visible:outline-border-focus"
+              class="flex min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-left text-text-base hover:bg-surface-raised-base-hover aria-pressed:bg-surface-raised-base-active aria-pressed:text-text-strong focus-visible:outline focus-visible:outline-border-focus"
               title={entry.path}
               onClick={() => setPath(entry.path)}
-            >{entry.path}</button>
+            >
+              <Icon name="file" size="small" class="shrink-0 text-icon-weak" />
+              <span class="truncate font-mono">{entry.path}</span>
+            </button>
           )}</For>
         </div>
         <Show when={path()} keyed>
@@ -56,11 +60,11 @@ function MemoryEditor(props: { id: string; api: Api; path: string }) {
     <Show when={file.loading}><p role="status">{t("assistant.loadingMemory")}</p></Show>
     <Show when={file()?.error}><AssistantError error={file()?.error} retry={() => { void refetch() }} /></Show>
     <Show when={file()?.ready}>
-      <textarea class={`${fieldClass} min-h-48 resize-y font-mono`} aria-label={props.path} value={draft()} onInput={(event) => setDraft(event.currentTarget.value)} />
+      <textarea class={`${fieldClass} min-h-48 resize-y rounded-lg bg-surface-base font-mono`} aria-label={props.path} value={draft()} onInput={(event) => setDraft(event.currentTarget.value)} />
       <Show when={tooBig()}><p role="alert">{t("assistant.memoryLimit")}</p></Show>
       <Show when={action.state.error}><AssistantError error={action.state.error} /></Show>
       <div class="flex items-center gap-2">
-        <Button variant="primary" disabled={action.state.busy || tooBig() || draft() === saved()} onClick={() => void action.run(async () => {
+        <Button size="small" variant="primary" disabled={action.state.busy || tooBig() || draft() === saved()} onClick={() => void action.run(async () => {
           const content = draft()
           await props.api.saveFile(props.id, props.path, content)
           setSaved(content)

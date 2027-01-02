@@ -1,9 +1,13 @@
-import { createMemo, createResource, createSignal, For, Show } from "solid-js"
-import { useNavigate, useParams } from "@solidjs/router"
+import { createMemo, createResource, For, Show } from "solid-js"
+import { createStore } from "solid-js/store"
+import { useLocation, useNavigate, useParams } from "@solidjs/router"
 import { Button } from "@opencode-ai/ui/button"
+import { Select } from "@opencode-ai/ui/select"
+import { Tag } from "@opencode-ai/ui/tag"
 import { useLanguage } from "@/context/language"
 import { useNotification } from "@/context/notification"
 import { useAssistants } from "@/context/assistant/store"
+import { isPastAssistantSession } from "@/context/assistant/reducers"
 import type { Assistant, createAssistantApi } from "@/context/assistant/api"
 import { SessionGroupHeader, SessionRow, SessionSearchBar } from "../layout/sidebar-items"
 import { GROUP_LABEL_KEYS, sessionGroupBoundaries } from "../layout/helpers"
@@ -21,10 +25,11 @@ export function AssistantSessions(props: {
   const notification = useNotification()
   const store = useAssistants()
   const params = useParams()
+  const location = useLocation()
   const navigate = useNavigate()
   const action = useAction()
-  const [query, setQuery] = createSignal("")
-  const [sort, setSort] = createSignal<TaskSort>("recent")
+  const [filters, setFilters] = createStore({ query: "", sort: "recent" as TaskSort })
+  const sortOptions: TaskSort[] = ["recent", "created"]
   const { limit, loadMore } = createSessionListPagination(() => props.assistant.id)
   const [history, { refetch }] = createResource(
     () => [props.assistant.id, props.assistant.currentSessionID, props.assistant.status === "idle"] as const,
@@ -39,9 +44,24 @@ export function AssistantSessions(props: {
       }
     },
   )
-  const rows = createMemo(() => sessionRows(history.latest?.items ?? [], query(), sort()))
-  const visible = createMemo(() => (query().trim() ? rows() : rows().slice(0, limit())))
+  const rows = createMemo(() => sessionRows(history.latest?.items ?? [], filters.query, filters.sort))
+  const visible = createMemo(() => (filters.query.trim() ? rows() : rows().slice(0, limit())))
   const groups = createMemo(() => sessionGroupBoundaries(visible(), Date.now()))
+  const canRotate = () => !action.state.busy && props.assistant.status === "idle" &&
+    !isPastAssistantSession(props.assistant, params.id ?? "")
+  const rotate = () => {
+    if (!canRotate()) return
+    const { api, assistant } = props
+    const viewed = location.pathname
+    void action.run(async () => {
+      const updated = await api.rotate(assistant.id)
+      if (store.api() !== api) return
+      store.apply({ type: "assistant.updated", properties: { assistant: updated } })
+      if (location.pathname !== viewed || !updated.currentSessionID) return
+      props.onOpen()
+      navigate(assistantSessionHref({ directory: updated.directory, sessionID: updated.currentSessionID }))
+    })
+  }
   const activate = (sessionID: string) =>
     void action.run(async () => {
       const { api, assistant } = props
@@ -59,31 +79,40 @@ export function AssistantSessions(props: {
 
   return (
     <>
-      <div class="flex items-center gap-1">
-        <div class="min-w-0 flex-1 [&_input]:min-w-0">
+      <div class="mb-2 flex items-center gap-2">
+        <div class="min-w-0 flex-1">
           <SessionSearchBar
-            value={query}
+            surface
+            value={() => filters.query}
             placeholder={t("sidebar.search.placeholder")}
             onInput={(value) => {
               console.debug("[assistant-sessions] search", value.length)
-              setQuery(value)
+              setFilters("query", value)
             }}
           />
         </div>
-        <select
-          class="max-w-28 bg-transparent text-text-base"
-          aria-label={t("assistant.sortSessions")}
-          value={sort()}
-          onChange={(event) => {
-            const value = event.currentTarget.value === "created" ? "created" : "recent"
-            console.debug("[assistant-sessions] sort", value)
-            setSort(value)
+        <Select
+          triggerProps={{
+            "aria-label": t("assistant.sortSessions"),
+            // The field trigger defaults to the base font; match the compact search bar next to it.
+            style: { "font-size": "var(--font-size-small)", width: "auto" },
           }}
-        >
-          <option value="recent">{t("assistant.updated")}</option>
-          <option value="created">{t("task.sort.created")}</option>
-        </select>
+          triggerClass="shrink-0"
+          triggerVariant="field"
+          size="small"
+          options={sortOptions}
+          current={filters.sort}
+          label={(value) => t(value === "recent" ? "assistant.updated" : "task.sort.created")}
+          onSelect={(value) => {
+            if (!value) return
+            console.debug("[assistant-sessions] sort", value)
+            setFilters("sort", value)
+          }}
+        />
       </div>
+      <Button type="button" variant="ghost" icon="plus" class="mb-1 w-full justify-start rounded-lg text-text-weak" onClick={rotate} disabled={!canRotate()}>
+        {t("assistant.newSession")}
+      </Button>
       <Show when={action.state.error}>
         <AssistantError error={action.state.error} />
       </Show>
@@ -94,7 +123,7 @@ export function AssistantSessions(props: {
         {(error) => <AssistantError error={error()} retry={() => void refetch()} />}
       </Show>
       <Show when={!history.loading && !history.latest?.error && !rows().length}>
-        <p class="p-2">{t(query().trim() ? "prompt.session.noResults" : "assistant.emptySessionHistory")}</p>
+        <p class="p-2">{t(filters.query.trim() ? "prompt.session.noResults" : "assistant.emptySessionHistory")}</p>
       </Show>
       <For each={visible()}>
         {(item) => {
@@ -107,8 +136,8 @@ export function AssistantSessions(props: {
                 {(group) => <SessionGroupHeader label={t(GROUP_LABEL_KEYS[group()])} />}
               </Show>
               <div
-                class="group flex min-w-0 items-center gap-2 rounded-lg px-2 py-1 hover:bg-surface-raised-base"
-                classList={{ "bg-surface-inset-base": active() }}
+                 class="group flex min-w-0 items-center gap-2 rounded-lg pl-2 pr-3 py-1 transition-colors hover:bg-surface-raised-base-hover [&:has(:focus-visible)]:bg-surface-raised-base-hover"
+                 classList={{ "bg-surface-raised-base-active": active() }}
               >
                 <div class="min-w-0 flex-1 [&_a>div]:min-w-0">
                   <SessionRow
@@ -147,15 +176,17 @@ export function AssistantSessions(props: {
                     </Button>
                   }
                 >
-                  <span class="rounded bg-surface-base px-1.5">{t("assistant.currentSession")}</span>
+                  <Tag class="shrink-0 rounded-full!">{t("assistant.currentSession")}</Tag>
                 </Show>
                 <time
+                  class="shrink-0 whitespace-nowrap text-12-regular tabular-nums text-text-weak"
+                  dateTime={timestamp.toISOString()}
                   classList={{ "group-hover:hidden group-focus-within:hidden": !current() }}
                   title={timestamp.toLocaleString(locale())}
                 >
                   {timestamp.toDateString() === new Date().toDateString()
                     ? timestamp.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" })
-                    : timestamp.toLocaleDateString(locale(), { month: "numeric", day: "numeric" })}
+                     : timestamp.toLocaleDateString(locale(), { month: "short", day: "numeric" })}
                 </time>
               </div>
             </>

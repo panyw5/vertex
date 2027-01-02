@@ -310,12 +310,6 @@ export default function Page() {
   }))
   const assistantDock = () => !!assistantScope() && isDesktop() && !layout.rightPanel.opened()
   const [assistantTab, setAssistantTab] = createSignal("sessions")
-  const showAssistantSessions = () => {
-    console.debug("[assistant-sessions] show", assistant()?.id)
-    setAssistantTab("sessions")
-    if (!isDesktop()) setStore("mobileTab", "changes")
-    else if (layout.rightPanel.opened()) layout.rightPanel.select("none")
-  }
   const assistantPanels = () => (
     <Show when={assistantScope()} keyed>
       {(scope) => <Show when={assistant()}>{(item) => <AssistantSessionPanels tab={assistantTab()} setTab={setAssistantTab} onOpen={() => setStore("mobileTab", "session")} assistant={item()} api={scope.api} />}</Show>}
@@ -3785,7 +3779,7 @@ export default function Page() {
       header={<StatusPopover />}
       identity={
         <Show when={assistantScope()} keyed>
-          {(scope) => <Show when={assistant()}>{(item) => <AssistantSessionHeader showSessions={showAssistantSessions} assistant={item()} api={scope.api} sessionID={params.id ?? ""} />}</Show>}
+          {(scope) => <Show when={assistant()}>{(item) => <AssistantSessionHeader assistant={item()} api={scope.api} sessionID={params.id ?? ""} />}</Show>}
         </Show>
       }
       projectTask={

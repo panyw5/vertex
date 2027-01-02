@@ -1637,11 +1637,13 @@ export const SessionSearchBar = (props: {
   onInput: (value: string) => void
   placeholder: string
   reduced?: boolean
+  surface?: boolean
 }): JSX.Element => (
-  <div data-slot="sidebar-session-search" class="px-3 py-2">
+  <div data-slot="sidebar-session-search" classList={{ "px-3 py-2": !props.surface }}>
     <div
       classList={{
         "flex items-center gap-2 px-2.5 h-8 rounded-lg border border-transparent": true,
+        "bg-surface-base": props.surface,
         "transition-colors focus-within:bg-surface-base focus-within:border-border-weak-base": !props.reduced,
       }}
     >
@@ -1651,7 +1653,9 @@ export const SessionSearchBar = (props: {
         value={props.value()}
         onInput={(e) => props.onInput(e.currentTarget.value)}
         placeholder={props.placeholder}
+        aria-label={props.surface ? props.placeholder : undefined}
         class="flex-1 bg-transparent outline-none text-text-base placeholder:text-text-weak"
+        classList={{ "min-w-0": props.surface }}
         style={{ "font-size": "13px" }}
       />
       <Show when={props.value()}>

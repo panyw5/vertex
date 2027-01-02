@@ -2,6 +2,8 @@ import { Show } from "solid-js"
 import { A } from "@solidjs/router"
 import { base64Encode } from "@opencode-ai/core/util/encode"
 import { Button } from "@opencode-ai/ui/button"
+import { Card, CardActions } from "@opencode-ai/ui/card"
+import { Tag } from "@opencode-ai/ui/tag"
 import { useLanguage } from "@/context/language"
 import { useAssistants } from "@/context/assistant/store"
 import type { AssistantWork, createAssistantApi } from "@/context/assistant/api"
@@ -16,16 +18,16 @@ export function WorkCard(props: { item: AssistantWork; api: ReturnType<typeof cr
     if (props.api === store.api()) store.apply({ type: "assistant.work.updated", properties: { work } })
     await props.reload()
   })
-  return <article class="flex flex-col gap-2 rounded-lg border border-border-weak-base bg-surface-inset-base p-3">
+  return <Card role="article" class="gap-2 border! border-border-weak-base! bg-surface-base! p-3! before:hidden">
     <div class="flex flex-wrap items-center justify-between gap-1 text-12-medium text-text-weak">
       <span>{t("assistant.workSession")}</span>
-      <span>{t(`assistant.workStatus.${props.item.status}`)}</span>
+      <Tag class="rounded-full!">{t(`assistant.workStatus.${props.item.status}`)}</Tag>
     </div>
     <p class="whitespace-pre-wrap break-words text-14-regular text-text-strong">{props.item.task}</p>
     <p class="truncate text-12-regular text-text-weak" title={props.item.directory}>{props.item.directory}</p>
     <Show when={props.item.error}><p class="break-words text-12-regular text-text-base">{props.item.error}</p></Show>
     <Show when={action.state.error}><AssistantError error={action.state.error} /></Show>
-    <div class="flex flex-wrap items-center gap-2">
+    <CardActions class="flex flex-wrap items-center gap-2 empty:hidden">
       <Show when={props.item.status === "waiting_confirm"}>
         <Button variant="primary" size="small" disabled={action.state.busy} onClick={() => update("confirm")}>{t("assistant.confirm")}</Button>
       </Show>
@@ -35,6 +37,6 @@ export function WorkCard(props: { item: AssistantWork; api: ReturnType<typeof cr
       <Show when={props.item.sessionID}>
         {(id) => <A class="rounded px-2 py-1 text-12-medium text-text-interactive-base hover:underline focus-visible:outline focus-visible:outline-border-focus" href={`/${base64Encode(props.item.directory)}/session/${encodeURIComponent(id())}`}>{t("assistant.viewSession")}</A>}
       </Show>
-    </div>
-  </article>
+    </CardActions>
+  </Card>
 }
