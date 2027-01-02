@@ -1264,7 +1264,7 @@ export default function Layout(props: ParentProps) {
     })
   }
 
-  const prefetchSession = (session: Session, priority: "high" | "low" = "low") => {
+  const prefetchSession = (session: Pick<Session, "id" | "directory">, priority: "high" | "low" = "low") => {
     // Session records (especially legacy rows in the shared DB) may persist the
     // `directory` with platform-native separators (e.g. "D:\\chat"), while the
     // rest of the app keys workspaces by the normalized forward-slash form via
@@ -2635,13 +2635,7 @@ export default function Layout(props: ParentProps) {
     store: {
       all: layout.sessionBar.all,
       drafts: layout.sessionBar.drafts,
-      open: (tab) => {
-        if (!tab.parentID && (!tab.server || tab.server === server.regularKey) && assistantForDirectory(tab.directory)?.brain) {
-          layout.sessionBar.openAssistant(tab)
-          return
-        }
-        layout.sessionBar.open(tab.directory, tab.id, tab.title, tab.parentID, tab.server)
-      },
+      open: (tab) => layout.sessionBar.open(tab.directory, tab.id, tab.title, tab.parentID, tab.server),
       closeAll: layout.sessionBar.closeAll,
       openDraft: layout.sessionBar.openDraft,
       closeDraft: layout.sessionBar.closeDraft,
@@ -2662,6 +2656,7 @@ export default function Layout(props: ParentProps) {
       return child.session.find((item) => item.id === tab.id)?.parentID
     },
     prepare: prepareSessionTabsTarget,
+    prefetch: (session) => prefetchSession(session, "high"),
     // A warm route can commit its timeline and controls in the same paint.
     yieldPaint(target) {
       if (target.type === "session" && views.status(target.directory, target.id) !== "cold") return

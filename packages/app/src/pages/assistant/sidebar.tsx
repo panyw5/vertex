@@ -1,5 +1,7 @@
 import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
-import { A, useLocation } from "@solidjs/router"
+import { useParams } from "@solidjs/router"
+import { decode64 } from "@/utils/base64"
+import { useOpenAssistant } from "./open"
 import { useDialog } from "@opencode-ai/ui/context/dialog"
 import { Icon } from "@opencode-ai/ui/icon"
 import { IconButton } from "@opencode-ai/ui/icon-button"
@@ -9,7 +11,7 @@ import { useLayout } from "@/context/layout"
 import { useAssistants } from "@/context/assistant/store"
 import type { Assistant } from "@/context/assistant/api"
 import { RailTooltip } from "../layout/rail-tooltip"
-import { AssistantError } from "./controls"
+import { AssistantError, useAction } from "./controls"
 import { CreateAssistantDialog } from "./create-dialog"
 
 export function AssistantAvatar(props: { assistant: Assistant; large?: boolean }) {
@@ -38,7 +40,9 @@ export function AssistantRailEntry(props: { mobile?: boolean }) {
   const store = useAssistants()
   const dialog = useDialog()
   const layout = useLayout()
-  const location = useLocation()
+  const params = useParams()
+  const open = useOpenAssistant()
+  const action = useAction()
   const primary = createMemo(() => store.state.list.some((assistant) => assistant.primary))
   const assistants = createMemo(() =>
     store.state.list
@@ -54,7 +58,7 @@ export function AssistantRailEntry(props: { mobile?: boolean }) {
   }
   const create = (primary: boolean) => {
     select()
-    dialog.show(() => <CreateAssistantDialog primary={primary} />)
+    dialog.show(() => <CreateAssistantDialog primary={primary} onOpen={open} />)
   }
 
   return (
@@ -70,7 +74,7 @@ export function AssistantRailEntry(props: { mobile?: boolean }) {
           size: "large",
           "data-action": "assistant-open",
           "aria-label": t("assistant.title"),
-          classList: { "bg-surface-base-active": location.pathname.startsWith("/assistant/") },
+          classList: { "bg-surface-base-active": layout.assistantPanel.enabled() },
         }}
       >
         <div
@@ -79,7 +83,7 @@ export function AssistantRailEntry(props: { mobile?: boolean }) {
         >
           <Switch>
             <Match when={store.state.error}>
-              <AssistantError error={store.state.error} retry={store.refresh}>
+              <AssistantError error={store.state.error} retry={store.retryRoster}>
                 {t("assistant.unavailable")}
               </AssistantError>
             </Match>
@@ -97,21 +101,25 @@ export function AssistantRailEntry(props: { mobile?: boolean }) {
             <Match when={primary()}>
               <For each={assistants()}>
                 {(assistant) => (
-                  <A
-                    href={`/assistant/${encodeURIComponent(assistant.id)}`}
-                    end
-                    activeClass="bg-surface-base-active"
+                  <button
+                    type="button"
+                    disabled={action.state.busy}
+                    classList={{ "bg-surface-base-active": decode64(params.dir) === assistant.directory }}
                     class={rowClass}
-                    onClick={select}
+                    onClick={() => void action.run(async () => {
+                      await open(assistant)
+                      select()
+                    })}
                   >
                     <AssistantAvatar assistant={assistant} />
                     <span class="min-w-0 flex-1 truncate text-left text-14-regular">{assistant.name}</span>
                     <Show when={assistant.primary}>
                       <span class="shrink-0 text-11-regular text-text-weak">{t("assistant.primary")}</span>
                     </Show>
-                  </A>
+                  </button>
                 )}
               </For>
+              <Show when={action.state.error}><AssistantError error={action.state.error} /></Show>
               <button type="button" class={rowClass} onClick={() => create(false)}>
                 <Icon name="plus-small" class="size-5 shrink-0" />
                 <span class="flex-1 text-left text-14-regular">{t("assistant.new")}</span>

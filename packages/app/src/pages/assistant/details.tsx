@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createSignal, on } from "solid-js"
+import { For, Show, createEffect, createMemo, createSignal, on } from "solid-js"
 import { createStore } from "solid-js/store"
 import { Button } from "@opencode-ai/ui/button"
 import { Card } from "@opencode-ai/ui/card"
@@ -15,21 +15,26 @@ const sectionClass = "min-w-0 gap-3 border! border-border-weak-base! bg-surface-
 type Api = ReturnType<typeof createAssistantApi>
 
 export function AssistantDetails(props: { assistant: Assistant; api: Api }) {
+  const scope = createMemo(() => ({ id: props.assistant.id, api: props.api }))
+  return <Show when={scope()} keyed>{({ api }) => <DetailsForm assistant={props.assistant} api={api} />}</Show>
+}
+
+function DetailsForm(props: { assistant: Assistant; api: Api }) {
   const { t } = useLanguage()
   const store = useAssistants()
   const action = useAction()
   const [confirmDelete, setConfirmDelete] = createSignal(false)
   const remove = () => void action.run(async () => {
-    const id = props.assistant.id
-    await props.api.delete(id)
-    if (store.api() === props.api) store.apply({ type: "assistant.deleted", properties: { id } })
+    const { assistant: { id }, api } = props
+    await api.delete(id)
+    if (store.api() === api) store.apply({ type: "assistant.deleted", properties: { id } })
   })
-  const [advisors, { refetch }] = useAdvisorChoices()
+  const advisors = useAdvisorChoices()
   const [draft, setDraft] = createStore<{
     name?: string; brain?: Binding; work?: Binding; standingInstructions?: string;
     flags: Partial<AssistantSettings>; numbers: Partial<Record<(typeof numbers)[number], string>>
   }>({ flags: {}, numbers: {} })
-  const choices = () => advisors()?.choices ?? []
+  const choices = () => advisors.state().value ?? []
   const valid = () => numbers.every((key) => {
     const value = draft.numbers[key]
     if (value === undefined) return true
@@ -39,16 +44,18 @@ export function AssistantDetails(props: { assistant: Assistant; api: Api }) {
   const dirty = () => draft.name !== undefined || draft.brain || draft.work || draft.standingInstructions !== undefined
     || Object.keys(draft.flags).length || Object.keys(draft.numbers).length
   createEffect(on(dirty, (changed) => { if (changed) action.clearSaved() }))
-  const save = () => void action.run(async () => {
+  const save = () => void action.run(async (isActive) => {
+    const { assistant: { id }, api } = props
     const settings: Partial<AssistantSettings> = { ...draft.flags }
     for (const key of numbers) if (draft.numbers[key] !== undefined) settings[key] = Number(draft.numbers[key])
     const patch: AssistantPatch = {
       name: draft.name?.trim(), brain: draft.brain, work: draft.work, standingInstructions: draft.standingInstructions,
       settings: Object.keys(settings).length ? settings : undefined,
     }
-    const assistant = await props.api.patch(props.assistant.id, patch)
-    if (store.api() === props.api) store.apply({ type: "assistant.updated", properties: { assistant } })
-    setDraft({ name: undefined, brain: undefined, work: undefined, standingInstructions: undefined, flags: {}, numbers: {} })
+    const assistant = await api.patch(id, patch)
+    if (store.api() !== api) return
+    store.apply({ type: "assistant.updated", properties: { assistant } })
+    if (isActive()) setDraft({ name: undefined, brain: undefined, work: undefined, standingInstructions: undefined, flags: {}, numbers: {} })
   })
   return <form class="flex flex-col gap-3" onSubmit={(event) => { event.preventDefault(); if (valid() && dirty()) save() }}>
     <fieldset disabled={action.state.busy} class="flex min-w-0 flex-col gap-3">
@@ -65,7 +72,7 @@ export function AssistantDetails(props: { assistant: Assistant; api: Api }) {
         <BindingPicker label={t("assistant.workAdvisor")} choices={choices()} disabled={action.state.busy} current={(draft.work ?? props.assistant.work)?.advisor} onSelect={(id) => {
           if (id !== "same-as-brain") setDraft("work", id === props.assistant.work?.advisor ? undefined : { advisor: id })
         }} />
-        <AdvisorAvailability loading={advisors.loading} error={advisors()?.error} empty={!choices().length} retry={() => { void refetch() }} />
+        <AdvisorAvailability loading={advisors.state().loading} error={advisors.state().error} empty={!choices().length} retry={advisors.retry} />
       </Card>
       <Card class={sectionClass}>
         <h2 class="text-13-medium text-text-strong">{t("assistant.settings")}</h2>

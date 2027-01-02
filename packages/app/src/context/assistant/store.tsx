@@ -1,4 +1,4 @@
-import { createContext, createEffect, createMemo, onCleanup, useContext, type ParentProps } from "solid-js"
+import { createContext, createEffect, createMemo, on, onCleanup, useContext, type ParentProps } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
 import { useGlobalSDK } from "@/context/global-sdk"
 import { useLanguage } from "@/context/language"
@@ -6,7 +6,7 @@ import { usePlatform } from "@/context/platform"
 import { ServerConnection, useServer } from "@/context/server"
 import { mainDomain } from "@/context/server/routing"
 import { createSdkForServer } from "@/utils/server"
-import { createAssistantApi, type Assistant, type AssistantBusEvent, type AssistantWork } from "./api"
+import { createAssistantApi, type Assistant, type AssistantBusEvent, type AssistantSession, type AssistantWork } from "./api"
 import { mergeWork, updateAssistants } from "./reducers"
 
 type Listener = (event: AssistantBusEvent) => void
@@ -36,16 +36,18 @@ function createAssistantStore() {
 
   const [state, setState] = createStore<{ list: Assistant[]; loading: boolean; error?: unknown }>({ list: [], loading: true })
   const listeners = new Set<Listener>()
+  const [histories, setHistories] = createStore<Record<string, AssistantSession[] | undefined>>({})
   let inflight: AssistantBusEvent[] | undefined
   let version = 0
   const apply: Listener = (event) => {
+    if (event.type === "assistant.deleted") setHistories(event.properties.id, undefined)
     if (event.type === "assistant.updated" || event.type === "assistant.deleted") {
       inflight?.push(event)
       setState("list", (list) => reconcile(updateAssistants(list, event))(list))
     }
     for (const listener of listeners) listener(event)
   }
-  const refresh = async () => {
+  const loadRoster = async () => {
     const client = api()
     const request = ++version
     const events: AssistantBusEvent[] = []
@@ -64,21 +66,22 @@ function createAssistantStore() {
       }
     }
   }
-  createEffect(() => {
-    api()
+  createEffect(on(api, () => {
+    setHistories(reconcile({}))
     setState("list", [])
-    void refresh()
+    void loadRoster()
     onCleanup(() => { version++; inflight = undefined })
-  })
+  }))
   onCleanup(sdk.listenAll(({ domain, details }) => {
     if (domain !== mainDomain || !api()) return
     if (busTypes.has(details.type)) apply(details as unknown as AssistantBusEvent)
   }))
-  const onReload = () => { void refresh() }
-  window.addEventListener("opencode:backend-reloaded", onReload)
-  onCleanup(() => window.removeEventListener("opencode:backend-reloaded", onReload))
   return {
-    state, api, sessionClient, refresh, apply,
+    state, api, sessionClient, retryRoster: loadRoster, apply,
+    histories,
+    rememberSessions(id: string, items: AssistantSession[]) {
+      setHistories(id, reconcile(items, { key: "sessionID" }))
+    },
     listen(listener: Listener) {
       listeners.add(listener)
       return () => { listeners.delete(listener) }

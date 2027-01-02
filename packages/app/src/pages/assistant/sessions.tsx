@@ -1,20 +1,20 @@
-import { createMemo, createResource, For, Show } from "solid-js"
+import { createEffect, createMemo, For, on, onCleanup, Show } from "solid-js"
 import { createStore } from "solid-js/store"
-import { useLocation, useNavigate, useParams } from "@solidjs/router"
+import { useLocation, useParams } from "@solidjs/router"
+import { useSessionTabs } from "@/context/session-tabs"
 import { Button } from "@opencode-ai/ui/button"
 import { Select } from "@opencode-ai/ui/select"
 import { Tag } from "@opencode-ai/ui/tag"
 import { useLanguage } from "@/context/language"
 import { useNotification } from "@/context/notification"
 import { useAssistants } from "@/context/assistant/store"
-import { isPastAssistantSession } from "@/context/assistant/reducers"
 import type { Assistant, createAssistantApi } from "@/context/assistant/api"
 import { SessionGroupHeader, SessionRow, SessionSearchBar } from "../layout/sidebar-items"
 import { GROUP_LABEL_KEYS, sessionGroupBoundaries } from "../layout/helpers"
 import { createSessionListPagination } from "../layout/session-list-pagination"
 import type { TaskSort } from "../layout/task-sort"
 import { AssistantError, useAction } from "./controls"
-import { assistantSessionHref, sessionRows } from "./session-list"
+import { sessionRows } from "./session-list"
 
 export function AssistantSessions(props: {
   assistant: Assistant
@@ -26,44 +26,55 @@ export function AssistantSessions(props: {
   const store = useAssistants()
   const params = useParams()
   const location = useLocation()
-  const navigate = useNavigate()
+  const tabs = useSessionTabs()
   const action = useAction()
   const [filters, setFilters] = createStore({ query: "", sort: "recent" as TaskSort })
   const sortOptions: TaskSort[] = ["recent", "created"]
   const { limit, loadMore } = createSessionListPagination(() => props.assistant.id)
-  const [history, { refetch }] = createResource(
-    () => [props.assistant.id, props.assistant.currentSessionID, props.assistant.status === "idle"] as const,
-    async ([id]) => {
-      try {
-        const items = await props.api.sessions(id)
-        console.debug("[assistant-sessions] loaded", id, items.length)
-        return { items, error: undefined }
-      } catch (error) {
-        console.debug("[assistant-sessions] load failed", id, error)
-        return { items: [], error }
-      }
-    },
-  )
-  const rows = createMemo(() => sessionRows(history.latest?.items ?? [], filters.query, filters.sort))
+  const [history, setHistory] = createStore({ loading: true, error: undefined as unknown })
+  const items = () => store.histories[props.assistant.id] ?? []
+  let request = 0
+  onCleanup(() => { request++ })
+  const load = async () => {
+    const token = ++request
+    const { api, assistant: { id } } = props
+    setHistory({ loading: true, error: undefined })
+    try {
+      const items = await api.sessions(id)
+      if (token !== request || store.api() !== api) return
+      store.rememberSessions(id, items)
+      console.debug("[assistant-sessions] loaded", id, items.length)
+    } catch (error) {
+      if (token === request) setHistory("error", error)
+    } finally {
+      if (token === request) setHistory("loading", false)
+    }
+  }
+  createEffect(on([() => props.assistant.currentSessionID, () => props.assistant.status === "idle"],
+    ([, idle], previous) => { if (idle || !previous) void load() }))
+  const rows = createMemo(() => sessionRows(items(), filters.query, filters.sort))
   const visible = createMemo(() => (filters.query.trim() ? rows() : rows().slice(0, limit())))
   const groups = createMemo(() => sessionGroupBoundaries(visible(), Date.now()))
-  const canRotate = () => !action.state.busy && props.assistant.status === "idle" &&
-    !isPastAssistantSession(props.assistant, params.id ?? "")
+  const canRotate = () => !action.state.busy && props.assistant.status === "idle"
+  const open = (id: string) => {
+    props.onOpen()
+    return tabs.activate({ type: "session", directory: props.assistant.directory, id })
+  }
   const rotate = () => {
     if (!canRotate()) return
     const { api, assistant } = props
     const viewed = location.pathname
-    void action.run(async () => {
+    void action.run(async (active) => {
+      console.debug("[assistant-sessions] new", assistant.id)
       const updated = await api.rotate(assistant.id)
       if (store.api() !== api) return
       store.apply({ type: "assistant.updated", properties: { assistant: updated } })
-      if (location.pathname !== viewed || !updated.currentSessionID) return
-      props.onOpen()
-      navigate(assistantSessionHref({ directory: updated.directory, sessionID: updated.currentSessionID }))
+      if (!active() || location.pathname !== viewed || !updated.currentSessionID) return
+      await open(updated.currentSessionID)
     })
   }
   const activate = (sessionID: string) =>
-    void action.run(async () => {
+    void action.run(async (active) => {
       const { api, assistant } = props
       const viewed = params.id
       if (assistant.status !== "idle") return
@@ -72,9 +83,7 @@ export function AssistantSessions(props: {
       if (store.api() !== api) return
       store.apply({ type: "assistant.updated", properties: { assistant: updated } })
       console.debug("[assistant-sessions] activated", sessionID)
-      if (params.id !== viewed) return
-      props.onOpen()
-      navigate(assistantSessionHref({ directory: updated.directory, sessionID }))
+      if (active() && params.id === viewed) await open(sessionID)
     })
 
   return (
@@ -116,13 +125,13 @@ export function AssistantSessions(props: {
       <Show when={action.state.error}>
         <AssistantError error={action.state.error} />
       </Show>
-      <Show when={history.loading && !history.latest}>
+      <Show when={history.loading && !items().length}>
         <p role="status">{t("assistant.loading")}</p>
       </Show>
-      <Show when={history.latest?.error}>
-        {(error) => <AssistantError error={error()} retry={() => void refetch()} />}
+      <Show when={history.error}>
+        {(error) => <AssistantError error={error()} retry={load} />}
       </Show>
-      <Show when={!history.loading && !history.latest?.error && !rows().length}>
+      <Show when={!history.loading && !history.error && !rows().length}>
         <p class="p-2">{t(filters.query.trim() ? "prompt.session.noResults" : "assistant.emptySessionHistory")}</p>
       </Show>
       <For each={visible()}>
@@ -130,6 +139,7 @@ export function AssistantSessions(props: {
           const timestamp = new Date(item.time.updated)
           const current = () => item.id === props.assistant.currentSessionID
           const active = () => item.id === params.id
+          const warm = () => !active() && tabs.prefetch?.({ directory: props.assistant.directory, id: item.id })
           return (
             <>
               <Show when={groups().get(item.id)}>
@@ -150,15 +160,16 @@ export function AssistantSessions(props: {
                         item.preview ||
                         t("assistant.sessionGeneration", { generation: item.generation }),
                     }}
-                    href={assistantSessionHref({ directory: props.assistant.directory, sessionID: item.id })}
+                    warmFocus={warm}
+                    warmPress={warm}
                     active={active()}
                     isWorking={() => current() && props.assistant.status === "replying"}
                     hasPermissions={() => current() && props.assistant.status === "waiting"}
                     hasError={() => notification.session.unseenHasError(item.id)}
                     unseenCount={() => notification.session.unseenCount(item.id)}
-                    onOpen={() => {
-                      console.debug("[assistant-sessions] open", item.id)
-                      props.onOpen()
+                    onOpen={(event) => {
+                      event.preventDefault()
+                      void open(item.id)
                     }}
                   />
                 </div>

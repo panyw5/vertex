@@ -458,7 +458,7 @@ const isPlainPrimaryPointer = (event: PointerEvent) => event.isPrimary && isPlai
 export const SessionRow = (props: {
   session: Pick<Session, "id" | "directory" | "title"> & { channel?: { advisor: string } }
   href?: string
-  onOpen?: () => void
+  onOpen?: (event: MouseEvent) => void
   mobile?: boolean
   dense?: boolean
   isFork?: boolean
@@ -531,7 +531,7 @@ export const SessionRow = (props: {
       onClick={(event) => {
         if (isPlainPrimaryMouse(event)) {
           ensureSessionProfile(props.session.id, "click")
-          props.onOpen?.()
+          props.onOpen?.(event)
           props.select?.()
         }
       }}

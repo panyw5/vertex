@@ -19,8 +19,7 @@ import { decode64 } from "@/utils/base64"
 import { same } from "@/utils/same"
 import { mainDomain } from "@/context/server/routing"
 import { sameWorkspacePath, workspaceKey, workspacePathContext } from "@/pages/layout/helpers"
-import { sessionTabOnServer, sessionTabServer } from "./session-tab-owner"
-import { retargetAssistantTab } from "./assistant/session-tab"
+import { sessionTabServer } from "./session-tab-owner"
 import { createScrollPersistence, type SessionScroll } from "./layout-scroll"
 import { useLanguage } from "@/context/language"
 import { createPathHelpers } from "./file/path"
@@ -1018,23 +1017,6 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
       sessionBar: {
         all: createMemo(() => store.sessionBar?.all ?? []),
         drafts: createMemo(() => store.sessionBar?.drafts ?? []),
-        openAssistant(tab: SessionBarTab) {
-          const stamp = tab.server ?? server.regularKey
-          const target = { ...tab, server: stamp }
-          setStore("sessionBar", "all", (prev) => {
-            const current = prev ?? []
-            const replacement = retargetAssistantTab(current, target, (item) =>
-              sessionTabOnServer(sessionTabServer(item, server.projects.buckets()), stamp),
-            )
-            if (replacement) {
-              console.debug(`[assistant-tab] replace from=${replacement.stale.map((item) => item.id).join(",")} to=${target.id}`)
-              return replacement.tabs
-            }
-            const next = openSessionBarTab(current, target)
-            console.debug(`[assistant-tab] ${current.some((item) => item.id === target.id) ? "focus" : "open"} session=${target.id}`)
-            return next
-          })
-        },
         /** Open (or focus) a session tab. Session IDs are globally unique. */
         open(directory: string, id: string, title?: string, parentID?: string | null, owner?: string) {
           const stamp = owner ?? currentTabServer()

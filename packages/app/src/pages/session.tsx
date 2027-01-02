@@ -109,6 +109,7 @@ import { SessionSidePanel } from "@/pages/session/session-side-panel"
 import { AssistantPastSessionNotice, AssistantSessionPanels } from "@/pages/assistant/session-extras"
 import { isPastAssistantSession } from "@/context/assistant/reducers"
 import { useAssistants } from "@/context/assistant/store"
+import { useOpenAssistant } from "@/pages/assistant/open"
 import { SessionUserMessageRail, type SessionUserMessageEntry } from "@/pages/session/session-user-message-rail"
 import { EmptyForkNotice } from "@/components/session-graph/empty-fork-notice"
 import { ForkMap } from "@/components/session-graph/fork-map"
@@ -289,6 +290,7 @@ export default function Page() {
   const desktopWidePanelOpen = createMemo(() => isDesktop() && layout.rightPanel.wide())
   // Use the same geometry as the sidebar so a newly added panel cannot overflow the workspace.
   const assistants = useAssistants()
+  const openAssistant = useOpenAssistant()
   const assistant = createMemo(() => params.id ? assistants.state.list.find((item) => item.directory === sdk.directory) : undefined)
   const assistantScope = createMemo(() => {
     const item = assistant()
@@ -305,7 +307,9 @@ export default function Page() {
     const entry = event.properties.event
     if (item?.id !== event.properties.assistantID || entry.sessionID !== params.id || entry.kind !== "notice") return
     if (entry.data && typeof entry.data === "object" && "reason" in entry.data && entry.data.reason === "resume-impossible") {
-      navigate(`/assistant/${encodeURIComponent(item.id)}`, { replace: true })
+      void openAssistant(item, { replace: true, recover: true }).catch((error) =>
+        showToast({ variant: "error", title: language.t("assistant.loadFailed"), description: String(error) }),
+      )
     }
   }))
   const assistantDock = () => !!assistantScope() && isDesktop() && layout.assistantPanel.opened()

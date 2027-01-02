@@ -1,9 +1,8 @@
-import { createResource, Show, type ParentProps } from "solid-js"
+import { createEffect, createSignal, on, onCleanup, Show, type ParentProps } from "solid-js"
 import { createStore } from "solid-js/store"
 import { Select } from "@opencode-ai/ui/select"
 import { Button } from "@opencode-ai/ui/button"
-import { AgentBrandChip } from "@/components/agent-brand-chip"
-import { CHANNEL_LABELS, loadLocalAgentToggles, readyChannels } from "@/components/session-channel-picker"
+import { CHANNEL_LABELS, ChannelIcon, loadLocalAgentToggles, readyChannels } from "@/components/session-channel-picker"
 import { useAssistants } from "@/context/assistant/store"
 import type { Binding } from "@/context/assistant/api"
 import { useLanguage } from "@/context/language"
@@ -28,34 +27,56 @@ export function AssistantError(props: ParentProps<{ error: unknown; retry?: () =
 
 export function useAction() {
   const [state, set] = createStore({ busy: false, error: undefined as unknown, saved: false })
-  const run = async (action: () => Promise<void>) => {
-    if (state.busy) return
+  let active = true
+  onCleanup(() => { active = false })
+  const run = async (action: (isActive: () => boolean) => Promise<void>) => {
+    if (!active || state.busy) return
     set({ busy: true, error: undefined, saved: false })
     try {
-      await action()
-      set("saved", true)
+      await action(() => active)
+      if (active) set("saved", true)
     } catch (error) {
-      set("error", error)
+      if (active) set("error", error)
     } finally {
-      set("busy", false)
+      if (active) set("busy", false)
     }
   }
   return { state, run, clearSaved: () => set("saved", false) }
 }
 
+export function useLocalRequest<Key, Value>(source: () => Key | undefined, load: (key: Key) => Promise<Value>) {
+  const [state, setState] = createSignal<{ loading: boolean; value?: Value; error?: unknown }>({ loading: true })
+  let version = 0
+  let disposed = false
+  onCleanup(() => { disposed = true })
+
+  const request = async (key: Key | undefined) => {
+    if (disposed) return
+    const id = ++version
+    const current = () => !disposed && id === version && source() === key
+    setState({ loading: key !== undefined })
+    if (key === undefined) return
+    try {
+      const value = await load(key)
+      if (current()) setState({ loading: false, value })
+    } catch (error) {
+      if (current()) setState({ loading: false, error })
+    }
+  }
+
+  createEffect(on(source, (key) => { void request(key) }))
+  return { state, retry: () => { void request(source()) } }
+}
+
 export function useAdvisorChoices() {
   const store = useAssistants()
   const platform = usePlatform()
-  return createResource(store.api, async () => {
-    try {
-      const [config, toggles] = await Promise.all([
-        store.sessionClient().global.config.get({ throwOnError: true }),
-        loadLocalAgentToggles(platform.cliAgents),
-      ])
-      return { choices: readyChannels(config.data, toggles), error: undefined }
-    } catch (error) {
-      return { choices: [], error }
-    }
+  return useLocalRequest(store.api, async () => {
+    const [config, toggles] = await Promise.all([
+      store.sessionClient().global.config.get({ throwOnError: true }),
+      loadLocalAgentToggles(platform.cliAgents),
+    ])
+    return readyChannels(config.data, toggles)
   })
 }
 
@@ -71,7 +92,14 @@ export function BindingPicker(props: {
   const { t } = useLanguage()
   const options = () => props.same ? [{ id: "same-as-brain", label: t("assistant.sameBrain") } as Choice, ...props.choices] : props.choices
   const current = () => options().find((choice) => choice.id === props.current)
-  const render = (choice: Choice) => choice.id === "same-as-brain" ? choice.label : <AgentBrandChip name={choice.id} label={choice.label} />
+  const render = (choice: Choice) => (
+    <span class="flex min-w-0 items-center gap-2">
+      <Show when={choice.id !== "same-as-brain"}>
+        <ChannelIcon id={choice.id} class="size-4 shrink-0" />
+      </Show>
+      <span class="truncate">{choice.label}</span>
+    </span>
+  )
   return (
     <div class="flex min-w-0 flex-col gap-1">
       <span class="text-12-medium text-text-base">{props.label}</span>
@@ -79,6 +107,9 @@ export function BindingPicker(props: {
         aria-label={props.label}
         triggerProps={{ "aria-label": props.label }}
         triggerVariant="field"
+        contentStyle={{
+          "--select-list-max-height": "max(0px, min(55dvh, calc(var(--kb-popper-content-available-height, 100dvh - 24px) - 14px)))",
+        }}
         options={options()}
         current={current()}
         disabled={props.disabled || options().length === 0}

@@ -129,6 +129,7 @@ export type SessionTabsPorts = {
   route(): SessionTabsRoute
   parentID(tab: SessionBarTab): string | undefined
   prepare(target: SessionTabsTarget): Promise<void>
+  prefetch?(session: Pick<SessionBarTab, "directory" | "id">): void
   yieldPaint?(target: SessionTabsTarget): Promise<void> | undefined
   navigate(target: SessionTabsTarget, options?: { replace?: boolean; source?: SessionTabsNavigationSource }): void
   cool(tabs: SessionBarTab[]): void
@@ -150,6 +151,7 @@ export type SessionTabsCoordinator = {
     source: "button" | "keybind" | "menu" | "slash" | "palette" | "status" | "deep-link" | "project-index",
   ): SessionBarDraft
   activate(target: SessionTabsTarget, options?: { replace?: boolean }): Promise<SessionTabsActivationResult>
+  prefetch?(session: Pick<SessionBarTab, "directory" | "id">): void
   pages(): Partial<Record<PageTabKind, PageTabEntry>>
   pageTab(kind: PageTabKind): PageTabEntry | undefined
   openPage(kind: PageTabKind): Promise<SessionTabsActivationResult>
@@ -766,6 +768,7 @@ export function createSessionTabsCoordinator(ports: SessionTabsPorts): SessionTa
       }
       return ok
     },
+    prefetch: ports.prefetch,
     async activate(target, options) {
       if (target.type === "home" || target.type === "project-tasks" || target.type === "scheduled" || target.type === "config") {
         supersedePending(`activate-page:${target.type}`, (handoff) => handoff.type === "page" && handoff.kind === target.type)

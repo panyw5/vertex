@@ -1465,6 +1465,15 @@ function SessionTab(props: {
     if (!raw) return language.t("session.tab.session")
     return cleanTitle(raw)
   })
+  const assistants = useAssistants()
+  const tabLabel = () => {
+    const assistant = props.assistant
+    if (!assistant) return title()
+    const entry = assistants.histories[assistant.id]?.find((item) => item.sessionID === props.tab.id)
+    if (!entry) return assistant.name
+    const summary = entry.title !== assistant.name && entry.title || entry.preview || language.t("assistant.sessionGeneration", { generation: entry.generation })
+    return `${assistant.name} · ${summary}`
+  }
 
   // Keep persisted tab metadata fresh so labels and parent grouping are available
   // immediately after a restart, before project sessions finish loading.
@@ -1681,7 +1690,7 @@ function SessionTab(props: {
           <SessionTabBrand advisor={props.advisor} assistant={!!props.assistant} />
         </span>
         <span class="min-w-0 flex-1 truncate" title={props.assistant ? title() : undefined}>
-          {props.assistant?.name ?? title()}
+          {tabLabel()}
         </span>
         <Show when={busy()}>
           <span

@@ -9,14 +9,13 @@ import { useAssistants } from "@/context/assistant/store"
 import type { AssistantWork, createAssistantApi } from "@/context/assistant/api"
 import { AssistantError, useAction } from "./controls"
 
-export function WorkCard(props: { item: AssistantWork; api: ReturnType<typeof createAssistantApi>; reload: () => Promise<void> }) {
+export function WorkCard(props: { item: AssistantWork; api: ReturnType<typeof createAssistantApi> }) {
   const { t } = useLanguage()
   const store = useAssistants()
   const action = useAction()
   const update = (kind: "confirm" | "cancel") => void action.run(async () => {
     const work = await props.api[kind](props.item.assistantID, props.item.id)
     if (props.api === store.api()) store.apply({ type: "assistant.work.updated", properties: { work } })
-    await props.reload()
   })
   return <Card role="article" class="gap-2 border! border-border-weak-base! bg-surface-base! p-3! before:hidden">
     <div class="flex flex-wrap items-center justify-between gap-1 text-12-medium text-text-weak">
