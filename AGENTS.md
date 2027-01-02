@@ -50,6 +50,8 @@ The user can remap any command in Settings, and this machine has (e.g. `session.
   ```
   bun packages/desktop/scripts/cdp.ts eval 'window.api.storeGet("default.dat", "settings.v3").then(v => JSON.parse(v).keybinds)'
   ```
+  Without a running app, read the store file directly: `~/Library/Application Support/io.github.panyw5.vertex/default.dat` (installed app) or `io.github.panyw5.vertex.dev/default.dat` (dev app), key `settings.v3` → `keybinds`.
+- A value of `"none"` means the command is deliberately unbound (this machine unbinds e.g. `prompt.focus`, `agent.cycle`, `common.goBack`).
 - Desktop persistence goes through the Electron IPC bridge (`window.api.storeGet/storeKeys`), NOT localStorage — localStorage is a dead end.
 - TRAP: the persisted command catalog (`command.catalog.v1`, stored in `opencode.global.dat`, not `default.dat`) lists DEFAULT keybinds only, never user overrides. Do not trust it for actual bindings.
 - A remapped- or unbound-command keypress dispatches nothing and logs nothing; `mod+x` defaults may legitimately do nothing.
