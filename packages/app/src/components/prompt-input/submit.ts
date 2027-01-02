@@ -1100,6 +1100,25 @@ export function createPromptSubmit(input: PromptSubmitInput) {
             )
           }
         }
+        if (!session && !isNewSession && params.id) {
+          diagnose("session-info-fetch-start", { sessionID: params.id, directory: sessionDirectory })
+          const loaded = await globalSync.session.info.ensure(sessionDirectory, params.id).catch((err) => {
+            console.warn(
+              `[prompt-submit] fallback session.info.ensure failed session=${params.id} directory=${sessionDirectory} err=${errorMessage(err)}`,
+            )
+            return undefined
+          })
+          if (!source.connected()) return
+          diagnose("session-info-fetch-end", {
+            sessionID: loaded?.id,
+            directory: sessionDirectory,
+            advisor: loaded?.channel?.advisor,
+          })
+          if (loaded) {
+            session = loaded
+            createdSession = loaded
+          }
+        }
         if (!session) {
           diagnose("skip", { reason: "missing-session" })
           if (early) throw new Error(language.t("prompt.toast.sessionCreateFailed.title"))
@@ -1110,15 +1129,22 @@ export function createPromptSubmit(input: PromptSubmitInput) {
           return
         }
 
-        const send = (session: { id: string }) => {
+        const send = (session: { id: string; channel?: Session["channel"] }) => {
           const target = isNewSession ? { dir: base64Encode(sessionDirectory), id: session.id } : submittedScope
           const isCurrentSubmission = () => source.visible() ||
             (isNewSession && source.connected() && params.id === session.id && sdk.directory === sessionDirectory)
-          const model = {
-            modelID: currentModel.id,
-            providerID: currentModel.provider.id,
-          }
-          const agent = currentAgent.name
+          const resolvedChannel = activeChannel ?? session.channel
+          const model = resolvedChannel
+            ? {
+                modelID: resolvedChannel.model ?? "default",
+                providerID: `external-${resolvedChannel.advisor}`,
+              }
+            : {
+                modelID: currentModel.id,
+                providerID: currentModel.provider.id,
+              }
+          const agent = resolvedChannel ? resolvedChannel.advisor : currentAgent.name
+          const resolvedVariant = resolvedChannel ? undefined : variant
           // The draft carries exactly the chips this route sends (see carriedAttachments).
           const carried = carriedAttachments(captured, route)
           const draft: FollowupDraft = {
@@ -1128,9 +1154,9 @@ export function createPromptSubmit(input: PromptSubmitInput) {
             context: carried.context,
             agent,
             model,
-            variant,
+            variant: resolvedVariant,
             gptProBackground,
-            ...(activeChannel ? { channel: { advisor: activeChannel.advisor } } : {}),
+            ...(resolvedChannel ? { channel: { advisor: resolvedChannel.advisor } } : {}),
           }
 
           const clearInput = (phase: ConsumePhase = "sync") => {

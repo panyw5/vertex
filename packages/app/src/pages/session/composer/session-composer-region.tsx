@@ -36,6 +36,7 @@ import {
   sameBackgroundShellScope,
   watchBackgroundShellRefresh,
 } from "./background-shell-refresh"
+import { setLiveBackgroundShells } from "./background-shell-state"
 import { SessionPermissionDock } from "@/pages/session/composer/session-permission-dock"
 import { SessionQuestionDock } from "@/pages/session/composer/session-question-dock"
 import { questionKey } from "./session-question-draft"
@@ -890,6 +891,7 @@ export function SessionComposerRegion(props: {
       load: (signal) => listBackgroundShells({ ...scope, signal }),
       apply: (entries) => {
         views.shellCount(scope.sdk.directory, scope.sessionID, entries.length)
+        setLiveBackgroundShells(scope.sessionID, entries)
         setState("entries", reconcile(entries, { key: "id" }))
         setState("count", entries.length)
       },

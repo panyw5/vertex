@@ -207,4 +207,25 @@ describe("session list snapshots", () => {
     expect(merged[0]?.fork).toEqual(fork)
     expect(merged[0]?.title).toBe("updated")
   })
+
+  test("preserves protected root sessions absent from a snapshot unless deleted or revoked", () => {
+    const requests = createSessionListRequests()
+    const mounted = sessionInfo("mounted")
+    const closed = sessionInfo("closed")
+    const protectedIDs = new Set([mounted.id])
+
+    const req1 = requests.begin("/assistant")
+    expect(requests.reconcile("/assistant", req1, [], [mounted, closed], protectedIDs)).toEqual([mounted])
+    requests.finish("/assistant", req1)
+
+    const req2 = requests.begin("/assistant")
+    requests.record("/assistant", event("session.deleted", mounted))
+    expect(requests.reconcile("/assistant", req2, [], [mounted], protectedIDs)).toEqual([])
+    requests.finish("/assistant", req2)
+
+    const req3 = requests.begin("/assistant")
+    requests.record("/assistant", { type: "session.revoked", properties: { sessionID: mounted.id } })
+    expect(requests.reconcile("/assistant", req3, [], [mounted], protectedIDs)).toEqual([])
+    requests.finish("/assistant", req3)
+  })
 })

@@ -2539,9 +2539,16 @@ export function MessageTimeline(props: {
     }
     const groupParts = createMemo(() => refs().flatMap((ref) => toolPart(ref) ?? []))
     const partsLoaded = createMemo(() => refs().length > 0 && groupParts().length === refs().length)
-    const activeTool = createMemo(() =>
-      groupParts().findLast((part) => part.state.status === "pending" || part.state.status === "running"),
-    )
+    const turnLive = createMemo(() => {
+      if (input.item().continuing === true) return true
+      const currentStatus = sessionStatus()?.type
+      if (!currentStatus || currentStatus === "idle") return false
+      return workingTurn(input.item().userMessageID)
+    })
+    const activeTool = createMemo(() => {
+      if (!turnLive()) return undefined
+      return groupParts().findLast((part) => part.state.status === "pending" || part.state.status === "running")
+    })
     const current = createMemo(() => activeTool() ?? groupParts().at(-1))
     const running = createMemo(() => input.item().continuing === true || activeTool() !== undefined)
     const awaitingModel = createMemo(

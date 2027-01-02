@@ -870,7 +870,8 @@ function createGlobalSync() {
           console.debug("[global-sync] session list directory reconciled with host")
           setStore("path", "directory", x.directory)
         }
-        const sessions = sessionListRequests.reconcile(directoryKey, request, x.data ?? [], store.session)
+        const protectedIDs = protectedSessionIDs(logical)
+        const sessions = sessionListRequests.reconcile(directoryKey, request, x.data ?? [], store.session, protectedIDs)
         const total = sessions.filter((session) => !session.parentID).length
         console.debug(
           `[session-list] commit directory=${logical} token=${request.token} fetched=${x.data?.length ?? 0} changes=${request.changes.size} roots=${total} rootIDs=${sessions
@@ -882,7 +883,7 @@ function createGlobalSync() {
         // Keep the directory cache complete. Sidebar views own visible limits,
         // so clipping here would let whichever view loads first hide newer rows.
         setStore("session", reconcile(sessions, { key: "id" }))
-        const stale = cleanupDroppedSessionCaches(store, setStore, sessions, undefined, protectedSessionIDs(logical))
+        const stale = cleanupDroppedSessionCaches(store, setStore, sessions, undefined, protectedIDs)
         if (stale.length > 0) {
           clearSessionPrefetch(logical, stale)
           sessionService.api.clear(logical, stale)

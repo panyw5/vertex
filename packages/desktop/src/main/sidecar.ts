@@ -58,8 +58,10 @@ type Listener = {
 
 const parentPort = getParentPort()
 let listener: Listener | undefined
+let disposeInstances: (() => Promise<void>) | undefined
 let fatalReported = false
 let recordIssue: typeof import("virtual:opencode-server").recordDesktopIssue | undefined
+const SIDECAR_DISPOSE_TIMEOUT_MS = 4_000
 
 // A stray unhandled rejection (e.g. ENOENT from a deleted project directory) must not
 // take down the whole sidecar; log it and keep serving. Only uncaughtException is fatal.
@@ -197,8 +199,11 @@ async function start(command: StartCommand) {
     ensureLoopbackNoProxy()
     useSystemCertificates()
     useEnvProxy()
-    const { Database, Log, Server, recordDesktopIssue, recordDesktopRecovery } = await import("virtual:opencode-server")
+    const { Database, Log, Server, disposeAllInstances, recordDesktopIssue, recordDesktopRecovery } = await import(
+      "virtual:opencode-server"
+    )
     recordIssue = recordDesktopIssue
+    disposeInstances = disposeAllInstances
     console.error(`sidecar lifecycle bundle-ready pid=${String(process.pid)}`)
     await Log.init({ level: "INFO" })
 
@@ -240,9 +245,25 @@ async function stop() {
   try {
     console.error(`sidecar lifecycle stop-begin pid=${String(process.pid)} listener=${String(!!listener)}`)
     await listener?.stop()
+    if (disposeInstances) {
+      console.error(`sidecar lifecycle dispose-begin pid=${String(process.pid)}`)
+      const result = await Promise.race([
+        disposeInstances()
+          .then(() => "done" as const)
+          .catch((error) => {
+            console.error(
+              `sidecar lifecycle dispose-error pid=${String(process.pid)} message=${error instanceof Error ? error.message : String(error)}`,
+            )
+            return "error" as const
+          }),
+        new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), SIDECAR_DISPOSE_TIMEOUT_MS).unref()),
+      ])
+      console.error(`sidecar lifecycle dispose-settled pid=${String(process.pid)} result=${result}`)
+    }
   } finally {
     console.error(`sidecar lifecycle stop-settled pid=${String(process.pid)}`)
     listener = undefined
+    disposeInstances = undefined
     parentPort.postMessage({ type: "stopped" })
     setImmediate(() => process.exit(0))
   }

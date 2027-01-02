@@ -9,6 +9,7 @@ import { LocalBackendUnavailableError } from "@/services/transport"
 
 let createPromptSubmit: typeof import("./submit").createPromptSubmit
 let sendFollowupDraft: typeof import("./submit").sendFollowupDraft
+let ensuredSessionInfo: ((directory: string, sessionID: string) => Promise<{ id: string; channel?: { kind: "acp" | "cli"; advisor: string; model?: string } } | undefined>) | undefined
 const toasts: Array<{ title?: string; description?: string }> = []
 const history = {
   pending: () => false,
@@ -379,6 +380,9 @@ beforeAll(async () => {
     useGlobalSync: () => ({
       session: {
         history,
+        info: {
+          ensure: async (directory: string, sessionID: string) => ensuredSessionInfo?.(directory, sessionID),
+        },
         status: {
           set: () => undefined,
           refresh: async (directory: string, reason: string) => statusRefreshed?.(directory, reason),
@@ -938,6 +942,50 @@ describe("prompt submit worktree selection", () => {
         model: { providerID: "provider", modelID: "model", variant: "high" },
       },
     })
+  })
+
+  test("ensures missing session info for an existing ACP session before sending", async () => {
+    params = { id: "ses-assistant-1" }
+    ensuredSessionInfo = async (_directory, sessionID) => ({
+      id: sessionID,
+      channel: { kind: "acp", advisor: "codex", model: "gpt-6.3-astra" },
+    })
+
+    try {
+      const submit = createPromptSubmit({
+        info: () => undefined,
+        imageAttachments: () => [],
+        commentCount: () => 0,
+        autoAccept: () => false,
+        mode: () => "normal",
+        working: () => false,
+        editor: () => undefined,
+        queueScroll: () => undefined,
+        promptLength: (value) => value.reduce((sum, part) => sum + ("content" in part ? part.content.length : 0), 0),
+        addToHistory: () => undefined,
+        resetHistoryNavigation: () => undefined,
+        setMode: () => undefined,
+        setPopover: () => undefined,
+        resetInputUndo: () => undefined,
+        onSubmit: () => undefined,
+      })
+
+      const event = { preventDefault: () => undefined } as unknown as Event
+
+      await submit.handleSubmit(event)
+
+      expect(toasts).toEqual([])
+      expect(optimistic).toHaveLength(1)
+      expect(optimistic[0]).toMatchObject({
+        sessionID: "ses-assistant-1",
+        message: {
+          agent: "codex",
+          model: { providerID: "external-codex", modelID: "gpt-6.3-astra", variant: undefined },
+        },
+      })
+    } finally {
+      ensuredSessionInfo = undefined
+    }
   })
 
   test("adds optimistic follow-up before marking the session busy", async () => {

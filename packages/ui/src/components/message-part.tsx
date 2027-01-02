@@ -2631,9 +2631,34 @@ registerBuiltinTool({
 })
 
 function ShellTool(props: ToolProps & { title: string }) {
+  const data = useData()
   const i18n = useI18n()
-  const running = createMemo(() => props.status === "pending" || props.status === "running")
-  const backgroundRunning = createMemo(() => props.metadata.background === true && props.metadata.status === "running")
+  const staleRunning = createMemo(() => {
+    if (props.status !== "pending" && props.status !== "running") return false
+    const sid = props.part?.sessionID
+    if (!sid) return false
+    const status = data.store.session_status?.[sid]
+    if (status?.type === "idle") return true
+    const activeAssistantID = status?.execution?.activeAssistantMessageID
+    if (activeAssistantID && props.part?.messageID && activeAssistantID !== props.part.messageID) return true
+    const messages = data.store.message?.[sid]
+    if (messages && props.part?.messageID) {
+      const lastAssistant = messages.findLast((m) => m.role === "assistant")
+      if (lastAssistant && lastAssistant.id !== props.part.messageID) return true
+    }
+    return false
+  })
+  const running = createMemo(() => (props.status === "pending" || props.status === "running") && !staleRunning())
+  const backgroundRunning = createMemo(() => {
+    if (props.metadata.background !== true || props.metadata.status !== "running") return false
+    const sid = props.part?.sessionID
+    const jobId = typeof props.metadata.jobId === "string" ? props.metadata.jobId : undefined
+    if (sid && jobId && data.isBackgroundShellRunning) {
+      const live = data.isBackgroundShellRunning(sid, jobId)
+      if (live !== undefined) return live
+    }
+    return true
+  })
   const hook = createMemo(() => hookName(props.input ?? {}, props.metadata ?? {}))
   const type = createMemo(() => hookType(props.input ?? {}, props.metadata ?? {}))
   const line = createMemo(() => cmd(props.input ?? {}, props.metadata ?? {}) ?? "")

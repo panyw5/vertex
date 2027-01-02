@@ -1,6 +1,7 @@
 import { DataProvider } from "@opencode-ai/ui/context"
 import { showToast } from "@opencode-ai/ui/toast"
 import { base64Encode } from "@opencode-ai/core/util/encode"
+import { isLiveBackgroundShellRunning } from "./session/composer/background-shell-state"
 import { type PathContext } from "@opencode-ai/core/util/path"
 import { useLocation, useNavigate, useParams } from "@solidjs/router"
 import { createEffect, createMemo, createSignal, onCleanup, type Accessor, type ParentProps, Show } from "solid-js"
@@ -146,6 +147,7 @@ export function ProjectMessageData(props: ParentProps) {
       onNavigateToSession={(sessionID: string) => navigate(`/${slug()}/session/${sessionID}`)}
       onSessionHref={(sessionID: string) => `/${slug()}/session/${sessionID}`}
       getPermissionRequests={(sessionID) => sync.data.permission[sessionID]}
+      isBackgroundShellRunning={isLiveBackgroundShellRunning}
       onFocusPermissionRequest={(requestID) => {
         const rows = document.querySelectorAll(`[data-permission-request-id="${CSS.escape(requestID)}"]`)
         const row = Array.from(rows).find((item) => item.getClientRects().length > 0)

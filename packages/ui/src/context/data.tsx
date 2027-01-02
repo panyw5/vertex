@@ -84,6 +84,7 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
     onAdvisorIntervention?: AdvisorInterventionFn
     onOpenExternalSession?: (part: { sessionID: string; messageID: string; id: string }) => Promise<void>
     getPermissionRequests?: (sessionID: string) => readonly PermissionRequest[] | undefined
+    isBackgroundShellRunning?: (sessionID: string, jobID: string) => boolean | undefined
     onFocusPermissionRequest?: (requestID: string) => boolean
     loadPresentation?: LoadPresentationFn
     openPresentationSource?: OpenPresentationSourceFn
@@ -113,6 +114,7 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
       advisorIntervention: props.onAdvisorIntervention,
       openExternalSession: props.onOpenExternalSession,
       getPermissionRequests: props.getPermissionRequests,
+      isBackgroundShellRunning: props.isBackgroundShellRunning,
       focusPermissionRequest: props.onFocusPermissionRequest,
       loadPresentation: props.loadPresentation,
       openPresentationSource: props.openPresentationSource,
