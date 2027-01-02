@@ -796,6 +796,7 @@ export function ProjectTaskDetailDialog(props: {
         }
         size="x-large"
         transition
+        class="h-full"
         containerStyle={dialogContainerStyle()}
         data-project-task-dialog={dialogKey()}
         data-maximized={maximized() ? "" : undefined}

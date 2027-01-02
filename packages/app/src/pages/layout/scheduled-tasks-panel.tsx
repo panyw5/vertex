@@ -603,6 +603,7 @@ export function ScheduledTaskFormDialog(props: {
         }
         size="x-large"
         transition
+        class="h-full"
         containerStyle={dialogContainerStyle()}
         data-scheduled-task-dialog={task?.id ?? "new"}
         data-maximized={task && maximized() ? "" : undefined}

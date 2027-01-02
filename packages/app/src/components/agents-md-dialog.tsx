@@ -98,6 +98,7 @@ export function AgentsMdDialog(props: { directory: string; onSaved?: () => void 
       }
       size="x-large"
       transition
+      class="h-full"
       containerStyle={{
         width: "min(calc(100vw - 32px), 1120px)",
         height: "min(calc(100vh - 32px), 860px)",
