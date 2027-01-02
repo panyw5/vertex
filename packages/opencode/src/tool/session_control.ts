@@ -209,7 +209,9 @@ export const SessionControlTool = Tool.define(
         case "send": {
           const mode = action.mode ?? "queue"
           const source = "session-control"
-          const metadata = { source, from: ctx.sessionID }
+          // The renderer only shows injected text marked with a known kind, so
+          // cross-session messages stay visible instead of silently disappearing.
+          const metadata = { kind: "session-control-injection" as const, source, from: ctx.sessionID }
           const tagged = `[Message from session ${ctx.sessionID}]\n\n${action.prompt}`
           if (target.external) {
             yield* log.info("sending external intervention", fields)

@@ -449,6 +449,8 @@ export const dict: Record<string, string> = {
   "ui.message.injection.backgroundShellFailed": "{{description}} background shell failed",
   "ui.message.injection.backgroundShellFailedFallback": "Background shell failed",
   "ui.message.injection.prompt": "Injected prompt",
+  "ui.message.injection.sessionControlPrompt": "Message from session {{session}}",
+  "ui.message.injection.sessionControlPromptFallback": "Message from another session",
   "ui.message.injection.injecting": "Injecting command prompt...",
   "ui.message.injection.part.one": "{{count}} part",
   "ui.message.injection.part.other": "{{count}} parts",

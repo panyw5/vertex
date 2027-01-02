@@ -6,6 +6,7 @@ export const INJECTION_KINDS = [
   "background-task-injection",
   "background-shell-injection",
   "background-gpt-pro-injection",
+  "session-control-injection",
   "math-worker-event",
   "math-initialization-injection",
 ] as const

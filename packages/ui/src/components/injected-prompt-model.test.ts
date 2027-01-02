@@ -157,6 +157,18 @@ describe("injected-prompt-model", () => {
     )
   })
 
+  test("titles cross-session messages with the sending session", () => {
+    const part = text({
+      text: "Follow up",
+      synthetic: true,
+      metadata: { kind: "session-control-injection", source: "session-control", from: "ses_caller" },
+    })
+    expect(isInjectionTextPart(part)).toBe(true)
+    expect(injectionTitleFromParts([part], t)).toBe(
+      "ui.message.injection.sessionControlPrompt:session=ses_caller",
+    )
+  })
+
   test.each([
     ["Background shell completed", "ui.message.injection.backgroundShellCompletedFallback"],
     ["Background shell failed", "ui.message.injection.backgroundShellFailedFallback"],

@@ -327,7 +327,10 @@ describe("tool.session_control", () => {
           expect(yield* inbox.pending(id)).toMatchObject([
             {
               delivery: "deferred",
-              prompt: { text: "Follow up", metadata: { source: "session-control", from: caller.id } },
+              prompt: {
+                text: "Follow up",
+                metadata: { kind: "session-control-injection", source: "session-control", from: caller.id },
+              },
             },
           ])
         })

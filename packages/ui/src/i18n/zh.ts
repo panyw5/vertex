@@ -428,6 +428,8 @@ export const dict = {
   "ui.message.injection.backgroundShellFailed": "后台 Shell {{description}} 失败",
   "ui.message.injection.backgroundShellFailedFallback": "后台 Shell 失败",
   "ui.message.injection.prompt": "注入提示词",
+  "ui.message.injection.sessionControlPrompt": "来自会话 {{session}} 的消息",
+  "ui.message.injection.sessionControlPromptFallback": "来自另一个会话的消息",
   "ui.message.injection.mathInitializationPrompt": "数学模式初始化提示词",
   "ui.message.injection.injecting": "正在注入命令提示词...",
   "ui.message.injection.part.one": "{{count}} 部分",

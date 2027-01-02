@@ -198,6 +198,12 @@ export function injectionTitleFromParts(parts: TextPart[], t: InjectionTitleTran
     }
   }
 
+  if (kinds.size === 1 && kinds.has("session-control-injection")) {
+    const senders = uniqueMetadataStrings(parts, "session-control-injection", "from")
+    const sender = senders.length === 1 ? senders[0] : undefined
+    return sender ? t("ui.message.injection.sessionControlPrompt", { session: sender }) : t("ui.message.injection.sessionControlPromptFallback")
+  }
+
   if (kinds.size === 1 && kinds.has("math-worker-event")) {
     const events = uniqueMetadataStrings(parts, "math-worker-event", "eventKind")
     const event = events.length === 1 ? events[0] : undefined
