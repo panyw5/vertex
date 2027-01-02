@@ -19,6 +19,7 @@ import { PartID } from "./schema"
 import * as Log from "@opencode-ai/core/util/log"
 import { EffectBridge } from "@/effect/bridge"
 import { effectiveRules, readRules } from "./context-access"
+import { isPlanPrimaryAgent } from "@/agent/subagent-permissions"
 import { SessionCodeMode } from "./code-mode"
 import { CodeModeQuery } from "./code-mode-query"
 import type { CodeModeCatalog } from "./code-mode-catalog"
@@ -152,6 +153,8 @@ export const resolve = Effect.fn("SessionTools.resolve")(function* (input: {
             sessionID: input.session.id,
             tool: { messageID: input.processor.message.id, callID: options.toolCallId },
             ruleset: Permission.merge(rules, scoped),
+            enforced: current.permission,
+            agent: { name: input.agent.name, plan: isPlanPrimaryAgent(input.agent), rules: input.agent.permission },
           })
           .pipe(
             Effect.provideService(ScheduledTaskUnattended.ContextRef, input.unattended ?? inheritedUnattended),

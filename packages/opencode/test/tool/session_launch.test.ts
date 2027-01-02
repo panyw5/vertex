@@ -1,20 +1,24 @@
 import { afterEach, describe, expect } from "bun:test"
-import { Effect, Exit, Layer } from "effect"
+import { Cause, Effect, Exit, Layer } from "effect"
+import os from "node:os"
+import path from "node:path"
 import { Agent } from "@/agent/agent"
 import { Config } from "@/config/config"
 import { Provider } from "@/provider/provider"
 import { Session } from "@/session/session"
 import { MessageID, type SessionID } from "@/session/schema"
 import { SessionLaunchTool } from "@/tool/session_launch"
+import { directoryPattern } from "@/tool/external-directory"
 import type { Tool } from "@/tool/tool"
 import { Truncate } from "@/tool/truncate"
-import { disposeAllInstances, testInstanceStoreLayer } from "../fixture/fixture"
+import { disposeAllInstances, testInstanceStoreLayer, tmpdirScoped } from "../fixture/fixture"
 import { testEffect } from "../lib/effect"
+import { childReadLayer, readFromChild } from "./launch-directory-fixture"
 
 afterEach(disposeAllInstances)
 
 const it = testEffect(
-  Layer.mergeAll(Agent.defaultLayer, Config.defaultLayer, Provider.defaultLayer, Session.defaultLayer, Truncate.defaultLayer)
+  Layer.mergeAll(Agent.defaultLayer, Config.defaultLayer, childReadLayer, Provider.defaultLayer, Session.defaultLayer, Truncate.defaultLayer)
     .pipe(Layer.provideMerge(testInstanceStoreLayer)),
 )
 
@@ -35,6 +39,29 @@ function capture(sessionID: SessionID) {
 }
 
 describe("tool.session_launch", () => {
+  it.instance("rejects broad scopes and grants the confirmed external directory to the child", () =>
+    Effect.gen(function* () {
+      const caller = yield* (yield* Session.Service).create()
+      const { context, permissions } = capture(caller.id)
+      const tool = yield* (yield* SessionLaunchTool).init()
+      const params = { target: { kind: "opencode", agent: "explore" }, prompt: "Read the other repo" } as const
+      for (const directory of [path.parse(os.homedir()).root, os.homedir(), path.dirname(os.homedir())]) {
+        const result = yield* tool.execute({ ...params, directories: [directory] }, context).pipe(Effect.exit)
+        expect(Exit.isFailure(result) && String(Cause.squash(result.cause))).toContain("ancestor of home")
+      }
+      expect(permissions).toEqual([])
+      const external = yield* tmpdirScoped()
+      const result = yield* tool.execute({ ...params, directories: [external] }, context)
+      const pattern = directoryPattern(external)
+      expect(permissions[0]).toMatchObject({
+        requires: [{ permission: "external_directory", patterns: [pattern] }],
+        metadata: { directories: [external] },
+      })
+      const child = yield* (yield* Session.Service).get(result.metadata.session_id)
+      expect(child.permission).toEqual([{ permission: "external_directory", pattern, action: "allow" }])
+      expect((yield* readFromChild(child, context, external)).output).toContain("approved child directory")
+    }),
+  )
   it.instance("schedules a native prompt in a new root session", () =>
     Effect.gen(function* () {
       const sessions = yield* Session.Service

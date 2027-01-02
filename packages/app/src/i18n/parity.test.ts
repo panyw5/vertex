@@ -83,6 +83,11 @@ const toolbarKeys = [
 ] as const
 
 describe("i18n parity", () => {
+  test("permission escalation and directory scope hints are translated in Chinese", () => {
+    for (const key of ["session.permission.escalation", "session.permission.launchDirectories"] as const) {
+      for (const locale of [zh, zht]) expect(locale[key]).not.toBe(en[key])
+    }
+  })
   test("English, Simplified Chinese, and Traditional Chinese cover exactly the installation keys", () => {
     const expected = [...installationTranslationKeys].sort()
     for (const locale of [en, zh, zht]) {

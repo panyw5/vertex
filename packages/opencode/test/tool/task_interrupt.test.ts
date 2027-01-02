@@ -1,5 +1,7 @@
 import { afterEach, describe, expect } from "bun:test"
-import { Deferred, Effect, Exit, Fiber, Layer } from "effect"
+import { Cause, Deferred, Effect, Exit, Fiber, Layer } from "effect"
+import os from "node:os"
+import path from "node:path"
 import { Agent } from "@/agent/agent"
 import { BackgroundJob } from "@/background/job"
 import { Config } from "@/config/config"
@@ -13,8 +15,11 @@ import { SessionStatus } from "@/session/status"
 import { TaskTool, type TaskPromptOps } from "@/tool/task"
 import { TaskInterruptTool } from "@/tool/task_interrupt"
 import { Truncate } from "@/tool/truncate"
-import { disposeAllInstances } from "../fixture/fixture"
+import { disposeAllInstances, tmpdirScoped } from "../fixture/fixture"
+import { directoryPattern } from "@/tool/external-directory"
+import type { Tool } from "@/tool/tool"
 import { testEffect } from "../lib/effect"
+import { childReadLayer, readFromChild } from "./launch-directory-fixture"
 
 afterEach(async () => {
   await disposeAllInstances()
@@ -31,6 +36,7 @@ const it = testEffect(
     SessionStatus.defaultLayer,
     Truncate.defaultLayer,
     RuntimeFlags.layer({ experimentalBackgroundSubagents: true }),
+    childReadLayer,
   ),
 )
 
@@ -67,6 +73,40 @@ const addAssistant = Effect.fn("TaskInterruptTest.addAssistant")(function* (sess
 })
 
 describe("tool.task_interrupt", () => {
+  it.instance("checks directory scope even for bypassed task-agent selection and applies it to the child", () =>
+    Effect.gen(function* () {
+      const sessions = yield* Session.Service
+      const parent = yield* sessions.create()
+      const message = yield* addAssistant(parent.id)
+      const external = yield* tmpdirScoped()
+      const task = yield* (yield* TaskTool).init()
+      const asks: Parameters<Tool.Context["ask"]>[0][] = []
+      const ops: TaskPromptOps = {
+        cancel: () => Effect.void,
+        resolvePromptParts: () => Effect.succeed([]),
+        loop: () => Effect.die("unexpected loop"),
+        prompt: (input) => addAssistant(input.sessionID, true),
+      }
+      const ctx = {
+        ...context(parent.id), messageID: message.info.id, extra: { promptOps: ops, bypassAgentCheck: true },
+        ask: (request: Parameters<Tool.Context["ask"]>[0]) => Effect.sync(() => void asks.push(request)),
+      }
+      const args = { description: "Read external repo", prompt: "Read", subagent_type: "general" }
+      for (const directory of [path.parse(os.homedir()).root, os.homedir()]) {
+        const result = yield* task.execute({ ...args, directories: [directory] }, ctx).pipe(Effect.exit)
+        expect(Exit.isFailure(result) && String(Cause.squash(result.cause))).toContain("ancestor of home")
+      }
+      expect(asks).toEqual([])
+      const result = yield* task.execute({ ...args, directories: [external] }, ctx)
+      const child = yield* sessions.get(SessionID.make(result.metadata.sessionId))
+      const pattern = directoryPattern(external)
+      expect(asks[0]).toMatchObject({
+        requires: [{ permission: "external_directory", patterns: [pattern] }], metadata: { directories: [external] },
+      })
+      expect(child.permission).toContainEqual({ permission: "external_directory", pattern, action: "allow" })
+      expect((yield* readFromChild(child, ctx, external)).output).toContain("approved child directory")
+    }),
+  )
   it.instance("stops a background child, awaits cleanup, preserves history and immediately resumes the same task", () =>
     Effect.gen(function* () {
       const sessions = yield* Session.Service

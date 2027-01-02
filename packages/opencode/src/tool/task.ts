@@ -15,6 +15,7 @@ import { Effect, Exit, Schema, Scope } from "effect"
 import { EffectBridge } from "@/effect/bridge"
 import { RuntimeFlags } from "@/effect/runtime-flags"
 import * as EffectLogger from "@opencode-ai/core/effect/logger"
+import { LaunchDirectories } from "./external-directory"
 
 export interface TaskPromptOps {
   cancel(sessionID: SessionID): Effect.Effect<void>
@@ -51,17 +52,11 @@ const BaseParameters = Schema.Struct({
       "This should only be set if you mean to resume a previous task (you can pass a prior task_id and the task will continue the same subagent session as before instead of creating a fresh one)",
   }),
   command: Schema.optional(Schema.String).annotate({ description: "The command that triggered this task" }),
+  directories: Schema.optional(Schema.Array(Schema.String)),
 })
 
 export const Parameters = Schema.Struct({
-  description: Schema.String.annotate({ description: "A short (3-5 words) description of the task" }),
-  prompt: Schema.String.annotate({ description: "The task for the agent to perform" }),
-  subagent_type: Schema.String.annotate({ description: "The type of specialized agent to use for this task" }),
-  task_id: Schema.optional(Schema.String).annotate({
-    description:
-      "This should only be set if you mean to resume a previous task (you can pass a prior task_id and the task will continue the same subagent session as before instead of creating a fresh one)",
-  }),
-  command: Schema.optional(Schema.String).annotate({ description: "The command that triggered this task" }),
+  ...BaseParameters.fields,
   background: Schema.optional(Schema.Boolean).annotate({
     description:
       "Run the agent in the background. You will be notified when it completes. DO NOT sleep, poll, or proactively check on its progress",
@@ -144,14 +139,20 @@ export const TaskTool = Tool.define(
         )
       }
 
-      if (!ctx.extra?.bypassAgentCheck) {
+      const directoryScope = yield* LaunchDirectories(params.directories)
+      if (directoryScope.directories.length && params.task_id) {
+        return yield* Effect.fail(new Error("directories can only be granted when creating a new task; omit task_id"))
+      }
+      if (!ctx.extra?.bypassAgentCheck || directoryScope.requires.length) {
         yield* ctx.ask({
           permission: id,
           patterns: [params.subagent_type],
-          always: ["*"],
+          always: directoryScope.requires.length ? [params.subagent_type] : ["*"],
+          ...(directoryScope.requires.length && { requires: directoryScope.requires }),
           metadata: {
             description: params.description,
             subagent_type: params.subagent_type,
+            ...(directoryScope.directories.length && { directories: directoryScope.directories }),
           },
         })
       }
@@ -209,6 +210,7 @@ export const TaskTool = Tool.define(
           action: "allow" as const,
           permission: item,
         })) ?? []),
+        ...directoryScope.rules,
       ]
       const { nextSession, metadata } = yield* Effect.uninterruptible(
         Effect.gen(function* () {

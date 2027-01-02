@@ -10,6 +10,7 @@ import { lazy } from "@/util/lazy"
 import { Language, type Node } from "web-tree-sitter"
 
 import { AppFileSystem } from "@opencode-ai/core/filesystem"
+import { repositoryApprovalPattern } from "./external-directory"
 import { fileURLToPath } from "url"
 import { Config } from "@/config/config"
 import { RuntimeFlags } from "@/effect/runtime-flags"
@@ -504,7 +505,8 @@ const ask = Effect.fn("ShellTool.ask")(function* (ctx: Tool.Context, scan: Scan)
     fallback: scan.fallback,
   })
   if (scan.dirs.size > 0) {
-    const globs = Array.from(scan.dirs).map((dir) => {
+    const dirs = Array.from(scan.dirs)
+    const globs = dirs.map((dir) => {
       const pattern = path.join(dir, scan.fallback ? "**" : "*")
       if (process.platform === "win32") return AppFileSystem.normalizePathPattern(pattern)
       return pattern
@@ -519,7 +521,7 @@ const ask = Effect.fn("ShellTool.ask")(function* (ctx: Tool.Context, scan: Scan)
       ctx.ask({
         permission: "external_directory",
         patterns: globs,
-        always: globs,
+        always: [...new Set(dirs.flatMap((dir, index) => repositoryApprovalPattern(dir, globs[index]) ?? []))],
         metadata: {},
       }),
     )

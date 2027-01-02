@@ -8,12 +8,14 @@ import { Session } from "@/session/session"
 import { resolveAdvisorConfig } from "./external-cli"
 import * as Tool from "./tool"
 import DESCRIPTION from "./session_launch.txt"
+import { LaunchDirectories } from "./external-directory"
 
 const id = "session_launch"
 const NonEmpty = Schema.String.check(Schema.isMinLength(1))
 const Parameters = Schema.Struct({
   title: Schema.optional(NonEmpty),
   prompt: NonEmpty,
+  directories: Schema.optional(Schema.Array(NonEmpty)),
   target: Schema.Union([
     Schema.Struct({
       kind: Schema.Literal("opencode"),
@@ -42,7 +44,7 @@ export const SessionLaunchTool = Tool.define(
     const config = yield* Config.Service
 
     const execute = Effect.fn("SessionLaunchTool.execute")(function* (
-      { target, title, prompt }: typeof Parameters.Type,
+      { target, title, prompt, directories }: typeof Parameters.Type,
       ctx: Tool.Context,
     ) {
       if (!ctx.launchPrompt) return yield* Effect.fail(new Error("session_launch requires an OpenCode prompt runner"))
@@ -51,20 +53,22 @@ export const SessionLaunchTool = Tool.define(
       }
 
       const caller = yield* sessions.get(ctx.sessionID)
+      const scope = yield* LaunchDirectories(directories)
       const name = target.kind === "opencode" ? target.agent : target.advisor
       const pattern = `${target.kind}:${name}`
       yield* ctx.ask({
         permission: id,
         patterns: [pattern],
         always: [pattern],
-        metadata: { target, title: title?.trim(), directory: caller.directory },
+        ...(scope.requires.length && { requires: scope.requires }),
+        metadata: { target, title: title?.trim(), directory: caller.directory, directories: scope.directories },
       })
 
       const input = {
         controller: { sessionID: ctx.sessionID, via: "launch" as const },
         title: title?.trim(),
         workspaceID: caller.workspaceID ?? null,
-        permission: caller.permission?.filter((rule) => rule.action !== "allow"),
+        permission: [...(caller.permission?.filter((rule) => rule.action !== "allow") ?? []), ...scope.rules],
       }
       const parts = [{ type: "text" as const, text: prompt }]
       const start = ctx.launchPrompt

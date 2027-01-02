@@ -2490,6 +2490,8 @@ export const dict = {
   "settings.permissions.tool.browser_close.description": "关闭本会话的内嵌浏览器标签页",
   "session.permission.acp.input": "工具参数",
   "session.permission.automaticFailed": "自动批准未成功，请手动处理。",
+  "session.permission.escalation": "此智能体的默认策略阻止了此操作。批准后即可允许。",
+  "session.permission.launchDirectories": "将授权给子会话的目录",
   "session.permission.alreadySettled": "该请求已经结束，本次操作未生效。",
   "session.permission.acp.content": "更多工具详情",
   "session.permission.acp.missing": "智能体未提供这次操作的具体详情。",

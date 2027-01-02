@@ -2670,6 +2670,8 @@ export const dict = {
   "settings.permissions.tool.browser_close.description": "Close this session's embedded browser tab",
   "session.permission.acp.input": "Tool input",
   "session.permission.automaticFailed": "Automatic approval failed. Review this request manually.",
+  "session.permission.escalation": "This agent's default policy blocks this action. Approve to allow it.",
+  "session.permission.launchDirectories": "Directories to grant to the child session",
   "session.permission.alreadySettled": "This request is no longer pending. Your latest decision was not applied.",
   "session.permission.acp.content": "Additional tool details",
   "session.permission.acp.missing": "The agent did not provide details about this operation.",

@@ -20,6 +20,7 @@ import { InstanceState } from "../../src/effect/instance-state"
 import { Database } from "../../src/storage/db"
 import { PermissionTable } from "../../src/session/session.sql"
 import { PermissionScopeTable } from "../../src/permission/scope.sql"
+import { Issue } from "../../src/issue/issue"
 
 const bus = Bus.layer
 const noopBootstrap = Layer.succeed(InstanceBootstrap.Service, InstanceBootstrap.Service.of({ run: Effect.void }))
@@ -145,6 +146,96 @@ const list = () =>
     const permission = yield* Permission.Service
     return yield* permission.list()
   })
+
+it.instance("escalates interactive agent defaults and records hard denials once", () =>
+  Effect.gen(function* () {
+    const rules = Permission.fromConfig({ external_directory: "deny" })
+    const input = {
+      sessionID: SessionID.make("session_permission_escalation"),
+      permission: "external_directory",
+      patterns: ["/another/repo/src/*"],
+      metadata: {},
+      always: ["*", "/another/repo/*"],
+      ruleset: rules,
+      agent: { name: "coder", plan: false, rules },
+    }
+    const fiber = yield* Effect.forkChild(ask(input))
+    const [request] = yield* waitForPending(1)
+    expect(request.metadata.escalation).toEqual({ agent: "coder", permission: "external_directory", pattern: "*", source: "agent-default" })
+    // The repository-scoped always survives escalation; only the bare "*" is dropped.
+    expect(request.always).toEqual(["/another/repo/*"])
+    yield* reply({ requestID: request.id, reply: "always" })
+    yield* Fiber.join(fiber)
+    yield* ask(input).pipe(Effect.timeout("1 second"))
+    yield* ask({ ...input, patterns: ["/another/repo/docs/*"] }).pipe(Effect.timeout("1 second"))
+
+    const specific = Permission.fromConfig({ external_directory: { "/another/repo/src/*": "deny" } })
+    const denied = [
+      { ...input, ruleset: specific, agent: { ...input.agent, rules: specific } },
+      { ...input, enforced: rules },
+      { ...input, agent: { ...input.agent, plan: true } },
+    ]
+    for (const check of denied) expect(yield* fail(ask(check))).toBeInstanceOf(Permission.DeniedError)
+    for (let i = 0; i < 2; i++) {
+      expect(yield* fail(ask(input).pipe(Effect.provideService(ScheduledTaskUnattended.ContextRef, true)))).toBeInstanceOf(Permission.DeniedError)
+    }
+    expect(yield* list()).toEqual([])
+    const issues = Issue.list({ sessionID: input.sessionID })
+    expect(issues.filter((issue) => issue.state === "needs_user")).toEqual([
+      expect.objectContaining({ code: "permission.denied", scope: "session", occurrences: 1, message: expect.stringContaining("coder") }),
+    ])
+    expect(issues.filter((issue) => issue.state === "recorded")).toHaveLength(2)
+  }),
+  { git: true },
+)
+
+it.instance("persists project approvals and reloads them with a fresh instance", () =>
+  Effect.gen(function* () {
+    const test = yield* TestInstance
+    const store = yield* InstanceStore.Service
+    const pattern = "/sibling/*"
+    const input = {
+      sessionID: SessionID.make("session_remembered_directory"), permission: "external_directory", patterns: ["/sibling/src/*"],
+      metadata: {}, always: [pattern, pattern], ruleset: [],
+    }
+    const fiber = yield* Effect.forkChild(ask(input))
+    const [request] = yield* waitForPending(1)
+    yield* reply({ requestID: request.id, reply: "always" })
+    yield* Fiber.join(fiber)
+    const ctx = yield* InstanceState.context
+    const row = Database.use((db) => db.select().from(PermissionScopeTable).all()).find((row) => row.project_id === ctx.project.id)
+    expect(row?.data).toEqual([{ permission: input.permission, pattern, action: "allow" }])
+    yield* store.reload({ directory: test.directory })
+    yield* store.provide({ directory: test.directory }, ask({ ...input, patterns: ["/sibling/docs/*"] })).pipe(Effect.timeout("1 second"))
+  }),
+  { git: true },
+)
+
+it.instance("launch directory requirements cannot skip hard denies or unattended confirmation", () =>
+  Effect.gen(function* () {
+    const pattern = "/external/repo/*"
+    for (const permission of ["session_launch", "task"]) {
+      const input = {
+        sessionID: SessionID.make("session_scoped_launch"),
+        permission,
+        patterns: ["coder"],
+        always: ["coder"],
+        requires: [{ permission: "external_directory", patterns: [pattern] }],
+        metadata: {},
+        ruleset: Permission.fromConfig({ [permission]: "allow" }),
+      }
+      const denied = Permission.fromConfig({ external_directory: { [pattern]: "deny" } })
+      expect(yield* fail(ask({ ...input, enforced: denied }))).toBeInstanceOf(Permission.DeniedError)
+      expect(yield* fail(ask(input).pipe(Effect.provideService(ScheduledTaskUnattended.ModeRef, "auto-all")))).toBeInstanceOf(Permission.DeniedError)
+      expect(yield* fail(ask(input).pipe(Effect.provideService(ScheduledTaskUnattended.IMContextRef, true)))).toBeInstanceOf(Permission.DeniedError)
+      const fiber = yield* Effect.forkChild(ask(input))
+      const [request] = yield* waitForPending(1)
+      expect(request.requires).toEqual(input.requires)
+      yield* reply({ requestID: request.id, reply: "once" })
+      yield* Fiber.join(fiber)
+    }
+  }),
+)
 
 for (const permission of explicitConsultPermissions) {
   itBuild.instance(
@@ -1196,38 +1287,40 @@ it.instance(
   { git: true },
 )
 
-it.instance(
-  "reply - reject cancels all pending for same session",
+for (const decision of ["once", "reject"] as const) it.instance(
+  `reply - ${decision} settles only equivalent pending requests in the same session`,
   () =>
     Effect.gen(function* () {
-      const a = yield* ask({
+      const request = {
         id: PermissionID.make("per_test4a"),
         sessionID: SessionID.make("session_same"),
         permission: "bash",
-        patterns: ["ls"],
+        patterns: ["ls", "pwd"],
+        requires: [{ permission: "external_directory", patterns: ["/one/*", "/two/*"] }],
         metadata: {},
         always: [],
         ruleset: [],
-      }).pipe(Effect.forkScoped)
+      }
+      const a = yield* ask(request).pipe(Effect.forkScoped)
 
       const b = yield* ask({
+        ...request,
         id: PermissionID.make("per_test4b"),
-        sessionID: SessionID.make("session_same"),
-        permission: "edit",
-        patterns: ["foo.ts"],
-        metadata: {},
-        always: [],
-        ruleset: [],
+        patterns: ["pwd", "ls"],
+        requires: [{ permission: "external_directory", patterns: ["/two/*", "/one/*"] }],
       }).pipe(Effect.forkScoped)
-
-      yield* waitForPending(2)
-      yield* reply({ requestID: PermissionID.make("per_test4a"), reply: "reject" })
+      const different = PermissionID.make("per_test4c")
+      yield* ask({ ...request, id: different, requires: [] }).pipe(Effect.forkScoped)
+      yield* waitForPending(3)
+      yield* reply({ requestID: request.id, reply: decision })
 
       const [ea, eb] = yield* Effect.all([Fiber.await(a), Fiber.await(b)])
-      expect(Exit.isFailure(ea)).toBe(true)
-      expect(Exit.isFailure(eb)).toBe(true)
+      expect(Exit.isFailure(ea)).toBe(decision === "reject")
+      expect(Exit.isFailure(eb)).toBe(decision === "reject")
       if (Exit.isFailure(ea)) expect(Cause.squash(ea.cause)).toBeInstanceOf(Permission.RejectedError)
       if (Exit.isFailure(eb)) expect(Cause.squash(eb.cause)).toBeInstanceOf(Permission.RejectedError)
+      expect((yield* list()).map((entry) => entry.id)).toEqual([different])
+      yield* reply({ requestID: different, reply: "reject" })
     }),
   { git: true },
 )

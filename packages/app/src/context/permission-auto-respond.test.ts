@@ -213,6 +213,11 @@ describe("approval modes", () => {
   })
 
   test("external permissions stay external even without a delegation tag", () => {
+    const escalation = { agent: "coder", permission: "external_directory", pattern: "*", source: "agent-default" }
+    expect(isExternalPermission({ sessionID: "root", permission: "external_directory", metadata: { escalation } })).toBe(true)
+    for (const permission of ["session_launch", "task"]) {
+      expect(isExternalPermission({ sessionID: "task", permission, metadata: { directories: ["/other/repo"] } })).toBe(true)
+    }
     for (const permission of ["external_consult_write", "external_consult_operation", "kiro_consult"])
       expect(isExternalPermission({ sessionID: "root", permission })).toBe(true)
   })

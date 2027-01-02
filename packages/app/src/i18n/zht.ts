@@ -5,6 +5,8 @@ type Keys = keyof typeof en
 
 export const dict = {
   ...sessionGraph,
+  "session.permission.escalation": "此代理的預設原則封鎖了這項操作。核准後即可允許。",
+  "session.permission.launchDirectories": "將授權給子工作階段的目錄",
   "gptPro.verifyLogin": "驗證候選登入",
   "gptPro.recoverStorage": "恢復執行儲存",
   "share.open": "分享…",

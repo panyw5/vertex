@@ -17,6 +17,7 @@ import { ScheduledTaskUnattended } from "@/scheduled-task/unattended"
 import { PermissionScopeTable } from "./scope.sql"
 import * as RunRequest from "@/session/run-request"
 import type { Token } from "@/session/run-owner"
+import { Issue } from "@/issue/issue"
 
 const log = Log.create({ service: "permission" })
 
@@ -49,10 +50,19 @@ export function scopeID(ref: ScopeRef) {
   return `location:${ref.locationID}`
 }
 
-export function setScopedRules(ref: ScopeRef, data: Ruleset) {
+export function setScopedRules(ref: ScopeRef, data: Ruleset | ((stored: Ruleset) => Ruleset)) {
+  return Effect.sync(() => {
+    if (typeof data !== "function") return writeScopedRules(ref, data)
+    return Database.transaction((db) => {
+      const stored = db.select().from(PermissionScopeTable).where(eq(PermissionScopeTable.id, scopeID(ref))).get()
+      return writeScopedRules(ref, data(stored?.data ?? []))
+    }, { behavior: "immediate", operation: "persist permission approval" })
+  })
+}
+
+function writeScopedRules(ref: ScopeRef, data: Ruleset) {
   const now = Date.now()
-  return Effect.sync(() =>
-    Database.use((db) =>
+  return Database.use((db) =>
       db
         .insert(PermissionScopeTable)
         .values({
@@ -69,7 +79,6 @@ export function setScopedRules(ref: ScopeRef, data: Ruleset) {
           set: { data, time_updated: now },
         })
         .run(),
-    ),
   )
 }
 
@@ -169,6 +178,8 @@ export const AskInput = Schema.Struct({
   ...Request.fields,
   id: Schema.optional(PermissionID),
   ruleset: Ruleset,
+  enforced: Schema.optional(Ruleset),
+  agent: Schema.optional(Schema.Struct({ name: Schema.String, plan: Schema.Boolean, rules: Ruleset })),
   /** Limit remembered approvals to exact matches, or ignore them entirely for a delegated confirmation. */
   confirmation: Schema.optional(Schema.Literals(["exact", "interactive"])),
 }).annotate({ identifier: "PermissionAskInput" })
@@ -197,6 +208,25 @@ interface PendingEntry {
 interface State {
   pending: Map<PermissionID, PendingEntry>
   approved: Rule[]
+  project: Extract<ScopeRef, { scope: "project" }>
+  globalRules: Ruleset
+  projectRules: Ruleset
+  locationRules: Ruleset
+}
+
+function requestKey(item: PendingEntry) {
+  const { info, requires, confirmation } = item
+  return JSON.stringify([
+    info.permission, [...info.patterns].sort(),
+    requires.map(({ permission, patterns }) => JSON.stringify([permission, [...patterns].sort()])).sort(),
+    confirmation, info.delegation?.id, info.metadata.backend,
+    confirmation === "interactive" ? info.metadata.requestID : undefined,
+  ])
+}
+
+function dedupeRules(rules: Ruleset): Rule[] {
+  // The last matching rule wins; deduplication must preserve that ordering.
+  return [...new Map(rules.toReversed().map((rule) => [JSON.stringify([rule.permission, rule.pattern, rule.action]), rule])).values()].reverse()
 }
 
 function requiresExplicitConsultGrant(permission: string) {
@@ -229,9 +259,10 @@ export const layer = Layer.effect(
     const bus = yield* Bus.Service
     const state = yield* InstanceState.make<State>(
       Effect.fn("Permission.state")(function* (ctx) {
+        const project = { scope: "project" as const, projectID: ctx.project.id }
         const ids = [
           scopeID({ scope: "global" }),
-          scopeID({ scope: "project", projectID: ctx.project.id }),
+          scopeID(project),
           scopeID({ scope: "location", locationID: ctx.location.id }),
         ]
         const rows = Database.use((db) =>
@@ -252,6 +283,10 @@ export const layer = Layer.effect(
           legacyIgnored: Boolean(legacy),
         })
         const state = {
+          project,
+          globalRules: scoped.get(ids[0]) ?? [],
+          projectRules: scoped.get(ids[1]) ?? [],
+          locationRules: scoped.get(ids[2]) ?? [],
           pending: new Map<PermissionID, PendingEntry>(),
           approved: ids.flatMap((id) => scoped.get(id) ?? []),
         }
@@ -276,10 +311,13 @@ export const layer = Layer.effect(
       const unattended = mode ? mode !== "user" : yield* ScheduledTaskUnattended.ContextRef
       const imSource = yield* ScheduledTaskUnattended.IMContextRef
       log.info("permission execution context", { mode, unattended, imSource, permission: input.permission })
-      const { ruleset, requires = [], confirmation, ...request } = input
+      const { ruleset, enforced, agent, requires = [], confirmation, ...request } = input
       const cliPrompt = request.permission === "external_agent_tool" && request.metadata.backend === "cli"
       let needsAsk = false
-      const checks = [...requires, { permission: request.permission, patterns: request.patterns }]
+      let escalation: { agent: string; permission: string; pattern: "*"; source: "agent-default" } | undefined
+      const checks = [...requires, request]
+      const enforcedDenies = enforced?.filter((item) => item.action === "deny") ?? []
+      const guarded = request.permission === "session_control" || confirmation !== undefined
       if (requires.length)
         log.info("combined permission check", {
           permission: request.permission,
@@ -289,18 +327,43 @@ export const layer = Layer.effect(
 
       for (const [check, pattern] of checks.flatMap((item) => item.patterns.map((value) => [item, value] as const))) {
         const explicitConsultGrant = requiresExplicitConsultGrant(check.permission)
-        // Remembered consult grants must respect an effective session denial (e.g. Plan).
-        const guarded = request.permission === "session_control" || confirmation !== undefined
-        const sessionRule = explicitConsultGrant || mode || guarded ? evaluate(check.permission, pattern, ruleset) : undefined
-        const rule = sessionRule?.action === "deny"
-          ? sessionRule
-          : evaluate(check.permission, pattern, ruleset, rememberedRules(approved, confirmation, check.permission, pattern))
+        const enforcedRule = evaluate(check.permission, pattern, enforcedDenies)
+        const agentRule = agent && evaluate(check.permission, pattern, agent.rules)
+        const base = evaluate(check.permission, pattern, ruleset)
+        const hardAgentRule = agentRule?.action === "deny" && (agent?.plan || agentRule.pattern !== "*")
+        // The merged rules retain the original rule objects. Only a winning agent deny is eligible.
+        const candidate = base === agentRule && base.action === "deny" && !hardAgentRule && base.pattern === "*"
+        const forced = enforcedRule.action === "deny" ? enforcedRule : hardAgentRule ? agentRule : undefined
+        // A remembered approval never lifts a hard deny or a non-interactive agent default.
+        const rule = forced ?? (base.action === "deny" && (!candidate || unattended || imSource)
+          ? base
+          : evaluate(check.permission, pattern, ruleset, rememberedRules(approved, confirmation, check.permission, pattern)))
         log.info("evaluated", { permission: check.permission, pattern, action: rule })
+        const escalatable = !forced && candidate && rule.action === "deny"
+        const escalated = escalatable && !unattended && !imSource
+        const launchScope = (request.permission === "session_launch" || request.permission === "task") && check !== request
         const deniedByContext =
           (unattended && mode !== "auto-all" && !imSource && check.permission === "external_directory") ||
+          ((unattended || imSource) && launchScope && check.permission === "external_directory" && rule.action !== "allow") ||
           ((unattended || imSource) && mode !== "auto-all" && explicitConsultGrant && rule.action === "ask")
-        if (deniedByContext || rule.action === "deny") {
-          log.info("permission denied", { permission: check.permission, pattern, deniedByContext, imSource })
+        if (deniedByContext || rule.action === "deny" && !escalated) {
+          const reason = enforcedRule.action === "deny" ? "session-rule" : hardAgentRule ? (agent?.plan ? "plan-agent" : "specific-agent-rule") : deniedByContext || escalatable ? (imSource ? "im" : "unattended") : "matching-rule"
+          const deniedPattern = rule.action === "deny" ? rule.pattern : pattern
+          const name = agent?.name ?? "unknown agent"
+          const state = escalatable && unattended && !imSource ? "needs_user" : "recorded"
+          const key = `${request.sessionID}:${check.permission}:${deniedPattern}`
+          log.info("permission denied (hard)", { permission: check.permission, pattern: deniedPattern, agent: name, reason })
+          yield* Issue.report({
+            code: "permission.denied",
+            source: "permission",
+            scope: "session",
+            sessionID: request.sessionID,
+            state,
+            key: `${key}:${state}`,
+            occurrenceKey: key,
+            message: `${name} was denied ${check.permission} for ${pattern} (matched scope: ${deniedPattern}).`,
+            action: state === "needs_user" ? "Run interactively to approve the request, or explicitly grant the required scope." : "Review the matching permission rule or choose an operation within the allowed scope.",
+          }).pipe(Effect.catchCause((cause) => Effect.sync(() => log.warn("could not record permission denial", { cause }))))
           const messageID = yield* ScheduledTaskUnattended.IMMessageRef
           if (imSource && messageID) {
             log.info("sending IM permission denial receipt", { permission: check.permission, messageID })
@@ -316,6 +379,10 @@ export const layer = Layer.effect(
               ? [{ permission: check.permission, pattern, action: "deny" }]
               : ruleset.filter((rule) => Wildcard.match(check.permission, rule.permission)),
           })
+        }
+        if (escalated && agent) {
+          escalation = { agent: agent.name, permission: check.permission, pattern: "*", source: "agent-default" }
+          log.info("permission escalated", { ...escalation, reason: "interactive-agent-default" })
         }
         if (cliPrompt) {
           if (unattended || imSource) return yield* new RejectedError()
@@ -339,8 +406,9 @@ export const layer = Layer.effect(
         sessionID: request.sessionID,
         permission: request.permission,
         patterns: request.patterns,
-        metadata: mode === "user" ? { ...request.metadata, scheduledPermissionMode: mode } : request.metadata,
-        always: request.always,
+        metadata: { ...request.metadata, ...(mode === "user" && { scheduledPermissionMode: mode }), ...(escalation && { escalation }) },
+        // Keep the tool's scoped always pattern (e.g. the repository root); only a bare "*" would widen an escalated deny.
+        always: escalation ? request.always.filter((pattern) => pattern !== "*") : request.always,
         ...(requires.length && { requires }),
         tool: request.tool,
         ...(request.delegation && { delegation: request.delegation }),
@@ -374,11 +442,12 @@ export const layer = Layer.effect(
     })
 
     const settle = Effect.fn("Permission.settle")(function* (
-      { approved, pending }: State,
+      current: State,
       requestID: PermissionID,
       fallback?: ReplyBody,
       disposing = false,
     ) {
+      const { approved, pending, project } = current
       const existing = pending.get(requestID)
       if (!existing) return yield* new NotFoundError({ requestID })
       const decision = RunRequest.finish(String(requestID), existing.owner)
@@ -398,42 +467,28 @@ export const layer = Layer.effect(
           reply: input.reply,
         })
 
-      if (input.reply === "reject") {
-        yield* Deferred.fail(
-          existing.deferred,
-          input.message ? new CorrectedError({ feedback: input.message }) : new RejectedError(),
-        )
-
-        if (disposing) return
-        for (const [id, item] of pending.entries()) {
-          if (item.info.sessionID !== existing.info.sessionID) continue
-          if (!RunRequest.cascade(String(id), item.owner)) continue
-          pending.delete(id)
-          yield* bus.publish(Event.Replied, {
-            sessionID: item.info.sessionID,
-            requestID: item.info.id,
-            reply: "reject",
-          })
-          yield* Deferred.fail(item.deferred, new RejectedError())
-        }
-        return
+      const complete = (item: PendingEntry) => input.reply === "reject"
+        ? Deferred.fail(item.deferred, input.message ? new CorrectedError({ feedback: input.message }) : new RejectedError())
+        : Deferred.succeed(item.deferred, undefined)
+      if (!disposing && input.reply === "always" && existing.info.always.length) {
+        const additions = existing.info.always.map((pattern): Rule => ({ permission: existing.info.permission, pattern, action: "allow" }))
+        // Update the latest project row atomically across locations and processes.
+        let projectRules = dedupeRules([...current.projectRules, ...additions])
+        yield* setScopedRules(project, (stored) => (projectRules = dedupeRules([...stored, ...additions])))
+          .pipe(Effect.catchCause((cause) => Effect.sync(() => log.warn("could not persist permission approval", { cause }))))
+        current.projectRules = projectRules
+        approved.splice(0, approved.length, ...current.globalRules, ...projectRules, ...current.locationRules)
       }
 
-      yield* Deferred.succeed(existing.deferred, undefined)
-      if (disposing || input.reply === "once") return
-
-      for (const pattern of existing.info.always) {
-        approved.push({
-          permission: existing.info.permission,
-          pattern,
-          action: "allow",
-        })
-      }
-
+      yield* complete(existing)
+      if (disposing) return
+      const key = requestKey(existing)
+      let merged = 0
       for (const [id, item] of pending.entries()) {
         if (item.info.sessionID !== existing.info.sessionID) continue
-        if (item.info.permission === "external_agent_tool" && item.info.metadata.backend === "cli") continue
-        const ok = [...item.requires, item.info].every((check) =>
+        const identical = requestKey(item) === key
+        if (input.reply === "always" && item.info.permission === "external_agent_tool" && item.info.metadata.backend === "cli") continue
+        const ok = input.reply !== "always" ? identical : [...item.requires, item.info].every((check) =>
           check.patterns.every((pattern) =>
             evaluate(check.permission, pattern, rememberedRules(approved, item.confirmation, check.permission, pattern)).action === "allow",
           ),
@@ -444,10 +499,12 @@ export const layer = Layer.effect(
         yield* bus.publish(Event.Replied, {
           sessionID: item.info.sessionID,
           requestID: item.info.id,
-          reply: "always",
+          reply: input.reply,
         })
-        yield* Deferred.succeed(item.deferred, undefined)
+        yield* complete(item)
+        merged++
       }
+      log.info("permission requests merged", { requestID, reply: input.reply, count: merged })
     }, Effect.uninterruptible)
 
     const reply = Effect.fn("Permission.reply")(function* (input: ReplyInput) {

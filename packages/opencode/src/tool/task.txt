@@ -14,6 +14,7 @@ When NOT to use the Task tool:
 - When an agent is done, it will return a single message back to you, invisible to the user. Summarize the result by sending a concise message to the user.
 - Each agent invocation starts with a fresh context. Follow strictly the PROMPTING GUIDELINES below
 - The output includes a `task_id` for resuming the same subagent session with `task(task_id=...)`. Use `task_transcript` to inspect subagent activity before resuming.
+- For a new child task to work autonomously in another repository, pass `directories`: an optional array of existing absolute directory paths. Task creation checks `external_directory` for these paths in the same confirmation. Do not combine this with `task_id` or specify a filesystem root, your home directory, or its ancestors.
 - If a task call is interrupted before returning its `task_id`, use `task_list` to rediscover child task sessions.
 - To correct a task that is still running, call `task_interrupt` with its `task_id` first. After interruption succeeds, resume with `task(task_id=...)` and a new prompt explaining the correction; the existing child conversation is preserved.
 

@@ -47,6 +47,11 @@ export function SessionPermissionDock(props: {
   const external = createMemo(() => parseExternalPermission(props.request))
   const consultNotice = () => consultPermissionNotice(props.request)
   const writeOnceOnly = () => consultWriteOnceOnly(props.request)
+  const directories = createMemo(() => {
+    if (!["task", "session_launch"].includes(props.request.permission)) return []
+    const values = props.request.metadata.directories
+    return Array.isArray(values) ? values.filter((value): value is string => typeof value === "string") : []
+  })
 
   const toolDescription = () => {
     const key = `settings.permissions.tool.${props.request.permission}.description`
@@ -125,7 +130,7 @@ export function SessionPermissionDock(props: {
                 size="large"
                 icon="check-double"
                 onClick={() => props.onDecide("always")}
-                disabled={props.responding || writeOnceOnly()}
+                disabled={props.responding || writeOnceOnly() || !props.request.always.length}
               >
                 {language.t("ui.permission.allowAlways")}
               </Button>
@@ -143,6 +148,15 @@ export function SessionPermissionDock(props: {
         </>
       }
     >
+      <Show when={props.request.metadata.escalation}>
+        <p class="ml-7 mr-1 mt-2 text-13-regular text-text-strong">{language.t("session.permission.escalation")}</p>
+      </Show>
+      <Show when={directories().length}>
+        <p class="ml-7 mr-1 mt-2 text-13-regular text-text-strong">{language.t("session.permission.launchDirectories")}</p>
+        <div data-slot="permission-patterns" data-wrap="true">
+          <For each={directories()}>{(directory) => <code data-slot="permission-pattern">{directory}</code>}</For>
+        </div>
+      </Show>
       <Show when={consultNotice()} keyed>
         {(notice) => <p class="ml-7 mr-1 mt-2 text-13-regular text-text-strong">{language.t(notice)}</p>}
       </Show>

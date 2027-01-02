@@ -3,6 +3,7 @@ Read a file or directory from the local filesystem.
 
 # GUIDELINES
 - `filePath` parameter uses absolute path.
+- Prefer workspace paths. Paths outside the workspace need `external_directory` approval; "Always" covers the containing Git repository when available, unless the prompt is limited to the requested paths.
 - Returns up to 2000 lines from the start of the file by default.
 - The `offset` parameter is the line number to start from (1-indexed). To read later sections, call this tool with a larger `offset`.
 - Use the `grep` tool to find specific content in large files or files with long lines.

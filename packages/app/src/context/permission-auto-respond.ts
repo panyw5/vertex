@@ -86,6 +86,12 @@ const EXTERNAL_PERMISSIONS = new Set(["external_consult_write", "external_consul
 export function isExternalPermission(request: Request) {
   if (request.delegation) return true
   const permission = request.permission ?? ""
+  // An escalated request overrides an agent's own deny policy, so only a person (or auto-all) may approve it.
+  if (request.metadata?.escalation) return true
+  const directories = request.metadata?.directories
+  if ((permission === "session_launch" || permission === "task") && Array.isArray(directories) && directories.length) {
+    return true
+  }
   // Older CLI consults lack a delegation id. Keep their prompts manual in internal mode.
   if (permission === "external_agent_tool" && request.metadata?.backend === "cli") return true
   return EXTERNAL_PERMISSIONS.has(permission) || permission.endsWith("_consult")

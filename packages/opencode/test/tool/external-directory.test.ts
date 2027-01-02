@@ -1,11 +1,12 @@
-import { describe, expect } from "bun:test"
+import { describe, expect, test } from "bun:test"
 import path from "path"
+import { mkdir, symlink, writeFile } from "node:fs/promises"
 import { Effect, Exit } from "effect"
 import { CrossSpawnSpawner } from "@opencode-ai/core/cross-spawn-spawner"
 import type { Tool } from "@/tool/tool"
-import { assertExternalDirectoryEffect } from "../../src/tool/external-directory"
+import { assertExternalDirectoryEffect, directoryPattern, repositoryApprovalPattern } from "../../src/tool/external-directory"
 import { Filesystem } from "@/util/filesystem"
-import { provideInstance, TestInstance, tmpdirScoped } from "../fixture/fixture"
+import { provideInstance, TestInstance, tmpdir, tmpdirScoped } from "../fixture/fixture"
 import type { Permission } from "../../src/permission"
 import { SessionID, MessageID } from "../../src/session/schema"
 import { testEffect } from "../lib/effect"
@@ -158,7 +159,7 @@ describe("tool.assertExternalDirectory", () => {
     )
 
     it.instance(
-      "uses drive root glob for root files",
+      "asks for drive root glob but does not remember it",
       () =>
         Effect.gen(function* () {
           const { requests, ctx } = makeCtx()
@@ -173,9 +174,41 @@ describe("tool.assertExternalDirectory", () => {
           const expected = path.join(root, "*")
           expect(req).toBeDefined()
           expect(req!.patterns).toEqual([expected])
-          expect(req!.always).toEqual([expected])
+          expect(req!.always).toEqual([])
         }),
       { git: true },
     )
+  }
+})
+
+test("repository approval uses the nearest Git directory or worktree marker", async () => {
+  await using tmp = await tmpdir()
+  const repo = path.join(tmp.path, "repo")
+  const nested = path.join(repo, "worktree")
+  const target = path.join(nested, "src")
+  const unrelated = path.join(tmp.path, "plain")
+  await mkdir(target, { recursive: true })
+  await mkdir(path.join(repo, ".git"))
+  expect(repositoryApprovalPattern(target, directoryPattern(target))).toBe(directoryPattern(repo))
+  await writeFile(path.join(nested, ".git"), "gitdir: elsewhere\n")
+  expect(repositoryApprovalPattern(target, directoryPattern(target))).toBe(directoryPattern(nested))
+  expect(repositoryApprovalPattern(unrelated, directoryPattern(unrelated))).toBe(directoryPattern(unrelated))
+})
+
+test("repository approval never widens to home, its ancestors, or filesystem root", async () => {
+  await using tmp = await tmpdir()
+  const home = path.join(tmp.path, "home")
+  const target = path.join(home, "src")
+  await mkdir(target, { recursive: true })
+  await mkdir(path.join(tmp.path, ".git"))
+  await mkdir(path.join(home, ".git"))
+  expect(repositoryApprovalPattern(target, directoryPattern(target), home)).toBe(directoryPattern(target))
+  for (const directory of [home, tmp.path, path.parse(home).root]) {
+    expect(repositoryApprovalPattern(directory, directoryPattern(directory), home)).toBeUndefined()
+  }
+  if (process.platform !== "win32") {
+    const alias = path.join(tmp.path, "alias")
+    await symlink(home, alias, "dir")
+    expect(repositoryApprovalPattern(alias, directoryPattern(alias), home)).toBeUndefined()
   }
 })
