@@ -41,6 +41,7 @@ it.instance(
           antigravity: {
             type: "acp",
             command: [process.execPath, `${import.meta.dir}/../fixture/acp-agent.mjs`],
+            env: { ACP_FIXTURE_CONFIG_OPTIONS: "1", ACP_FIXTURE_THOUGHT_LEVEL: "1" },
           },
         },
       })
@@ -52,12 +53,13 @@ it.instance(
       const primary = yield* assistant.create({
         name: "Primary",
         primary: true,
-        brain: { advisor: "antigravity" },
+        brain: { advisor: "antigravity", model: "fixture/other", reasoning: "focus" },
         work: "same-as-brain",
       })
       yield* Effect.addFinalizer(() => assistant.remove(primary.id).pipe(Effect.ignore))
       const target = yield* assistant.session(primary.id)
       expect(target.directory).toBe(primary.directory)
+      expect((yield* sessions.get(target.sessionID)).channel?.reasoning).toBe("focus")
       expect(yield* assistant.session(primary.id)).toEqual(target)
       expect(yield* sessions.messages({ sessionID: target.sessionID })).toEqual([])
       const first = yield* assistant.prompt(primary.id, [{ type: "text", text: "model" }])
@@ -130,7 +132,7 @@ it.instance(
       expect(timeline).toContainEqual(expect.objectContaining({ kind: "session_boundary", sessionID: first.sessionID, data: { generation: 1, reason: "activated" } }))
       expect(timeline.some((event) => event.messageID === continued.info.id)).toBe(true)
       expect((yield* assistant.rotate(primary.id)).generation).toBe(3)
-      const pending = yield* assistant.delegate(primary.id, { directory: instance.directory, task: "model" })
+      const pending = yield* assistant.delegate(primary.id, { directory: instance.directory, task: "reasoning" })
       expect(pending.status).toBe("waiting_confirm")
       expect(pending.sessionID).toBeUndefined()
       yield* assistant.confirm(primary.id, pending.id)
@@ -146,6 +148,10 @@ it.instance(
       const work = yield* sessions.get(done.sessionID)
       expect(work.directory).toBe(instance.directory)
       expect(work.parentID).toBeUndefined()
+      expect(work.channel?.reasoning).toBe("focus")
+      expect((yield* sessions.messages({ sessionID: work.id })).flatMap((m) => m.parts)).toContainEqual(
+        expect.objectContaining({ type: "text", text: "MODEL=fixture/other REASONING=focus" }),
+      )
     }),
   { git: true },
   { timeout: 35_000 },

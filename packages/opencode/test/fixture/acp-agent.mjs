@@ -13,6 +13,26 @@ let hanging
 let authenticated = false
 let mcpNames = []
 let model = "fixture/default"
+let reasoning = "swift"
+const thoughtLevel = () => ({
+  id: "fixture-effort",
+  category: "thought_level",
+  name: "Fixture effort",
+  type: "select",
+  currentValue: reasoning,
+  options: [{
+    group: "fixture-efforts",
+    name: "Effort",
+    options: [
+      { value: "swift", name: "Swift" },
+      ...(model === "fixture/other" ? [{ value: "focus", name: "Focused" }] : []),
+    ],
+  }],
+})
+let selectOptions = []
+const currentOptions = () => process.env.ACP_FIXTURE_THOUGHT_LEVEL
+  ? [...selectOptions.map((option) => ({ ...option, currentValue: model })), thoughtLevel()]
+  : selectOptions
 let prompted = false
 let loaded = false
 const lease = (id) => path.join(process.env.ACP_FIXTURE_LEASE_DIR, encodeURIComponent(id))
@@ -162,7 +182,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     own(sessionId)
     mcpNames = (params.mcpServers ?? []).map((server) => server.name)
     if (process.env.ACP_FIXTURE_CONFIG_OPTIONS) {
-      const configOptions = [
+      selectOptions = [
           {
             id: "model",
             category: "model",
@@ -181,6 +201,7 @@ for await (const line of createInterface({ input: process.stdin })) {
             ],
           },
       ]
+      const configOptions = currentOptions()
       const timing = process.env.ACP_FIXTURE_CONFIG_OPTIONS
       const notification = { sessionUpdate: "config_option_update", configOptions }
       if (timing === "early") update(notification)
@@ -196,6 +217,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     }
     reply(id, {
       sessionId,
+      ...(process.env.ACP_FIXTURE_THOUGHT_LEVEL ? { configOptions: currentOptions() } : {}),
       models: {
         currentModelId: "fixture/default",
         availableModels: [
@@ -216,10 +238,18 @@ for await (const line of createInterface({ input: process.stdin })) {
     reply(id, {})
   } else if (method === "session/set_model" || method === "session/set_mode") {
     if (params.modelId) model = params.modelId
+    if (params.modelId && process.env.ACP_FIXTURE_THOUGHT_LEVEL)
+      update({ sessionUpdate: "config_option_update", configOptions: currentOptions() })
     reply(id, {})
   } else if (method === "session/set_config_option") {
     if (params.configId === "model") model = params.value
-    reply(id, { configOptions: [] })
+    if (params.configId === "fixture-effort" && process.env.ACP_FIXTURE_THOUGHT_LEVEL === "1") {
+      reasoning = params.value
+    }
+    reply(id, {
+      configOptions: params.configId === "fixture-effort" && process.env.ACP_FIXTURE_THOUGHT_LEVEL === "missing" ? []
+        : process.env.ACP_FIXTURE_THOUGHT_LEVEL ? currentOptions() : [],
+    })
   } else if (method === "session/cancel") {
     record({ cancelled: true })
     if (hanging !== undefined) {
@@ -291,6 +321,11 @@ for await (const line of createInterface({ input: process.stdin })) {
     }
     if (prompt === "model") {
       text(`MODEL=${model}`)
+      reply(id, { stopReason: "end_turn" })
+      continue
+    }
+    if (prompt === "reasoning" || prompt.endsWith("\nreasoning")) {
+      text(`MODEL=${model} REASONING=${reasoning}`)
       reply(id, { stopReason: "end_turn" })
       continue
     }

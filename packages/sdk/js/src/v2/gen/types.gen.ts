@@ -2588,6 +2588,11 @@ export type ChannelOptions = {
     id: string
     name: string
   }>
+  reasoning?: string
+  reasoningLevels?: Array<{
+    id: string
+    name: string
+  }>
   commands: Array<ChannelCommand>
   sessionImport?: boolean
 }
@@ -8078,6 +8083,7 @@ export type AgentBackendRecommendCommandResponse =
 
 export type AgentBackendChannelOptionsData = {
   body?: {
+    model?: string
     advisor: "codex" | "claude" | "grok" | "dsh" | "pi" | "cline" | "droid" | "qoder" | "antigravity" | "devin" | "kiro" | "vibe" | "codebuddy" | "copilot" | "opencode"
     config?:
       | {

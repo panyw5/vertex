@@ -3,7 +3,7 @@ import { UI_LOCALE_HEADER } from "@opencode-ai/core/locale"
 import type { ServerConnection } from "@/context/server"
 import { authTokenFromCredentials } from "@/utils/server"
 
-export type Binding = Pick<SessionChannel, "advisor" | "profileID" | "model" | "mode">
+export type Binding = Pick<SessionChannel, "advisor" | "profileID" | "model" | "mode"> & { reasoning?: string }
 export type AssistantSettings = {
   handoffBudget: number
   maxConcurrent: number

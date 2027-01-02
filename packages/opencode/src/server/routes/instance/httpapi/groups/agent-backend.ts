@@ -99,7 +99,7 @@ export const AgentBackendApi = HttpApi.make("agent-backend").add(
       ),
       HttpApiEndpoint.post("channelOptions", "/agent-backend/channel-options", {
         query: WorkspaceRoutingQuery,
-        payload: Schema.Struct({ advisor: Advisor, config: Schema.optional(BackendConfig) }),
+        payload: Schema.Struct({ advisor: Advisor, config: Schema.optional(BackendConfig), model: Schema.optional(Schema.String) }),
         success: ChannelOptions,
         error: errors,
       }).annotateMerge(

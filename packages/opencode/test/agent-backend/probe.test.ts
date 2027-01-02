@@ -26,6 +26,22 @@ test("ACP model probe returns an empty list if no model options arrive", async (
   expect(await probeModels("never")).toMatchObject({ models: [] })
 })
 
+test("ACP probe returns current reasoning and advertised labels only when the agent supplies them", async () => {
+  const probe = (env?: Record<string, string>) => probeChannelOptions({
+    advisor: "kiro",
+    config: { type: "acp", command, env },
+    cwd: import.meta.dir,
+    signal: AbortSignal.timeout(5000),
+  })
+  expect(await probe({ ACP_FIXTURE_THOUGHT_LEVEL: "1", ACP_FIXTURE_CONFIG_OPTIONS: "early" })).toMatchObject({
+    reasoning: "swift",
+    reasoningLevels: [{ id: "swift", name: "Swift" }],
+  })
+  const unsupported = await probe()
+  expect(unsupported).not.toHaveProperty("reasoning")
+  expect(unsupported).not.toHaveProperty("reasoningLevels")
+})
+
 test("ACP probe handles Droid-style authentication before any methods are advertised", async () => {
   expect(
     await probeAdapter({

@@ -26,7 +26,7 @@ import * as Log from "@opencode-ai/core/util/log"
 import { relinkAntigravitySession } from "./antigravity-stores"
 import { applyAccountToAcpConfig } from "./agent-profiles"
 import { AcpPermission } from "./acp-permission"
-import { modelOptions } from "./options"
+import { configSelect, configSelectValues, modelOptions } from "./options"
 import type { AcpConfig } from "./schema"
 import { isRecord } from "@/util/record"
 
@@ -135,6 +135,7 @@ export class AcpAgentClient {
   private readonly optionListeners = new Set<() => void>()
   /** Requested model held back because the agent had not advertised any models yet. */
   private pendingModel?: string
+  private pendingReasoning?: string
   sessionID?: string
   model?: string
   mode?: string
@@ -164,6 +165,7 @@ export class AcpAgentClient {
       advisor?: string
       profileID?: string
       model?: string
+      reasoning?: string
       mcpServers?: Array<McpServer> | ((capabilities: AgentCapabilities | null | undefined) => Array<McpServer>)
       /** Keep the process alive when a single turn is aborted (session channels). */
       keepAlive?: boolean
@@ -491,7 +493,7 @@ export class AcpAgentClient {
 
           const early = pendingOptions.get(this.sessionID)
           pendingOptions.clear()
-          if (early && !modelOptions(this).length) this.configOptions = early
+          if (early && (!this.configOptions?.length || !modelOptions(this).length)) this.configOptions = early
           await this.waitForModelOptions(MODEL_OPTIONS_WAIT_MS, signal)
 
           const model = this.options.model ?? this.options.config.model
@@ -500,6 +502,11 @@ export class AcpAgentClient {
           const mode = this.options.config.mode
           if (mode) await this.setMode(mode)
           else this.mode = this.configuredMode() ?? this.modes?.currentModeId
+          const reasoning = this.options.reasoning
+          if (reasoning !== undefined) {
+            if (this.pendingModel !== undefined) this.pendingReasoning = reasoning
+            else await this.applyReasoning(reasoning)
+          }
           log.info(`ready session=${this.sessionID} model=${this.model ?? "default"} mode=${this.mode ?? "default"}`)
         },
         signal,
@@ -524,17 +531,22 @@ export class AcpAgentClient {
     return mode?.type === "select" ? mode.currentValue : undefined
   }
 
-  private async selectConfigOption(category: "model" | "mode", value: string) {
+  private async selectConfigOption(category: "model" | "mode" | "thought_level", value: string) {
     const connection = this.connection
     if (!connection || !this.sessionID) throw new Error("ACP client is not ready")
-    const option = this.configOptions?.find((item) => item.category === category || item.id === category)
-    if (!option || option.type !== "select") return false
-    const values = option.options.flatMap((item) => ("options" in item ? item.options : [item]))
+    const option = configSelect(this, category)
+    if (!option) return false
     // A coarse select (e.g. model family) can coexist with a fine-grained
     // models/modes list; fall through so the caller can try that namespace.
-    if (!values.some((item) => item.value === value)) return false
+    if (!configSelectValues(option).some((item) => item.value === value)) return false
     if (option.currentValue !== value) {
       const result = await connection.setSessionConfigOption({ sessionId: this.sessionID, configId: option.id, value })
+      if (category === "thought_level") {
+        this.configOptions = result.configOptions
+        if (configSelect(this, category)?.currentValue !== value)
+          throw new Error(`ACP agent did not confirm requested reasoning level ${value}`)
+        return true
+      }
       const confirmed = result.configOptions?.find(item => item.id === option.id)
       if (confirmed?.type === "select" && confirmed.currentValue !== value)
         throw new Error(`ACP agent did not accept requested ${category}`)
@@ -542,6 +554,13 @@ export class AcpAgentClient {
         item.id === option.id ? { ...option, currentValue: value } : item)
     }
     return true
+  }
+
+  private async applyReasoning(reasoning: string) {
+    if (!(await this.selectConfigOption("thought_level", reasoning))) {
+      throw new Error(`ACP agent does not advertise requested reasoning level ${reasoning} (thought_level)`)
+    }
+    log.info(`reasoning applied session=${this.sessionID} level=${reasoning}`)
   }
 
   /** Resolves once model options are known, or after `ms`, abort, or process exit. */
@@ -571,12 +590,15 @@ export class AcpAgentClient {
   private async applyModel(model: string, defer: boolean) {
     const connection = this.connection
     if (!connection || !this.sessionID) throw new Error("ACP client is not ready")
-    this.pendingModel = undefined
-    if (await this.selectConfigOption("model", model)) return
+    if (await this.selectConfigOption("model", model)) {
+      this.pendingModel = undefined
+      return
+    }
     if (this.models?.availableModels.some((item) => item.modelId === model)) {
       if (this.models.currentModelId !== model)
         await connection.unstable_setSessionModel({ sessionId: this.sessionID, modelId: model })
       this.models = { ...this.models, currentModelId: model }
+      this.pendingModel = undefined
       return
     }
     const advertised = modelOptions(this).length
@@ -622,6 +644,11 @@ export class AcpAgentClient {
       await this.waitForModelOptions(DEFERRED_MODEL_WAIT_MS, signal)
       await this.applyModel(deferred, false)
       log.info(`deferred model applied session=${sessionId} model=${deferred}`)
+    }
+    const reasoning = this.pendingReasoning
+    if (reasoning !== undefined) {
+      await this.bounded(() => this.applyReasoning(reasoning), signal, timeout ?? 30000)
+      this.pendingReasoning = undefined
     }
     this.permissionTools.clear()
     this.cancelling = undefined

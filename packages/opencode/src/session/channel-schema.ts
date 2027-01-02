@@ -13,6 +13,8 @@ export const SessionChannel = Schema.Struct({
   model: Schema.optional(Schema.String),
   /** ACP session mode or the explicit CLI permission mode. Legacy CLI sessions are restricted. */
   mode: Schema.optional(Schema.String),
+  /** Value of the ACP agent's advertised thought_level option. */
+  reasoning: Schema.optional(Schema.String),
   /** Agent-side session id used to resume with session/load. */
   acpSessionID: Schema.optional(Schema.String),
   cliSessionID: Schema.optional(Schema.String),
@@ -38,6 +40,8 @@ export const ChannelOptions = Schema.Struct({
   mode: Schema.optional(Schema.String),
   models: Schema.Array(ChannelOption),
   modes: Schema.Array(ChannelOption),
+  reasoning: Schema.optional(Schema.String),
+  reasoningLevels: Schema.optional(Schema.Array(ChannelOption)),
   commands: Schema.Array(ChannelCommand),
   /** Both ACP session/list and session/load are required for importing a session. */
   sessionImport: Schema.optional(Schema.Boolean),

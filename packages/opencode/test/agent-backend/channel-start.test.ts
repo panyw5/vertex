@@ -55,23 +55,35 @@ describe("SessionChannel startup", () => {
   )
 
   it.instance(
-    "waits for model options that arrive after session/new",
+    "waits for model options after session/new and exposes live reasoning options",
     () =>
       Effect.gen(function* () {
         const sessions = yield* Session.Service
         const channel = yield* SessionChannel.Service
         const session = yield* sessions.create({
-          channel: { kind: "acp", advisor: "kiro", model: "fixture/other" },
+          channel: { kind: "acp", advisor: "kiro", model: "fixture/other", reasoning: "focus" },
         })
         const options = yield* channel.options(session.id)
         expect(options.model).toBe("fixture/other")
+        expect(options).toMatchObject({
+          reasoning: "focus",
+          reasoningLevels: [{ id: "swift", name: "Swift" }, { id: "focus", name: "Focused" }],
+        })
+        expect(yield* channel.cachedOptions("kiro")).toMatchObject({
+          reasoning: "focus",
+          reasoningLevels: options.reasoningLevels,
+        })
         yield* channel.dispose(session.id)
       }),
     {
       git: true,
       config: {
         agent_backends: {
-          kiro: { type: "acp", command: fixtureCommand, env: { ACP_FIXTURE_CONFIG_OPTIONS: "late" } },
+          kiro: {
+            type: "acp",
+            command: fixtureCommand,
+            env: { ACP_FIXTURE_CONFIG_OPTIONS: "late", ACP_FIXTURE_THOUGHT_LEVEL: "1" },
+          },
         },
       },
     },

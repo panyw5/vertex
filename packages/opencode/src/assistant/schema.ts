@@ -16,6 +16,7 @@ export const Binding = Schema.Struct({
   profileID: Schema.optional(Schema.String),
   model: Schema.optional(Schema.String),
   mode: Schema.optional(Schema.String),
+  reasoning: Schema.optional(Schema.String),
 }).annotate({ identifier: "AssistantBinding" })
 export type Binding = typeof Binding.Type
 

@@ -105,7 +105,7 @@ export const agentBackendHandlers = HttpApiBuilder.group(InstanceHttpApi, "agent
       .handle("recommendCommand", (ctx) => run((signal) => recommendAcpCommand(ctx.payload.advisor, signal)))
       .handle("channelOptions", (ctx) =>
         Effect.gen(function* () {
-          const { advisor, config: draft } = ctx.payload
+          const { advisor, config: draft, model } = ctx.payload
           const saved = (yield* config.get()).agent_backends?.[advisor]
           const selection = draft ?? saved
           if (!selection || selection.type !== "acp")
@@ -114,11 +114,11 @@ export const agentBackendHandlers = HttpApiBuilder.group(InstanceHttpApi, "agent
             })
           const cwd = yield* InstanceState.directory
           const fingerprint = acpLaunchFingerprint(selection)
-          const key = `${cwd}\n${advisor}\n${fingerprint}`
+          const key = `${cwd}\n${advisor}\n${fingerprint}\n${model ?? ""}`
           const cached = channelOptionsCache.get(key)
           if (cached && Date.now() - cached.at < CHANNEL_OPTIONS_TTL_MS) return cached.value
           const matchesSaved = saved?.type === "acp" && acpLaunchFingerprint(saved) === fingerprint
-          if (matchesSaved) {
+          if (matchesSaved && model === undefined) {
             const channelService = yield* Effect.serviceOption(SessionChannel.Service)
             if (Option.isSome(channelService)) {
               const live = yield* channelService.value.cachedOptions(advisor)
@@ -134,7 +134,9 @@ export const agentBackendHandlers = HttpApiBuilder.group(InstanceHttpApi, "agent
             const work = probeChannelOptions(
               {
                 advisor,
-                config: draft ? { ...selection, model: undefined, mode: undefined } : selection,
+                config: model !== undefined
+                  ? { ...selection, model, mode: undefined }
+                  : draft ? { ...selection, model: undefined, mode: undefined } : selection,
                 cwd,
                 signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
               },

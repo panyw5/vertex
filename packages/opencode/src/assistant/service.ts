@@ -557,7 +557,11 @@ const make = Effect.gen(function* () {
 
 const ulidWithPrefix = (prefix: "ast" | "awk") => `${prefix}_${ulid()}`
 const sameBinding = (a: Binding | null, b: Binding | null) =>
-  a?.advisor === b?.advisor && a?.profileID === b?.profileID && a?.model === b?.model && a?.mode === b?.mode
+  a?.advisor === b?.advisor &&
+  a?.profileID === b?.profileID &&
+  a?.model === b?.model &&
+  a?.mode === b?.mode &&
+  a?.reasoning === b?.reasoning
 export class Service extends Context.Service<Service, Effect.Success<typeof make>>()("@opencode/Assistant") {}
 export const layer = Layer.effect(Service, make)
 export const defaultLayer = Layer.suspend(() =>

@@ -1,4 +1,4 @@
-import { createEffect, createSignal, on, onCleanup, Show, type ParentProps } from "solid-js"
+import { createEffect, createMemo, createSignal, on, onCleanup, Show, type ParentProps } from "solid-js"
 import { createStore } from "solid-js/store"
 import { Select } from "@opencode-ai/ui/select"
 import { Button } from "@opencode-ai/ui/button"
@@ -81,6 +81,50 @@ export function useAdvisorChoices() {
 }
 
 type Choice = { id: Binding["advisor"] | "same-as-brain"; label: string }
+
+export function BindingOptions(props: { binding?: Binding; disabled?: boolean; onChange: (binding: Binding) => void }) {
+  const { t } = useLanguage()
+  const store = useAssistants()
+  const advisor = () => props.binding?.advisor
+  const model = () => props.binding?.model
+  const target = createMemo(on([store.api, advisor, model], ([api, advisor, model]) => api && advisor ? { advisor, model } : undefined))
+  const discovery = useLocalRequest(target, async (target) => {
+    const { data } = await store.sessionClient().agentBackend.channelOptions(target, { throwOnError: true })
+    return data
+  })
+  const fields = [
+    { key: "model", label: "prompt.channel.model", options: () => discovery.state().value?.models },
+    { key: "mode", label: "prompt.channel.mode", options: () => discovery.state().value?.modes },
+    { key: "reasoning", label: "assistant.reasoning", options: () => discovery.state().value?.reasoningLevels },
+  ] as const
+  return <Show when={props.binding}>
+    <div class="flex min-w-0 flex-col gap-2">
+      <Show when={discovery.state().loading}><p role="status" class="text-12-regular text-text-weak">{t("prompt.channel.loading")}</p></Show>
+      <Show when={discovery.state().error}><AssistantError error={discovery.state().error} retry={discovery.retry} /></Show>
+      {fields.map((field) => {
+        const selected = () => props.binding?.[field.key]
+        const options = () => {
+          const values = field.options() ?? []
+          const value = selected()
+          return [{ id: "", name: t("common.default") }, ...(value && !values.some((x) => x.id === value) ? [{ id: value, name: value }] : []), ...values]
+        }
+        return <Show when={field.options()?.length || selected()}>
+          <div class="flex min-w-0 flex-col gap-1">
+            <span class="text-12-medium text-text-base">{t(field.label)}</span>
+            <Select triggerVariant="field" triggerProps={{ "aria-label": t(field.label) }} options={options()}
+              disabled={props.disabled || discovery.state().loading} current={options().find((x) => x.id === (selected() ?? ""))}
+              value={(x) => `option:${x.id}`} label={(x) => x.name} onSelect={(value) => {
+                const binding = props.binding
+                if (!binding || !value || (binding[field.key] ?? "") === value.id) return
+                props.onChange({ ...binding, ...(field.key === "model" ? { reasoning: undefined } : {}), [field.key]: value.id || undefined })
+              }} />
+          </div>
+        </Show>
+      })}
+    </div>
+  </Show>
+}
+
 export function BindingPicker(props: {
   label: string
   choices: Choice[]

@@ -56,7 +56,7 @@ describe("ACP management API", () => {
         expect((yield* request("/agent-backend/agent-sessions", { advisor })).status).toBe(400)
     }),
   )
-  it.instance("lists models for an unsaved ACP configuration without applying a stale selection", () =>
+  it.instance("lists models and reasoning for an unsaved ACP configuration without applying a stale selection", () =>
     Effect.gen(function* () {
       const instance = yield* TestInstance
       const options = yield* Effect.promise(async () => {
@@ -68,6 +68,7 @@ describe("ACP management API", () => {
             config: {
               type: "acp",
               command: [process.execPath, `${import.meta.dir}/../fixture/acp-agent.mjs`],
+              env: { ACP_FIXTURE_THOUGHT_LEVEL: "1" },
               model: "stale-model",
               mode: "stale-mode",
             },
@@ -78,6 +79,8 @@ describe("ACP management API", () => {
       })
       expect(options).toMatchObject({
         model: "fixture/default",
+        reasoning: "swift",
+        reasoningLevels: [{ id: "swift", name: "Swift" }],
         models: [
           { id: "fixture/default", name: "Default" },
           { id: "fixture/other", name: "Other" },

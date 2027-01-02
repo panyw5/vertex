@@ -1,12 +1,12 @@
 import { createSignal, Show } from "solid-js"
-import { createStore } from "solid-js/store"
+import { createStore, produce } from "solid-js/store"
 import { useDialog } from "@opencode-ai/ui/context/dialog"
 import { Dialog } from "@opencode-ai/ui/dialog"
 import { Button } from "@opencode-ai/ui/button"
 import { useLanguage } from "@/context/language"
 import { useAssistants } from "@/context/assistant/store"
 import type { Assistant, Binding, createAssistantApi } from "@/context/assistant/api"
-import { AdvisorAvailability, AssistantError, BindingPicker, fieldClass, useAction, useAdvisorChoices } from "./controls"
+import { AdvisorAvailability, AssistantError, BindingOptions, BindingPicker, fieldClass, useAction, useAdvisorChoices } from "./controls"
 
 export function CreateAssistantDialog(props: { primary: boolean; onOpen: (assistant: Assistant) => Promise<void> }) {
   const { t } = useLanguage()
@@ -15,7 +15,10 @@ export function CreateAssistantDialog(props: { primary: boolean; onOpen: (assist
   const advisors = useAdvisorChoices()
   const action = useAction()
   const [created, setCreated] = createSignal<{ api: ReturnType<typeof createAssistantApi>; assistant: Assistant }>()
-  const [draft, setDraft] = createStore({ name: "", brain: undefined as Binding["advisor"] | undefined, work: "same-as-brain" as Binding["advisor"] | "same-as-brain" })
+  const [draft, setDraft] = createStore<{ name: string; brain?: Binding; work: Binding | "same-as-brain" }>({ name: "", work: "same-as-brain" })
+  const setBrain = (binding: Binding) => setDraft(produce((state) => { state.brain = binding }))
+  const setWork = (binding: typeof draft.work) => setDraft(produce((state) => { state.work = binding }))
+  const locked = () => action.state.busy || !!pendingOpen()
   const pendingOpen = () => {
     const result = created()
     return result && result.api === store.api() ? result.assistant : undefined
@@ -24,8 +27,8 @@ export function CreateAssistantDialog(props: { primary: boolean; onOpen: (assist
   const inherited = () => store.state.list.find((assistant) => assistant.primary)?.brain?.advisor
   const enabled = (id: Binding["advisor"] | undefined) => options().some((choice) => choice.id === id)
   const ready = () => !!store.api() && !advisors.state().loading && !!draft.name.trim()
-    && (props.primary ? enabled(draft.brain) : !!inherited())
-    && (draft.work === "same-as-brain" ? enabled(props.primary ? draft.brain : inherited()) : enabled(draft.work))
+    && (props.primary ? enabled(draft.brain?.advisor) : !!inherited())
+    && (draft.work === "same-as-brain" ? enabled(props.primary ? draft.brain?.advisor : inherited()) : enabled(draft.work.advisor))
   const create = () => {
     const api = store.api()
     let assistant = pendingOpen()
@@ -34,8 +37,8 @@ export function CreateAssistantDialog(props: { primary: boolean; onOpen: (assist
       if (!assistant) {
         assistant = await api.create({
           name: draft.name.trim(), primary: props.primary,
-          brain: props.primary && draft.brain ? { advisor: draft.brain } : undefined,
-          work: draft.work === "same-as-brain" ? "same-as-brain" : { advisor: draft.work },
+          brain: props.primary ? draft.brain : undefined,
+          work: draft.work,
         })
         if (api !== store.api()) return
         store.apply({ type: "assistant.updated", properties: { assistant } })
@@ -55,9 +58,14 @@ export function CreateAssistantDialog(props: { primary: boolean; onOpen: (assist
           <input data-autofocus required readOnly={!!pendingOpen()} maxLength={40} class={fieldClass} value={draft.name} onInput={(event) => setDraft("name", event.currentTarget.value)} />
         </label>
         <Show when={props.primary} fallback={<p class="text-12-regular text-text-weak">{t("assistant.inheritBrain")}</p>}>
-          <BindingPicker label={t("assistant.brain")} choices={options()} current={draft.brain} disabled={action.state.busy || !!pendingOpen()} onSelect={(id) => { if (id !== "same-as-brain") setDraft("brain", id) }} />
+          <BindingPicker label={t("assistant.brain")} choices={options()} current={draft.brain?.advisor} disabled={locked()} onSelect={(id) => { if (id !== "same-as-brain" && id !== draft.brain?.advisor) setBrain({ advisor: id }) }} />
+          <BindingOptions binding={draft.brain} disabled={locked()} onChange={setBrain} />
         </Show>
-        <BindingPicker label={t("assistant.workAdvisor")} choices={options()} current={draft.work} same disabled={action.state.busy || !!pendingOpen()} onSelect={(id) => setDraft("work", id)} />
+        <BindingPicker label={t("assistant.workAdvisor")} choices={options()} current={draft.work === "same-as-brain" ? draft.work : draft.work.advisor} same disabled={locked()} onSelect={(id) => {
+          if (id === "same-as-brain") setWork(id)
+          else if (draft.work === "same-as-brain" || draft.work.advisor !== id) setWork({ advisor: id })
+        }} />
+        <BindingOptions binding={draft.work === "same-as-brain" ? undefined : draft.work} disabled={locked()} onChange={setWork} />
         <AdvisorAvailability loading={advisors.state().loading} error={advisors.state().error} empty={!options().length} retry={advisors.retry} />
         <Show when={action.state.error}><AssistantError error={action.state.error} /></Show>
         <div class="flex justify-end gap-2">

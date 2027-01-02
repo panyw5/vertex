@@ -1,5 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal, on } from "solid-js"
-import { createStore } from "solid-js/store"
+import { createStore, produce } from "solid-js/store"
 import { Button } from "@opencode-ai/ui/button"
 import { Card } from "@opencode-ai/ui/card"
 import { Switch } from "@opencode-ai/ui/switch"
@@ -7,7 +7,7 @@ import { TextField } from "@opencode-ai/ui/text-field"
 import { useLanguage } from "@/context/language"
 import { useAssistants } from "@/context/assistant/store"
 import type { Assistant, AssistantPatch, AssistantSettings, Binding, createAssistantApi } from "@/context/assistant/api"
-import { AdvisorAvailability, AssistantError, BindingPicker, useAction, useAdvisorChoices } from "./controls"
+import { AdvisorAvailability, AssistantError, BindingOptions, BindingPicker, useAction, useAdvisorChoices } from "./controls"
 
 const switches = ["confirmDispatch", "notify", "mute", "hidden"] as const
 const numbers = ["handoffBudget", "maxConcurrent"] as const
@@ -35,6 +35,8 @@ function DetailsForm(props: { assistant: Assistant; api: Api }) {
     flags: Partial<AssistantSettings>; numbers: Partial<Record<(typeof numbers)[number], string>>
   }>({ flags: {}, numbers: {} })
   const choices = () => advisors.state().value ?? []
+  const setBinding = (kind: "brain" | "work", binding: Binding | undefined) =>
+    setDraft(produce((state) => { state[kind] = binding }))
   const valid = () => numbers.every((key) => {
     const value = draft.numbers[key]
     if (value === undefined) return true
@@ -67,11 +69,13 @@ function DetailsForm(props: { assistant: Assistant; api: Api }) {
       <Card class={sectionClass}>
         <h2 class="text-13-medium text-text-strong">{t("assistant.advisors")}</h2>
         <BindingPicker label={t("assistant.brain")} choices={choices()} disabled={action.state.busy} current={(draft.brain ?? props.assistant.brain)?.advisor} onSelect={(id) => {
-          if (id !== "same-as-brain") setDraft("brain", id === props.assistant.brain?.advisor ? undefined : { advisor: id })
+          if (id !== "same-as-brain" && id !== (draft.brain ?? props.assistant.brain)?.advisor) setBinding("brain", id === props.assistant.brain?.advisor ? undefined : { advisor: id })
         }} />
+        <BindingOptions binding={draft.brain ?? props.assistant.brain} disabled={action.state.busy} onChange={(value) => setBinding("brain", value)} />
         <BindingPicker label={t("assistant.workAdvisor")} choices={choices()} disabled={action.state.busy} current={(draft.work ?? props.assistant.work)?.advisor} onSelect={(id) => {
-          if (id !== "same-as-brain") setDraft("work", id === props.assistant.work?.advisor ? undefined : { advisor: id })
+          if (id !== "same-as-brain" && id !== (draft.work ?? props.assistant.work)?.advisor) setBinding("work", id === props.assistant.work?.advisor ? undefined : { advisor: id })
         }} />
+        <BindingOptions binding={draft.work ?? props.assistant.work} disabled={action.state.busy} onChange={(value) => setBinding("work", value)} />
         <AdvisorAvailability loading={advisors.state().loading} error={advisors.state().error} empty={!choices().length} retry={advisors.retry} />
       </Card>
       <Card class={sectionClass}>

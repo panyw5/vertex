@@ -45,7 +45,7 @@ import { AcpTurn } from "./turn"
 import { AcpTitle } from "./acp-title"
 import { acpMcpServers, type McpConfig } from "./mcp-servers"
 import { BRIDGE_SERVER_NAME, ToolExposure } from "./tool-exposure"
-import { channelOptions, commandOptions, modeOptions, modelOptions } from "./options"
+import { channelOptions, modeOptions } from "./options"
 import { normalizeAcpPermissionPolicy, type AcpConfig, type AcpPermissionPolicy } from "./schema"
 
 const log = Log.create({ service: "agent-backend.channel" })
@@ -356,6 +356,7 @@ export const layer = Layer.effect(
         advisor: channel.advisor,
         profileID: channel.profileID,
         model: pickModel(channel.model, selection.model, local?.model),
+        reasoning: channel.reasoning,
         keepAlive: true,
         mcpServers: (capabilities) => {
           const servers = acpMcpServers({
@@ -1225,12 +1226,9 @@ export const layer = Layer.effect(
       yield* reap(current, info)
       const entry = yield* ensure(current, session, channel, info)
       return {
-        advisor: channel.advisor,
+        ...channelOptions(entry.client, channel.advisor, entry.commands),
         model: entry.client.model ?? channel.model,
         mode: entry.client.mode ?? channel.mode,
-        models: modelOptions(entry.client),
-        modes: modeOptions(entry.client),
-        commands: commandOptions(entry.commands),
       } satisfies ChannelOptions
     })
 
@@ -1243,7 +1241,7 @@ export const layer = Layer.effect(
       }
       if (!best) return undefined
       const result = channelOptions(best.client, advisor, best.commands)
-      if (!result.models.length && !result.modes.length) return undefined
+      if (!result.models.length && !result.modes.length && !result.reasoningLevels) return undefined
       log.info(
         `options reused from live channel advisor=${advisor} models=${result.models.length} modes=${result.modes.length}`,
       )

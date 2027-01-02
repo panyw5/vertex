@@ -1636,6 +1636,7 @@ export class AgentBackend extends HeyApiClient {
     parameters?: {
       directory?: string
       workspace?: string
+      model?: string
       advisor?:
         | "codex"
         | "claude"
@@ -1686,6 +1687,7 @@ export class AgentBackend extends HeyApiClient {
             { in: "query", key: "workspace" },
             { in: "body", key: "advisor" },
             { in: "body", key: "config" },
+            { in: "body", key: "model" },
           ],
         },
       ],

@@ -2,13 +2,15 @@ import { describe, expect, test } from "bun:test"
 import { AcpAgentClient, AcpSessionBusy } from "../../src/agent-backend/acp-client"
 import { AcpTranscript } from "../../src/agent-backend/acp-transcript"
 import type { AcpConfig } from "../../src/agent-backend/schema"
+import { channelOptions } from "../../src/agent-backend/options"
 
 const command = [process.execPath, `${import.meta.dir}/../fixture/acp-agent.mjs`]
 const signal = () => AbortSignal.timeout(5000)
-const make = (config: Partial<AcpConfig> = {}) => {
+const make = (config: Partial<AcpConfig> = {}, reasoning?: string) => {
   const live = new AcpTranscript()
   const client = new AcpAgentClient({
     config: { type: "acp", command, ...config },
+    reasoning,
     cwd: import.meta.dir,
     onEvent: (event) => live.apply(event),
     requestPermission: async () => ({ outcome: { outcome: "selected", optionId: "reject" } }),
@@ -61,6 +63,65 @@ describe("ACP subprocess backend", () => {
       expect(live.text).toContain("MODEL=fixture/other")
     } finally {
       await client.stop()
+    }
+  })
+  for (const timing of ["1", "slow"]) {
+    test(`applies the advertised reasoning after the model (${timing}) and before the first prompt`, async () => {
+      const { client, live } = make({
+        model: "fixture/other",
+        env: { ACP_FIXTURE_CONFIG_OPTIONS: timing, ACP_FIXTURE_THOUGHT_LEVEL: "1" },
+      }, "focus")
+      try {
+        await client.start(signal())
+        expect(channelOptions(client, "codex").reasoning).toBe(timing === "slow" ? undefined : "focus")
+        live.beginTurn("reasoning")
+        await client.prompt("reasoning", signal())
+        expect(live.text).toBe("MODEL=fixture/other REASONING=focus")
+        expect(channelOptions(client, "codex")).toMatchObject({
+          reasoning: "focus",
+          reasoningLevels: [{ id: "swift", name: "Swift" }, { id: "focus", name: "Focused" }],
+        })
+      } finally {
+        await client.stop()
+      }
+    })
+  }
+  test("does not send a prompt after deferred reasoning is unavailable, including on retry", async () => {
+    const { client, live } = make({
+      model: "fixture/other",
+      env: { ACP_FIXTURE_CONFIG_OPTIONS: "slow" },
+    }, "focus")
+    try {
+      // On a loaded machine the option update can arrive during startup.
+      // Rejection is valid at either boundary, provided no prompt is sent.
+      try {
+        await client.start(signal())
+      } catch (error) {
+        expect(String(error)).toContain("does not advertise requested reasoning level focus")
+        expect(live.text).toBe("")
+        return
+      }
+      live.beginTurn("reasoning")
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await expect(client.prompt("reasoning", signal())).rejects.toThrow("does not advertise requested reasoning level focus")
+      }
+      expect(live.text).toBe("")
+    } finally {
+      await client.stop()
+    }
+  })
+  test("fails startup when an explicit reasoning level is unsupported or unconfirmed", async () => {
+    for (const [model, fixture, error] of [
+      ["fixture/default", "1", "does not advertise"],
+      ["fixture/other", "refused", "did not confirm"],
+      ["fixture/other", "missing", "did not confirm"],
+    ]) {
+      const { client } = make({ model, env: { ACP_FIXTURE_CONFIG_OPTIONS: "1", ACP_FIXTURE_THOUGHT_LEVEL: fixture } }, "focus")
+      try {
+        await expect(client.start(signal())).rejects.toThrow(`${error} requested reasoning level focus`)
+      } finally {
+        await client.stop()
+      }
     }
   })
   test("fails the prompt when a deferred model is never advertised", async () => {
