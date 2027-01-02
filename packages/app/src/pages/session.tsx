@@ -68,8 +68,8 @@ import {
 import { useGlobalSDK } from "@/context/global-sdk"
 import { useGlobalSync } from "@/context/global-sync"
 import { useLanguage } from "@/context/language"
-import { workspaceKey as directoryKey } from "@/pages/layout/helpers"
-import { useLayout } from "@/context/layout"
+import { sameWorkspacePath, workspaceKey as directoryKey } from "@/pages/layout/helpers"
+import { assistantSplit, MIN_SESSION_SPLIT_WIDTH, useLayout } from "@/context/layout"
 import { usePlatform } from "@/context/platform"
 import { DEFAULT_PROMPT, isPromptEqual, usePrompt } from "@/context/prompt"
 import { useComposerAttachments } from "@/components/prompt-input/use-composer-attachments"
@@ -287,11 +287,11 @@ export default function Page() {
   const size = createSizing()
   const desktopReviewOpen = createMemo(() => isDesktop() && view().reviewPanel.opened())
   const desktopFileTreeOpen = createMemo(() => isDesktop() && layout.fileTree.opened())
-  const desktopWidePanelOpen = createMemo(() => isDesktop() && layout.rightPanel.wide())
-  // Use the same geometry as the sidebar so a newly added panel cannot overflow the workspace.
   const assistants = useAssistants()
   const openAssistant = useOpenAssistant()
-  const assistant = createMemo(() => params.id ? assistants.state.list.find((item) => item.directory === sdk.directory) : undefined)
+  const assistant = createMemo(() =>
+    params.id ? assistants.state.list.find((item) => sameWorkspacePath(item.directory, sdk.directory)) : undefined,
+  )
   const assistantScope = createMemo(() => {
     const item = assistant()
     const api = assistants.api()
@@ -318,12 +318,24 @@ export default function Page() {
       {(scope) => <Show when={assistant()}>{(item) => <AssistantSessionPanels tab={layout.assistantPanel.tab()} setTab={layout.assistantPanel.select} onOpen={() => setStore("mobileTab", "session")} assistant={item()} api={scope.api} />}</Show>}
     </Show>
   )
-  const sessionPanelWidth = createMemo(() => assistantDock() ? "calc(100% - min(21rem, 34%))" : isDesktop() ? layout.rightPanel.sessionWidth() : "100%")
-  const centered = createMemo(() => isDesktop() && !desktopWidePanelOpen())
+  const views = useSessionViews()
+  const [workspaceWidth, setWorkspaceWidth] = createSignal(0)
+  createResizeObserver(
+    () => (assistantScope() && isDesktop() ? (views.panel?.parentElement ?? undefined) : undefined),
+    ({ width }) => {
+      if (width > 0) setWorkspaceWidth(width)
+    },
+  )
+  const assistantBounds = createMemo(() => {
+    if (!assistantDock()) return undefined
+    const width = workspaceWidth() || views.panel?.parentElement?.clientWidth || (typeof window === "undefined" ? 0 : window.innerWidth)
+    return assistantSplit(width, layout.session.width())
+  })
+  const dockGeometry = createMemo(() => layout.rightPanel.geometry(assistantBounds()?.width))
+  const centered = createMemo(() => isDesktop() && !layout.rightPanel.wide())
   // Gap between the panel edges and the centered content column, measured off
   // the rendered timeline rows. Drives the rail mark lengths, the content's
   // reserved side padding, and the status pill's compact fallback.
-  const views = useSessionViews()
   const contentGap = views.contentGap
   const [statusWidth, setStatusWidth] = createStore({ expanded: 172, compact: 56 })
   const [statusCompact, setStatusCompact] = createSignal(false)
@@ -3775,7 +3787,7 @@ export default function Page() {
       onClick={handleFileLinkClick}
       onHover={handleFileLinkHover}
       onContextMenu={handleFileLinkContextMenu}
-      panelWidth={sessionPanelWidth()}
+      panelWidth={isDesktop() ? dockGeometry().sessionWidth : "100%"}
       resizing={size.active()}
       left={railPadLeft()}
       right={statusPadRight()}
@@ -4135,15 +4147,20 @@ export default function Page() {
            </Show>
 
 
-          <Show when={desktopWidePanelOpen()}>
+          <Show when={isDesktop() && dockGeometry().wide}>
             <div onPointerDown={() => size.start()}>
               <ResizeHandle
                 direction="horizontal"
-                size={layout.session.width()}
-                min={450}
-                max={typeof window === "undefined" ? 1000 : Math.max(450, window.innerWidth - 400)}
+                size={assistantBounds()?.width ?? layout.session.width()}
+                min={assistantBounds()?.min ?? MIN_SESSION_SPLIT_WIDTH}
+                max={assistantBounds()?.max ?? (typeof window === "undefined" ? 1000 : Math.max(MIN_SESSION_SPLIT_WIDTH, window.innerWidth - 400))}
                 onResize={(width) => {
                   size.touch()
+                  const bounds = assistantBounds()
+                  if (bounds) {
+                    width = bounds.clamp(width)
+                    if (width === bounds.width) return
+                  }
                   layout.session.resize(width)
                 }}
               />
@@ -4153,8 +4170,9 @@ export default function Page() {
       }
       side={
         <SessionSidePanel
-          assistant={assistantScope() && isDesktop() && !layout.rightPanel.opened() ? assistantPanels() : undefined}
-          assistantCollapsed={!assistantDock()}
+          assistant={assistantScope() && isDesktop() ? assistantPanels() : undefined}
+          assistantOpen={assistantDock()}
+          geometry={dockGeometry()}
           isDesktop={isDesktop}
           canReview={canReview}
           draftReviewPanel={() => (

@@ -34,6 +34,17 @@ import { evictExtensionPanelTab, extensionPanelScope } from "@/extensions/panel-
 const AVATAR_COLOR_KEYS = ["pink", "mint", "orange", "purple", "cyan", "lime"] as const
 const DEFAULT_PANEL_WIDTH = 344
 const DEFAULT_SESSION_WIDTH = 600
+export const MIN_SESSION_SPLIT_WIDTH = 450
+
+export function assistantSplit(workspaceWidth: number, preferredWidth: number) {
+  // Leave room for the assistant tabs, even when a wide preference was saved
+  // in another window. Round down to the shared handle's 4px step so its
+  // snapped drag position cannot exceed the available workspace.
+  const max = Math.max(0, Math.floor((workspaceWidth - 260) / 4) * 4)
+  const min = Math.min(MIN_SESSION_SPLIT_WIDTH, max)
+  const clamp = (width: number) => Math.min(max, Math.max(min, width))
+  return { min, max, width: clamp(preferredWidth), clamp }
+}
 const DEFAULT_TERMINAL_HEIGHT = 280
 const DEFAULT_BROWSER_HEIGHT = 420
 export type AvatarColorKey = (typeof AVATAR_COLOR_KEYS)[number]
@@ -596,6 +607,7 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
         store.fileTree?.width ?? DEFAULT_PANEL_WIDTH,
       ),
     )
+    const assistantDockOpen = () => assistantPanel.enabled && !assistantPanel.collapsed && !rightPanelSize().opened
     onMount(() => {
       browserTabs.start()
       const openTab = (event: Event) => {
@@ -1262,14 +1274,14 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
       assistantPanel: {
         enabled: () => assistantPanel.enabled,
         enable: (enabled: boolean) => setAssistantPanel("enabled", enabled),
-        opened: () => assistantPanel.enabled && !assistantPanel.collapsed && !rightPanelSize().opened,
+        opened: assistantDockOpen,
         tab: () => assistantPanel.tab,
         select(tab: string) {
           console.debug("[assistant-panel] select", tab)
           setAssistantPanel({ tab, collapsed: false, active: "none", tree: false })
         },
         toggle() {
-          const collapsed = !assistantPanel.collapsed && !rightPanelSize().opened
+          const collapsed = assistantDockOpen()
           console.debug("[assistant-panel] collapsed", collapsed)
           setAssistantPanel({ collapsed, active: "none", tree: false })
         },
@@ -1280,6 +1292,11 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
         opened: () => rightPanelSize().opened,
         width: () => rightPanelSize().width,
         sessionWidth: () => rightPanelSize().sessionWidth,
+        geometry(assistantSessionWidth?: number) {
+          if (assistantSessionWidth === undefined || !assistantDockOpen()) return rightPanelSize()
+          // Use the file-preview split without changing the active tool or its persisted state.
+          return rightPanelGeometry("filePreview", false, assistantSessionWidth, DEFAULT_PANEL_WIDTH)
+        },
         select: setRightPanel,
         toggle(panel: Exclude<RightPanel, "none">) {
           setRightPanel(toggleRightPanel(activePanel(), panel))

@@ -8,6 +8,7 @@ import {
 } from "@opencode-ai/ui/file-viewer-registry"
 import {
   addSessionBarDraft,
+  assistantSplit,
   createSessionKeyReader,
   cycleSessionBarIndex,
   dedupePersistedSessionBarTabs,
@@ -25,6 +26,24 @@ import {
   visibleSessionBarDrafts,
 } from "./layout"
 import { PersistTesting } from "@/utils/persist"
+
+describe("assistant session split", () => {
+  test("clamps the displayed width without replacing the shared preference", () => {
+    const preferredWidth = 720
+    const narrow = assistantSplit(905, preferredWidth)
+    expect(narrow.width).toBe(644)
+    expect(narrow.clamp(800)).toBe(narrow.width)
+    expect(narrow.clamp(300)).toBe(narrow.min)
+    expect(assistantSplit(1200, preferredWidth).width).toBe(preferredWidth)
+  })
+
+  test("keeps valid drag bounds when the workspace cannot fit both minimums", () => {
+    const split = assistantSplit(700, 600)
+    expect(split.min).toBe(440)
+    expect(split.width).toBe(split.max)
+    expect(700 - split.width).toBe(260)
+  })
+})
 
 describe("project rail source", () => {
   test("uses the live list for additions in the main domain", () => {

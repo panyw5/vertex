@@ -43,7 +43,8 @@ import { permissionNotice } from "@/utils/server-errors"
 
 export function SessionSidePanel(props: {
   assistant?: JSX.Element
-  assistantCollapsed?: boolean
+  assistantOpen: boolean
+  geometry: { wide: boolean; opened: boolean; width: string }
   isDesktop: () => boolean
   canReview: () => boolean
   diffs: () => FileDiff[]
@@ -80,15 +81,15 @@ export function SessionSidePanel(props: {
   createEffect(() => {
     if (layout.rightPanel.active() === "git" && !gitOpen()) layout.rightPanel.select("none")
   })
-  const wideOpen = createMemo(() => isDesktop() && layout.rightPanel.wide())
+  const wideOpen = createMemo(() => isDesktop() && props.geometry.wide)
   const fileOpen = createMemo(
     () => isDesktop() && layout.fileTree.opened() && !(platform.platform === "web" && tabletWidth() && wideOpen()),
   )
-  const open = createMemo(() => isDesktop() && layout.rightPanel.opened())
+  const open = createMemo(() => isDesktop() && props.geometry.opened)
   const reviewTab = reviewOpen
   const panelWidth = createMemo(() => {
     if (!open()) return "0px"
-    return layout.rightPanel.width()
+    return props.geometry.width
   })
   const treeWidth = createMemo(() => (fileOpen() ? `${layout.fileTree.width()}px` : "0px"))
 
@@ -366,25 +367,20 @@ export function SessionSidePanel(props: {
   })
 
   return (
-    <Show when={props.assistant} fallback={regularPanel()}>
-      {(content) => <aside hidden={props.assistantCollapsed} id="session-side-panel" class="h-full min-w-0 w-[min(21rem,34%)] shrink-0 overflow-hidden border-l border-border-weaker-base">{content()}</aside>}
-    </Show>
-  )
-
-  function regularPanel() {
-    return (
     <Show when={mounted()}>
       <aside
         ref={panelEl}
         id="session-side-panel"
         aria-label={
-          gitOpen()
-            ? language.t("session.git.title")
-            : browserOpen()
-              ? language.t("command.browser.toggle")
-              : reviewOpen()
-                ? language.t("session.tab.review")
-                : language.t("session.files.all")
+          props.assistantOpen
+            ? language.t("assistant.title")
+            : gitOpen()
+              ? language.t("session.git.title")
+              : browserOpen()
+                ? language.t("command.browser.toggle")
+                : reviewOpen()
+                  ? language.t("session.tab.review")
+                  : language.t("session.files.all")
         }
         aria-hidden={!open()}
         inert={!open()}
@@ -410,6 +406,13 @@ export function SessionSidePanel(props: {
               "pointer-events-none": !wideOpen(),
             }}
           >
+            <Show when={props.assistant}>
+              {(content) => (
+                <div class="size-full" hidden={!props.assistantOpen}>
+                  {content()}
+                </div>
+              )}
+            </Show>
             <Show when={isDesktop() && gitOpen() && sdk.directory} keyed>
               {(directory) => <SessionGitPanel directory={directory} />}
             </Show>
@@ -713,6 +716,5 @@ export function SessionSidePanel(props: {
         </div>
       </aside>
     </Show>
-    )
-  }
+  )
 }

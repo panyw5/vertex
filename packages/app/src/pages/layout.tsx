@@ -377,7 +377,10 @@ export default function Layout(props: ParentProps) {
   // resolvers keep working, but the icon should not look "selected".
   const onConfigRoute = createMemo(() => /\/config(?:\/|$)/.test(location.pathname))
   const onSessionRoute = createMemo(() => /\/session(?:\/|$)/.test(location.pathname))
-  createEffect(() => layout.assistantPanel.enable(onSessionRoute() && !!params.id && assistantDirectory(routeDir())))
+  createEffect(() => {
+    const assistant = onSessionRoute() && params.id && assistantForDirectory(routeDir())
+    layout.assistantPanel.enable(Boolean(assistant && assistant.brain && assistants.api()))
+  })
   const onHomeRoute = createMemo(() => location.pathname === "/")
   const sessionDockVisible = createMediaQuery(
     platform.platform === "web" ? "(min-width: 1024px)" : "(min-width: 768px)",
