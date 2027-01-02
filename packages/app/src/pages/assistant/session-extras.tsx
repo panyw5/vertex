@@ -1,22 +1,22 @@
-import { createUniqueId, For, Match, Show, Switch } from "solid-js"
+import { createUniqueId, For, Match, Show, Suspense, Switch } from "solid-js"
 import { useNavigate } from "@solidjs/router"
 import { assistantSessionHref } from "./session-list"
 import { Button } from "@opencode-ai/ui/button"
 import { AssistantSessions } from "./sessions"
 import { SegmentedControl } from "@opencode-ai/ui/segmented-control"
 import { useLanguage } from "@/context/language"
+import { assistantPanels } from "@/context/assistant/panels"
 import { useAssistantWork, useAssistants } from "@/context/assistant/store"
 import type { Assistant, createAssistantApi } from "@/context/assistant/api"
 import { isPastAssistantSession } from "@/context/assistant/reducers"
 import { AssistantError, useAction } from "./controls"
 import { AssistantDetails } from "./details"
 import { AssistantMemory } from "./memory"
-import { AssistantAvatar } from "./sidebar"
 import { WorkCard } from "./work-card"
 
 type Api = ReturnType<typeof createAssistantApi>
 
-export function AssistantSessionHeader(props: { assistant: Assistant; api: Api; sessionID: string }) {
+export function AssistantPastSessionNotice(props: { assistant: Assistant; api: Api; sessionID: string }) {
   const { t } = useLanguage()
   const store = useAssistants()
   const navigate = useNavigate()
@@ -28,17 +28,10 @@ export function AssistantSessionHeader(props: { assistant: Assistant; api: Api; 
     if (store.api() === props.api) store.apply({ type: "assistant.updated", properties: { assistant } })
   })
   return (
-    <div data-component="assistant-session-header" class="shrink-0 border-b border-border-weak-base bg-background-base px-4 py-2">
-      <div class="flex flex-wrap items-center gap-2">
-        <AssistantAvatar assistant={props.assistant} />
-        <div class="min-w-0 flex-1">
-          <h1 class="truncate text-14-medium text-text-strong">{props.assistant.name}</h1>
-          <p role="status" class="text-12-regular text-text-weak">{t(`assistant.status.${props.assistant.status}`)}</p>
-        </div>
-      </div>
-      <Show when={past()}>
-        <div class="mt-2 flex flex-wrap items-center gap-2 rounded-md bg-surface-inset-base px-3 py-1.5">
-          <p class="flex-1 text-12-regular text-text-base">{t("assistant.pastSessionNotice")}</p>
+    <Show when={past()}>
+      <div data-component="assistant-past-session-notice" class="shrink-0 border-b border-border-weak-base bg-surface-inset-base px-4 py-1.5">
+        <div class="flex flex-wrap items-center gap-2">
+          <p role="status" class="flex-1 text-12-regular text-text-base">{t("assistant.pastSessionNotice")}</p>
           <Button size="small" variant="ghost" onClick={() => {
             const current = props.assistant.currentSessionID
             if (current) open(current)
@@ -48,9 +41,9 @@ export function AssistantSessionHeader(props: { assistant: Assistant; api: Api; 
             {t("assistant.activateSession")}
           </Button>
         </div>
-      </Show>
-      <Show when={action.state.error}><AssistantError error={action.state.error} /></Show>
-    </div>
+        <Show when={action.state.error}><AssistantError error={action.state.error} /></Show>
+      </div>
+    </Show>
   )
 }
 
@@ -58,12 +51,7 @@ export function AssistantSessionPanels(props: { assistant: Assistant; api: Api; 
   const { t } = useLanguage()
   const work = useAssistantWork(props.assistant.id, props.api)
   const id = createUniqueId()
-  const options = () => [
-    { value: "sessions", label: t("assistant.sessionsTab") },
-    { value: "work", label: t("assistant.workTab") },
-    { value: "memory", label: t("assistant.memoryTab") },
-    { value: "details", label: t("assistant.detailsTab") },
-  ]
+  const options = () => assistantPanels.map(({ value, label }) => ({ value, label: t(label) }))
   return (
     <section data-component="assistant-session-panels" class="flex h-full min-w-0 flex-col bg-background-base">
       <div class="shrink-0 border-b border-border-weak-base p-3">
@@ -72,8 +60,13 @@ export function AssistantSessionPanels(props: { assistant: Assistant; api: Api; 
       <div id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-tab-${props.tab}`} tabIndex={0} class="min-h-0 flex-1 overflow-auto p-3 text-13-regular text-text-weak">
         {/* Keep the session action state alive while switching tabs. */}
         <div hidden={props.tab !== "sessions"}>
-          <AssistantSessions assistant={props.assistant} api={props.api} onOpen={props.onOpen} />
+          <Suspense fallback={<p role="status">{t("assistant.loading")}</p>}>
+            <AssistantSessions assistant={props.assistant} api={props.api} onOpen={props.onOpen} />
+          </Suspense>
         </div>
+        {/* Memory and details read resources on mount. Without a local boundary those
+            reads suspend the app-level Suspense and blank the chat for a frame. */}
+        <Suspense fallback={<p role="status">{t("assistant.loading")}</p>}>
         <Switch>
           <Match when={props.tab === "work"}>
             <div class="flex flex-col gap-2">
@@ -89,6 +82,7 @@ export function AssistantSessionPanels(props: { assistant: Assistant; api: Api; 
             <AssistantDetails assistant={props.assistant} api={props.api} />
           </Match>
         </Switch>
+        </Suspense>
       </div>
     </section>
   )

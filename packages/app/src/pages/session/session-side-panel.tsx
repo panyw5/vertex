@@ -43,6 +43,7 @@ import { permissionNotice } from "@/utils/server-errors"
 
 export function SessionSidePanel(props: {
   assistant?: JSX.Element
+  assistantCollapsed?: boolean
   isDesktop: () => boolean
   canReview: () => boolean
   diffs: () => FileDiff[]
@@ -366,7 +367,7 @@ export function SessionSidePanel(props: {
 
   return (
     <Show when={props.assistant} fallback={regularPanel()}>
-      {(content) => <aside id="session-side-panel" class="h-full min-w-0 w-[min(21rem,34%)] shrink-0 overflow-hidden border-l border-border-weaker-base">{content()}</aside>}
+      {(content) => <aside hidden={props.assistantCollapsed} id="session-side-panel" class="h-full min-w-0 w-[min(21rem,34%)] shrink-0 overflow-hidden border-l border-border-weaker-base">{content()}</aside>}
     </Show>
   )
 

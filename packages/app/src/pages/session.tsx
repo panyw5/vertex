@@ -106,7 +106,7 @@ import { syncSessionModel } from "@/pages/session/session-model-helpers"
 import { createReviewDataService } from "@/pages/session/review-data-service"
 import { DraftWorkspaceReview } from "@/pages/session/draft-workspace-review"
 import { SessionSidePanel } from "@/pages/session/session-side-panel"
-import { AssistantSessionHeader, AssistantSessionPanels } from "@/pages/assistant/session-extras"
+import { AssistantPastSessionNotice, AssistantSessionPanels } from "@/pages/assistant/session-extras"
 import { isPastAssistantSession } from "@/context/assistant/reducers"
 import { useAssistants } from "@/context/assistant/store"
 import { SessionUserMessageRail, type SessionUserMessageEntry } from "@/pages/session/session-user-message-rail"
@@ -308,11 +308,10 @@ export default function Page() {
       navigate(`/assistant/${encodeURIComponent(item.id)}`, { replace: true })
     }
   }))
-  const assistantDock = () => !!assistantScope() && isDesktop() && !layout.rightPanel.opened()
-  const [assistantTab, setAssistantTab] = createSignal("sessions")
+  const assistantDock = () => !!assistantScope() && isDesktop() && layout.assistantPanel.opened()
   const assistantPanels = () => (
     <Show when={assistantScope()} keyed>
-      {(scope) => <Show when={assistant()}>{(item) => <AssistantSessionPanels tab={assistantTab()} setTab={setAssistantTab} onOpen={() => setStore("mobileTab", "session")} assistant={item()} api={scope.api} />}</Show>}
+      {(scope) => <Show when={assistant()}>{(item) => <AssistantSessionPanels tab={layout.assistantPanel.tab()} setTab={layout.assistantPanel.select} onOpen={() => setStore("mobileTab", "session")} assistant={item()} api={scope.api} />}</Show>}
     </Show>
   )
   const sessionPanelWidth = createMemo(() => assistantDock() ? "calc(100% - min(21rem, 34%))" : isDesktop() ? layout.rightPanel.sessionWidth() : "100%")
@@ -3777,9 +3776,9 @@ export default function Page() {
       left={railPadLeft()}
       right={statusPadRight()}
       header={<StatusPopover />}
-      identity={
-        <Show when={assistantScope()} keyed>
-          {(scope) => <Show when={assistant()}>{(item) => <AssistantSessionHeader assistant={item()} api={scope.api} sessionID={params.id ?? ""} />}</Show>}
+      notice={
+        <Show when={!mobileChanges() && assistantScope()} keyed>
+          {(scope) => <Show when={assistant()}>{(item) => <AssistantPastSessionNotice assistant={item()} api={scope.api} sessionID={params.id ?? ""} />}</Show>}
         </Show>
       }
       projectTask={
@@ -4150,7 +4149,8 @@ export default function Page() {
       }
       side={
         <SessionSidePanel
-          assistant={assistantDock() ? assistantPanels() : undefined}
+          assistant={assistantScope() && isDesktop() && !layout.rightPanel.opened() ? assistantPanels() : undefined}
+          assistantCollapsed={!assistantDock()}
           isDesktop={isDesktop}
           canReview={canReview}
           draftReviewPanel={() => (

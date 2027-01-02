@@ -330,7 +330,8 @@ export default function Layout(props: ParentProps) {
   const globalSDK = useGlobalSDK()
   const globalSync = useGlobalSync()
   const assistants = useAssistants()
-  const assistantDirectory = (directory: string) => assistants.state.list.some((item) => workspaceKey(item.directory) === workspaceKey(directory))
+  const assistantForDirectory = (directory: string) => assistants.state.list.find((item) => sameWorkspacePath(item.directory, directory))
+  const assistantDirectory = (directory: string) => !!assistantForDirectory(directory)
   const layout = useLayout()
   const layoutReady = createMemo(() => layout.ready())
   const platform = usePlatform()
@@ -376,6 +377,7 @@ export default function Layout(props: ParentProps) {
   // resolvers keep working, but the icon should not look "selected".
   const onConfigRoute = createMemo(() => /\/config(?:\/|$)/.test(location.pathname))
   const onSessionRoute = createMemo(() => /\/session(?:\/|$)/.test(location.pathname))
+  createEffect(() => layout.assistantPanel.enable(onSessionRoute() && !!params.id && assistantDirectory(routeDir())))
   const onHomeRoute = createMemo(() => location.pathname === "/")
   const sessionDockVisible = createMediaQuery(
     platform.platform === "web" ? "(min-width: 1024px)" : "(min-width: 768px)",
@@ -2633,7 +2635,13 @@ export default function Layout(props: ParentProps) {
     store: {
       all: layout.sessionBar.all,
       drafts: layout.sessionBar.drafts,
-      open: (tab) => layout.sessionBar.open(tab.directory, tab.id, tab.title, tab.parentID, tab.server),
+      open: (tab) => {
+        if (!tab.parentID && (!tab.server || tab.server === server.regularKey) && assistantForDirectory(tab.directory)?.brain) {
+          layout.sessionBar.openAssistant(tab)
+          return
+        }
+        layout.sessionBar.open(tab.directory, tab.id, tab.title, tab.parentID, tab.server)
+      },
       closeAll: layout.sessionBar.closeAll,
       openDraft: layout.sessionBar.openDraft,
       closeDraft: layout.sessionBar.closeDraft,
@@ -3661,6 +3669,7 @@ export default function Layout(props: ParentProps) {
           location.pathname,
           location.search,
           location.hash,
+          assistantForDirectory(routeDir())?.id,
         ] as const
       },
       ([ready, persistedReady, slug, id, draftID, root, dir, sessionRoute, pathname, search, hash]) => {
@@ -3685,7 +3694,8 @@ export default function Layout(props: ParentProps) {
         const quickAssistant = globalSync.data.path.config
           ? workspaceKey(joinPath(globalSync.data.path.config, QUICK_ASSISTANT_DIR))
           : ""
-        const hidden = workspaceKey(dir) === quickAssistant || assistantDirectory(dir)
+        const legacyQuickAssistant = workspaceKey(dir) === quickAssistant
+        const hidden = legacyQuickAssistant || assistantDirectory(dir)
         if (!hidden && root && server.projects.last() !== root) server.projects.touch(root)
         if (!id) {
           const explicit = layout.sessionBar
@@ -3714,7 +3724,8 @@ export default function Layout(props: ParentProps) {
             title: session?.title,
             parentID: session ? (session.parentID ?? null) : undefined,
             root,
-            hidden,
+            // Keep assistant directories out of project navigation without hiding their brain tabs.
+            hidden: legacyQuickAssistant || (hidden && !!session?.parentID),
           },
         )
         if (hidden) return

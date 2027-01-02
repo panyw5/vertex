@@ -6,6 +6,7 @@ type Keys = keyof typeof en
 export const dict = {
   ...sessionGraph,
   "assistant.title": "助理",
+  "assistant.panelMenu": "选择助理面板",
   "assistant.primary": "主助理",
   "assistant.setup": "设置主助理",
   "assistant.setupDescription": "选择负责对话的 ACP 智能体，以及处理委派任务的智能体。",

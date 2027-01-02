@@ -48,6 +48,8 @@ import {
 } from "@/context/session-tabs"
 import { useServer } from "@/context/server"
 import { sessionTabOnServer } from "@/context/session-tab-owner"
+import { useAssistants } from "@/context/assistant/store"
+import type { Assistant } from "@/context/assistant/api"
 import { displaySessionTitle, firstUserMessageText } from "@/utils/session-display-title"
 import { pendingSessionSubmissions } from "@/components/prompt-input/pending-session"
 import { ChannelIcon, NATIVE_CHANNEL_ID } from "@/components/session-channel-picker"
@@ -286,6 +288,15 @@ export function SessionTabsBar() {
   })
 
   const server = useServer()
+  const assistants = useAssistants()
+  const tabAssistant = (tab: SessionBarTab) => {
+    if (tab.parentID || !sessionTabOnServer(layout.sessionBar.owner(tab), server.regularKey)) return
+    return assistants.state.list.find((item) => item.brain && sameWorkspacePath(item.directory, tab.directory))
+  }
+  const activeAssistant = () => {
+    const tab = activeTab()
+    return tab && tabAssistant(tab)
+  }
   /** Main-domain server whose sessions this window can currently verify. */
   const activeMainServer = () => server.regularKey
   /** Only a tab with a known owner may be evicted on 404. */
@@ -483,7 +494,10 @@ export function SessionTabsBar() {
     }
   })
 
-  const open = (tab: SessionBarTab) => sessionTabs.activate({ type: "session", directory: tab.directory, id: tab.id })
+  const open = (tab: SessionBarTab) => {
+    if (tabAssistant(tab)) console.debug(`[assistant-tab] activate session=${tab.id}`)
+    return sessionTabs.activate({ type: "session", directory: tab.directory, id: tab.id })
+  }
 
   const openDraft = (draft: SessionBarDraft) => sessionTabs.activate({ type: "draft", ...draft })
 
@@ -504,6 +518,7 @@ export function SessionTabsBar() {
   }
 
   const close = (tab: SessionBarTab) => {
+    if (tabAssistant(tab)) console.debug(`[assistant-tab] close session=${tab.id} active=${isActive(tab)}`)
     if (isActive(tab)) {
       console.debug(`[session-tabs] close active dialog session=${tab.id}`)
       dialog.closeOwnerBound()
@@ -663,6 +678,7 @@ export function SessionTabsBar() {
 
   const compactSessionItem = (tab: SessionBarTab) => {
     const active = () => isActive(tab)
+    const assistant = () => tabAssistant(tab)
     const title = () => cleanTitle(tab.title ?? language.t("session.tab.session"))
     return (
       <div
@@ -678,14 +694,14 @@ export function SessionTabsBar() {
           aria-current={active() ? "page" : undefined}
         >
           <span class="flex size-5 shrink-0 items-center justify-center text-icon-weak" aria-hidden="true">
-            <SessionTabBrand advisor={tabAdvisor(tab)} />
+            <SessionTabBrand advisor={tabAdvisor(tab)} assistant={!!assistant()} />
           </span>
           <div class="flex min-w-0 flex-1 items-center gap-3">
             <DropdownMenu.ItemLabel class="min-w-0 flex-1 truncate text-13-medium text-text-strong">
-              {title()}
+              {assistant()?.name ?? title()}
             </DropdownMenu.ItemLabel>
             <DropdownMenu.ItemDescription class="max-w-[42%] shrink-0 truncate text-right text-11-regular text-text-weak">
-              {projectName(tab.directory)}
+              {assistant() ? title() : projectName(tab.directory)}
             </DropdownMenu.ItemDescription>
           </div>
           <Show when={active()}>
@@ -781,14 +797,17 @@ export function SessionTabsBar() {
             <DropdownMenu.Trigger
               data-action="compact-session-switch"
               class="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left hover:bg-surface-base-hover"
-              aria-label={`${currentSessionTitle()} · ${language.t("session.tabs.bar.label")}`}
+              aria-label={`${activeAssistant()?.name ?? currentSessionTitle()} · ${language.t("session.tabs.bar.label")}`}
             >
+              <Show when={activeAssistant()}>
+                <Icon name="robot" size="small" class="shrink-0" />
+              </Show>
               <span class="flex min-w-0 flex-1 flex-col">
                 <span data-slot="compact-session-title" class="truncate text-13-medium text-text-strong">
-                  {currentSessionTitle()}
+                  {activeAssistant()?.name ?? currentSessionTitle()}
                 </span>
                 <span data-slot="compact-session-project" class="truncate text-11-regular text-text-weak">
-                  {projectName(routeDir())}
+                  {activeAssistant() ? currentSessionTitle() : projectName(routeDir())}
                 </span>
               </span>
               <Icon name="chevron-down" size="small" class="shrink-0 text-icon-weak" />
@@ -928,7 +947,8 @@ export function SessionTabsBar() {
                       <SessionTabGroup
                         tabKey={key}
                         group={() => groupsByKey().get(key)}
-                        advisor={tabAdvisor}
+                         advisor={tabAdvisor}
+                        assistant={tabAssistant}
                         active={(tab) => isActive(tab)}
                         hasOpenDescendants={hasOpenDescendants}
                         projectName={projectName}
@@ -986,7 +1006,11 @@ export function SessionTabsBar() {
             <DragOverlay>
               <Show when={state.activeDraggable} keyed>
                 {(key) => {
-                  const title = () => tabs().find((item) => sessionBarKey(item) === key)?.title
+                  const tab = () => tabs().find((item) => sessionBarKey(item) === key)
+                  const title = () => {
+                    const item = tab()
+                    return item && (tabAssistant(item)?.name ?? item.title)
+                  }
                   return (
                     <div
                       data-component="tabs-drag-preview"
@@ -1018,10 +1042,17 @@ const sessionTabPermissionLayoutEvent = "opencode:session-tab-permission-layout"
 const NO_SESSION_TABS: SessionBarTab[] = []
 const MISSING_SESSION_TAB: SessionBarTab = { directory: "", id: "" }
 
-function SessionTabBrand(props: { advisor?: string }) {
+function SessionTabBrand(props: { advisor?: string; assistant?: boolean }) {
   return (
-    <Show when={props.advisor ?? NATIVE_CHANNEL_ID} keyed>
-      {(id) => <ChannelIcon id={id} class="size-4 shrink-0" />}
+    <Show
+      when={props.assistant}
+      fallback={
+        <Show when={props.advisor ?? NATIVE_CHANNEL_ID} keyed>
+          {(id) => <ChannelIcon id={id} class="size-4 shrink-0" />}
+        </Show>
+      }
+    >
+      <Icon name="robot" size="small" class="size-4 shrink-0" />
     </Show>
   )
 }
@@ -1030,6 +1061,7 @@ function SessionTabGroup(props: {
   tabKey: string
   group: () => SessionTabGroup<SessionBarTab> | undefined
   advisor: (tab: SessionBarTab) => string | undefined
+  assistant: (tab: SessionBarTab) => Assistant | undefined
   active: (tab: SessionBarTab) => boolean
   hasOpenDescendants: (tab: SessionBarTab) => boolean
   projectName: (directory: string) => string
@@ -1254,6 +1286,7 @@ function SessionTabGroup(props: {
       <SessionTab
         tab={rootTab()}
         advisor={props.advisor(rootTab())}
+        assistant={props.assistant(rootTab())}
         active={groupActive()}
         relatedTabs={group()?.children.map((item) => item.tab) ?? NO_SESSION_TABS}
         childCount={group()?.children.length ?? 0}
@@ -1398,6 +1431,7 @@ function SessionTabGroup(props: {
 function SessionTab(props: {
   tab: SessionBarTab
   advisor?: string
+  assistant?: Assistant
   active: boolean
   nested?: boolean
   relatedTabs?: SessionBarTab[]
@@ -1446,9 +1480,8 @@ function SessionTab(props: {
 
   const groupTabs = () => [props.tab, ...(props.relatedTabs ?? [])]
   const busy = createMemo(() =>
-    groupTabs().some((tab) =>
-      working(globalSync.session.status.get(props.tab.directory, tab.id), child.message[tab.id]),
-    ),
+    (props.assistant?.currentSessionID === props.tab.id && props.assistant?.status === "replying") ||
+    groupTabs().some((tab) => working(globalSync.session.status.get(props.tab.directory, tab.id), child.message[tab.id])),
   )
   const unseen = createMemo(() =>
     groupTabs().reduce((total, tab) => total + notification.session.unseenCount(tab.id), 0),
@@ -1613,6 +1646,7 @@ function SessionTab(props: {
         tabIndex={0}
         data-component="session-tab"
         data-session-id={props.tab.id}
+        data-assistant-id={props.assistant?.id}
         data-directory={props.tab.directory}
         data-active={props.active ? "true" : undefined}
         data-subagent={subagent() ? "true" : undefined}
@@ -1644,9 +1678,11 @@ function SessionTab(props: {
         }}
       >
         <span class="session-tab-main-icon flex shrink-0" aria-hidden="true">
-          <SessionTabBrand advisor={props.advisor} />
+          <SessionTabBrand advisor={props.advisor} assistant={!!props.assistant} />
         </span>
-        <span class="min-w-0 flex-1 truncate">{title()}</span>
+        <span class="min-w-0 flex-1 truncate" title={props.assistant ? title() : undefined}>
+          {props.assistant?.name ?? title()}
+        </span>
         <Show when={busy()}>
           <span
             data-slot="session-tab-busy-dot"

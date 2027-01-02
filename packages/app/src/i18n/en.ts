@@ -3,6 +3,7 @@ import { en as sessionGraph } from "./session-graph"
 export const dict = {
   ...sessionGraph,
   "assistant.title": "Assistants",
+  "assistant.panelMenu": "Choose assistant panel",
   "assistant.primary": "Primary",
   "assistant.setup": "Set up the primary assistant",
   "assistant.setupDescription": "Choose an ACP advisor to talk with and an advisor to handle delegated work.",

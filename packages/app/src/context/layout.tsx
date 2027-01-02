@@ -19,7 +19,8 @@ import { decode64 } from "@/utils/base64"
 import { same } from "@/utils/same"
 import { mainDomain } from "@/context/server/routing"
 import { sameWorkspacePath, workspaceKey, workspacePathContext } from "@/pages/layout/helpers"
-import { sessionTabServer } from "./session-tab-owner"
+import { sessionTabOnServer, sessionTabServer } from "./session-tab-owner"
+import { retargetAssistantTab } from "./assistant/session-tab"
 import { createScrollPersistence, type SessionScroll } from "./layout-scroll"
 import { useLanguage } from "@/context/language"
 import { createPathHelpers } from "./file/path"
@@ -565,24 +566,33 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
 
     const MAX_SESSION_KEYS = 50
     const PENDING_MESSAGE_TTL_MS = 2 * 60 * 1000
+    // An assistant may temporarily open a browser or file without inheriting
+    // or changing the project's persisted dock and file tree.
+    const [assistantPanel, setAssistantPanel] = createStore({
+      enabled: false, collapsed: false, tab: "sessions", active: "none" as RightPanel, tree: false,
+    })
+    const activePanel = createMemo(() => assistantPanel.enabled ? assistantPanel.active : store.rightPanel.active)
+    const treeOpened = createMemo(() => assistantPanel.enabled ? assistantPanel.tree : (store.fileTree?.opened ?? true))
     const setRightPanel = (active: RightPanel) => {
-      const previous = store.rightPanel.active
+      const previous = activePanel()
       if (previous === active) return
-      setStore("rightPanel", "active", active)
+      if (assistantPanel.enabled) setAssistantPanel("active", active)
+      else setStore("rightPanel", "active", active)
       console.debug(`[right-panel] switch from=${previous} to=${active}`)
     }
     const browserTabs = createBrowserTabs({
       api: browserApi(),
       reveal: () => setRightPanel("browser"),
       onEmpty: () => {
-        console.debug(`[right-panel] browser tabs empty active=${store.rightPanel.active}`)
-        if (store.rightPanel.active === "browser") setRightPanel("none")
+        console.debug(`[right-panel] browser tabs empty active=${activePanel()}`)
+        if (store.rightPanel.active === "browser") setStore("rightPanel", "active", "none")
+        if (assistantPanel.active === "browser") setAssistantPanel("active", "none")
       },
     })
     const rightPanelSize = createMemo(() =>
       rightPanelGeometry(
-        store.rightPanel.active,
-        store.fileTree?.opened ?? true,
+        activePanel(),
+        treeOpened(),
         store.session?.width ?? DEFAULT_SESSION_WIDTH,
         store.fileTree?.width ?? DEFAULT_PANEL_WIDTH,
       ),
@@ -1008,6 +1018,23 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
       sessionBar: {
         all: createMemo(() => store.sessionBar?.all ?? []),
         drafts: createMemo(() => store.sessionBar?.drafts ?? []),
+        openAssistant(tab: SessionBarTab) {
+          const stamp = tab.server ?? server.regularKey
+          const target = { ...tab, server: stamp }
+          setStore("sessionBar", "all", (prev) => {
+            const current = prev ?? []
+            const replacement = retargetAssistantTab(current, target, (item) =>
+              sessionTabOnServer(sessionTabServer(item, server.projects.buckets()), stamp),
+            )
+            if (replacement) {
+              console.debug(`[assistant-tab] replace from=${replacement.stale.map((item) => item.id).join(",")} to=${target.id}`)
+              return replacement.tabs
+            }
+            const next = openSessionBarTab(current, target)
+            console.debug(`[assistant-tab] ${current.some((item) => item.id === target.id) ? "focus" : "open"} session=${target.id}`)
+            return next
+          })
+        },
         /** Open (or focus) a session tab. Session IDs are globally unique. */
         open(directory: string, id: string, title?: string, parentID?: string | null, owner?: string) {
           const stamp = owner ?? currentTabServer()
@@ -1250,15 +1277,30 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
         },
       },
       browserTabs,
+      assistantPanel: {
+        enabled: () => assistantPanel.enabled,
+        enable: (enabled: boolean) => setAssistantPanel("enabled", enabled),
+        opened: () => assistantPanel.enabled && !assistantPanel.collapsed && !rightPanelSize().opened,
+        tab: () => assistantPanel.tab,
+        select(tab: string) {
+          console.debug("[assistant-panel] select", tab)
+          setAssistantPanel({ tab, collapsed: false, active: "none", tree: false })
+        },
+        toggle() {
+          const collapsed = !assistantPanel.collapsed && !rightPanelSize().opened
+          console.debug("[assistant-panel] collapsed", collapsed)
+          setAssistantPanel({ collapsed, active: "none", tree: false })
+        },
+      },
       rightPanel: {
-        active: createMemo(() => store.rightPanel.active),
+        active: activePanel,
         wide: () => rightPanelSize().wide,
         opened: () => rightPanelSize().opened,
         width: () => rightPanelSize().width,
         sessionWidth: () => rightPanelSize().sessionWidth,
         select: setRightPanel,
         toggle(panel: Exclude<RightPanel, "none">) {
-          setRightPanel(toggleRightPanel(store.rightPanel.active, panel))
+          setRightPanel(toggleRightPanel(activePanel(), panel))
         },
       },
       review: {
@@ -1272,7 +1314,7 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
         },
       },
       fileTree: {
-        opened: createMemo(() => store.fileTree?.opened ?? true),
+        opened: treeOpened,
         width: createMemo(() => store.fileTree?.width ?? DEFAULT_PANEL_WIDTH),
         tab: createMemo(() => store.fileTree?.tab ?? "changes"),
         setTab(tab: "changes" | "all") {
@@ -1283,6 +1325,7 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
           setStore("fileTree", "tab", tab)
         },
         open() {
+          if (assistantPanel.enabled) return void setAssistantPanel("tree", true)
           if (!store.fileTree) {
             setStore("fileTree", { opened: true, width: DEFAULT_PANEL_WIDTH, tab: "changes" })
             return
@@ -1290,6 +1333,7 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
           setStore("fileTree", "opened", true)
         },
         close() {
+          if (assistantPanel.enabled) return void setAssistantPanel("tree", false)
           if (!store.fileTree) {
             setStore("fileTree", { opened: false, width: DEFAULT_PANEL_WIDTH, tab: "changes" })
             return
@@ -1297,6 +1341,7 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
           setStore("fileTree", "opened", false)
         },
         toggle() {
+          if (assistantPanel.enabled) return void setAssistantPanel("tree", (x) => !x)
           if (!store.fileTree) {
             setStore("fileTree", { opened: true, width: DEFAULT_PANEL_WIDTH, tab: "changes" })
             return
@@ -1403,9 +1448,9 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
         const key = createSessionKeyReader(sessionKey, ensureKey)
         const s = createMemo(() => store.sessionView[key()] ?? { scroll: {} })
         const terminalOpened = createMemo(() => store.terminal?.opened ?? false)
-        const browserOpened = createMemo(() => store.rightPanel.active === "browser")
-        const reviewPanelOpened = createMemo(() => store.rightPanel.active === "review")
-        const filePreviewOpened = createMemo(() => store.rightPanel.active === "filePreview")
+        const browserOpened = createMemo(() => activePanel() === "browser")
+        const reviewPanelOpened = createMemo(() => activePanel() === "review")
+        const filePreviewOpened = createMemo(() => activePanel() === "filePreview")
 
         function setTerminalOpened(next: boolean) {
           const current = store.terminal
@@ -1421,7 +1466,7 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
 
         const setPanelOpened = (panel: Exclude<RightPanel, "none">, next: boolean) => {
           if (next) setRightPanel(panel)
-          else if (store.rightPanel.active === panel) setRightPanel("none")
+          else if (activePanel() === panel) setRightPanel("none")
         }
         const setBrowserOpened = (next: boolean) => setPanelOpened("browser", next)
         const setReviewPanelOpened = (next: boolean) => setPanelOpened("review", next)
@@ -1650,7 +1695,7 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
               )
               return
             }
-            if (store.rightPanel.active !== "filePreview") {
+            if (activePanel() !== "filePreview") {
               console.debug(`[file-preview] close skip collapse session=${session} tab=${tab} reason=already-closed`)
               return
             }
