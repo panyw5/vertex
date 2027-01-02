@@ -2289,44 +2289,6 @@ it.instance("glob tool keeps instance context during prompt runs", () =>
   }),
 )
 
-it.instance("agent creates an independent empty session through session_create", () =>
-  Effect.gen(function* () {
-    const { llm } = yield* useServerConfig(providerCfg)
-    const prompt = yield* SessionPrompt.Service
-    const sessions = yield* Session.Service
-    const caller = yield* sessions.create({
-      title: "Session creation caller",
-      permission: [{ permission: "*", pattern: "*", action: "allow" }],
-    })
-    yield* prompt.prompt({
-      sessionID: caller.id,
-      agent: "build",
-      noReply: true,
-      parts: [{ type: "text", text: "Create a separate session without starting it" }],
-    })
-    yield* llm.tool("session_create", { title: "Independent session" })
-    yield* llm.text("Session created")
-
-    const result = yield* prompt.loop({ sessionID: caller.id })
-    expect(yield* llm.calls).toBe(2)
-    expect(result.parts.some((part) => part.type === "text" && part.text === "Session created")).toBe(true)
-    const messages = yield* MessageV2.filterCompactedEffect(caller.id)
-    const call = messages
-      .flatMap((message) => message.parts)
-      .find(
-        (part): part is CompletedToolPart =>
-          part.type === "tool" && part.tool === "session_create" && part.state.status === "completed",
-      )
-    expect(call).toBeDefined()
-    const created = yield* sessions.get(SessionID.make(JSON.parse(call!.state.output).session_id))
-    expect(created.title).toBe("Independent session")
-    expect(created.directory).toBe(caller.directory)
-    expect(created.parentID).toBeUndefined()
-    expect(created.permission).toBeUndefined()
-    expect(yield* MessageV2.filterCompactedEffect(created.id)).toEqual([])
-  }),
-)
-
 it.instance("session_control sends a prompt that the native target processes asynchronously", () =>
   Effect.gen(function* () {
     const { llm } = yield* useServerConfig(providerCfg)
@@ -2433,6 +2395,119 @@ for (const target of [
     }),
   )
 }
+
+it.instance("session_launch and session_control(send) apply model and variant overrides end-to-end", () =>
+  Effect.gen(function* () {
+    const { llm } = yield* useServerConfig((url) => {
+      const base = providerCfg(url)
+      return {
+        ...base,
+        provider: {
+          ...base.provider,
+          test: {
+            ...base.provider.test,
+            models: {
+              ...base.provider.test.models,
+              "reasoning-model": {
+                id: "reasoning-model",
+                name: "Reasoning Model",
+                variants: { low: {}, high: {} },
+              },
+            },
+          },
+        },
+      }
+    })
+    const prompt = yield* SessionPrompt.Service
+    const sessions = yield* Session.Service
+    const caller = yield* sessions.create({
+      title: "Model override caller",
+      permission: [
+        { permission: "session_launch", pattern: "*", action: "allow" },
+        { permission: "session_control", pattern: "send:*", action: "allow" },
+      ],
+    })
+    yield* prompt.prompt({
+      sessionID: caller.id,
+      agent: "build",
+      noReply: true,
+      parts: [{ type: "text", text: "Launch a session with reasoning variant high" }],
+    })
+    yield* llm.tool("session_launch", {
+      target: { kind: "opencode", agent: "build", model: "test/reasoning-model", variant: "high" },
+      title: "Reasoning session",
+      prompt: "First turn",
+    })
+    yield* llm.text("Launched")
+    yield* llm.text("First reply")
+    yield* prompt.loop({ sessionID: caller.id })
+
+    const launchCall = (yield* MessageV2.filterCompactedEffect(caller.id))
+      .flatMap((message) => message.parts)
+      .find(
+        (part): part is CompletedToolPart =>
+          part.type === "tool" && part.tool === "session_launch" && part.state.status === "completed",
+      )
+    if (!launchCall) throw new Error("session_launch did not complete")
+    const targetID = SessionID.make(JSON.parse(launchCall.state.output).session_id)
+
+    const firstAssistant = yield* pollWithTimeout(
+      MessageV2.filterCompactedEffect(targetID).pipe(
+        Effect.map((messages) =>
+          messages.find((message) => message.info.role === "assistant" && message.info.time.completed),
+        ),
+      ),
+      "launched session did not finish first turn",
+    )
+    expect(firstAssistant.info).toMatchObject({
+      providerID: "test",
+      modelID: "reasoning-model",
+      variant: "high",
+    })
+    expect((yield* sessions.get(targetID)).model).toMatchObject({
+      providerID: "test",
+      id: "reasoning-model",
+      variant: "high",
+    })
+
+    // Now intervene via session_control(send) overriding to variant: "low".
+    yield* prompt.prompt({
+      sessionID: caller.id,
+      agent: "build",
+      noReply: true,
+      parts: [{ type: "text", text: "Switch target session to low variant" }],
+    })
+    yield* llm.tool("session_control", {
+      session_id: targetID,
+      action: { kind: "send", prompt: "Second turn with low effort", model: "test/reasoning-model", variant: "low" },
+    })
+    yield* llm.text("Sent")
+    yield* llm.text("Second reply")
+    yield* prompt.loop({ sessionID: caller.id })
+
+    const secondAssistant = yield* pollWithTimeout(
+      MessageV2.filterCompactedEffect(targetID).pipe(
+        Effect.map((messages) => {
+          const completed = messages.filter(
+            (message) => message.info.role === "assistant" && message.info.time.completed,
+          )
+          return completed.length >= 2 ? completed.at(-1) : undefined
+        }),
+      ),
+      "target session did not finish second turn with overridden variant",
+    )
+    expect(secondAssistant.info).toMatchObject({
+      providerID: "test",
+      modelID: "reasoning-model",
+      variant: "low",
+    })
+    expect((yield* sessions.get(targetID)).model).toMatchObject({
+      providerID: "test",
+      id: "reasoning-model",
+      variant: "low",
+    })
+  }),
+)
 
 it.instance("agent creates a scheduled task through the built-in tool", () =>
   Effect.gen(function* () {

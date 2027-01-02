@@ -20,6 +20,7 @@ import { LaunchDirectories } from "./external-directory"
 export interface TaskPromptOps {
   cancel(sessionID: SessionID): Effect.Effect<void>
   requestDrain?(sessionID: SessionID, source?: "explicit-drain"): Effect.Effect<void>
+  updateChannelModel?(sessionID: SessionID, model: string): Effect.Effect<void>
   resolvePromptParts(template: string): Effect.Effect<SessionPrompt.PromptInput["parts"]>
   prompt(input: SessionPrompt.PromptInput): Effect.Effect<MessageV2.WithParts>
   loop(input: SessionPrompt.LoopInput): Effect.Effect<MessageV2.WithParts>
@@ -139,6 +140,39 @@ export const TaskTool = Tool.define(
         )
       }
 
+      const next = yield* agent.get(params.subagent_type)
+      if (!next) {
+        yield* elog.warn("task rejected: unknown agent type", {
+          parentSessionID: ctx.sessionID,
+          subagentType: params.subagent_type,
+        })
+        return yield* Effect.fail(new Error(`Unknown agent type: ${params.subagent_type} is not a valid agent type`))
+      }
+      if (next.hidden && next.native) {
+        yield* elog.warn("task rejected: internal native hidden agent", {
+          parentSessionID: ctx.sessionID,
+          subagentType: next.name,
+          mode: next.mode,
+        })
+        return yield* Effect.fail(new Error(`Internal agent "${next.name}" cannot be invoked via task`))
+      }
+      if (!ctx.extra?.bypassAgentCheck && next.mode === "primary") {
+        yield* elog.warn("task rejected: primary agent cannot be invoked as subagent", {
+          parentSessionID: ctx.sessionID,
+          subagentType: next.name,
+          mode: next.mode,
+        })
+        return yield* Effect.fail(
+          new Error(`Agent "${next.name}" is a primary agent and cannot be invoked via task; use session_launch instead`),
+        )
+      }
+      yield* elog.info("task agent validated", {
+        parentSessionID: ctx.sessionID,
+        subagentType: next.name,
+        mode: next.mode,
+        bypassAgentCheck: !!ctx.extra?.bypassAgentCheck,
+      })
+
       const directoryScope = yield* LaunchDirectories(params.directories)
       if (directoryScope.directories.length && params.task_id) {
         return yield* Effect.fail(new Error("directories can only be granted when creating a new task; omit task_id"))
@@ -155,11 +189,6 @@ export const TaskTool = Tool.define(
             ...(directoryScope.directories.length && { directories: directoryScope.directories }),
           },
         })
-      }
-
-      const next = yield* agent.get(params.subagent_type)
-      if (!next) {
-        return yield* Effect.fail(new Error(`Unknown agent type: ${params.subagent_type} is not a valid agent type`))
       }
 
       const taskID = params.task_id

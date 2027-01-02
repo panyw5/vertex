@@ -303,6 +303,7 @@ export const layer = Layer.effect(
           source === "explicit-drain"
             ? state.setDrainPolicy(sessionID, "auto").pipe(Effect.andThen(scheduleDrain(sessionID, source)))
             : requestDrain(sessionID, "background-task"),
+        updateChannelModel: (sessionID: SessionID, model: string) => channel.update({ sessionID, model }),
         resolvePromptParts: (template: string) => resolvePromptParts(template),
         prompt: (input: PromptInput) => prompt(input).pipe(Effect.catch(Effect.die)),
         loop: (input: LoopInput) => loop(input),
@@ -2090,6 +2091,22 @@ export const layer = Layer.effect(
           promotedSeq: input.promotedSeq,
         })
         yield* sessions.updateMessage(info)
+        if (
+          storedModel &&
+          (parent.model?.providerID !== info.model.providerID ||
+            parent.model?.id !== info.model.modelID ||
+            (parent.model?.variant === "default" ? undefined : parent.model?.variant) !== info.model.variant)
+        ) {
+          yield* events.publish(SessionEvent.ModelSwitched, {
+            sessionID: input.sessionID,
+            timestamp: DateTime.makeUnsafe(info.time.created),
+            model: {
+              id: ModelV2.ID.make(info.model.modelID),
+              providerID: ProviderV2.ID.make(info.model.providerID),
+              variant: ModelV2.VariantID.make(info.model.variant ?? "default"),
+            },
+          })
+        }
       }
 
       const after = yield* MessageV2.get({ sessionID: input.sessionID, messageID }).pipe(Effect.option)

@@ -164,6 +164,10 @@ export const layer = Layer.effect(
         })
 
         const user = Permission.fromConfig(cfg.permission ?? {})
+        const subagentSessionDenies = Permission.fromConfig({
+          session_launch: "deny",
+          session_control: "deny",
+        })
 
         const agents: Record<string, Info> = {
           build: {
@@ -216,6 +220,7 @@ export const layer = Layer.effect(
               Permission.fromConfig({
                 todowrite: "deny",
               }),
+              subagentSessionDenies,
               user,
             ),
             options: {},
@@ -418,14 +423,18 @@ export const layer = Layer.effect(
             continue
           }
           let item = agents[key]
-          if (!item)
+          if (!item) {
+            const mode = value.mode ?? "all"
             item = agents[key] = {
               name: key,
-              mode: "all",
-              permission: Permission.merge(defaults, user),
+              mode,
+              permission: Permission.merge(defaults, mode === "subagent" ? subagentSessionDenies : [], user),
               options: {},
               native: false,
             }
+          } else if (value.mode === "subagent" && item.mode !== "subagent") {
+            item.permission = Permission.merge(item.permission, subagentSessionDenies, user)
+          }
           if (value.model) item.model = Provider.parseModel(value.model)
           item.variant = value.variant ?? item.variant
           item.prompt = value.prompt ?? item.prompt

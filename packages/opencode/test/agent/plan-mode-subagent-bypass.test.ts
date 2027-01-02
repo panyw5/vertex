@@ -303,3 +303,22 @@ it.effect("[B2] custom plan-like primary still forwards edit deny via plan_exit"
     expect(Permission.evaluate("edit", "/some/file.ts", effective).action).toBe("deny")
   }),
 )
+
+it.instance("subagent session permission enforces hard denies for denied session-management tools", () =>
+  Effect.gen(function* () {
+    const build = yield* Agent.use.get("build")
+    const general = yield* Agent.use.get("general")
+    expect(build).toBeDefined()
+    expect(general).toBeDefined()
+
+    const sessionPermission = deriveSubagentSessionPermission({
+      parentSessionPermission: [],
+      parentAgent: build,
+      subagent: general!,
+    })
+
+    for (const perm of ["session_launch", "session_control"]) {
+      expect(sessionPermission).toContainEqual({ permission: perm, pattern: "*", action: "deny" })
+    }
+  }),
+)

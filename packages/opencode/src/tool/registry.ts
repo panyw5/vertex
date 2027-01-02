@@ -11,7 +11,6 @@ import { TaskListTool } from "./task_list"
 import { TaskTranscriptTool } from "./task_transcript"
 import { SessionTranscriptTool } from "./session_transcript"
 import { IssueQueryTool } from "./issue_query"
-import { SessionCreateTool } from "./session_create"
 import { SessionLaunchTool } from "./session_launch"
 import { SessionControlTool } from "./session_control"
 import * as AssistantTools from "./assistant"
@@ -77,7 +76,6 @@ import { CrossSpawnSpawner } from "@opencode-ai/core/cross-spawn-spawner"
 import { Ripgrep } from "../file/ripgrep"
 import { Format } from "../format"
 import { InstanceState } from "@/effect/instance-state"
-import { InstanceStore } from "@/project/instance-store"
 import { ExtensionRuntime } from "@/extension/runtime"
 import { extensionToolName } from "@/extension/tools"
 import { EffectBridge } from "@/effect/bridge"
@@ -157,7 +155,6 @@ const BUILTINS = {
   task_transcript: TaskTranscriptTool,
   session_transcript: SessionTranscriptTool,
   issue_query: IssueQueryTool,
-  session_create: SessionCreateTool,
   session_launch: SessionLaunchTool,
   session_control: SessionControlTool,
   assistant_delegate: AssistantTools.Delegate,
@@ -286,7 +283,6 @@ export const layer: Layer.Layer<
   | Agent.Service
   | Skill.Service
   | Session.Service
-  | InstanceStore.Service
   | SessionStatus.Service
   | BackgroundJob.Service
   | BackgroundShell.Service
@@ -559,7 +555,7 @@ export const layer: Layer.Layer<
     })
 
     const describeTask = Effect.fn("ToolRegistry.describeTask")(function* (agent: Agent.Info) {
-      const items = (yield* agents.list()).filter((item) => item.mode !== "primary")
+      const items = (yield* agents.list()).filter((item) => item.mode !== "primary" && !(item.hidden && item.native))
       const filtered = items.filter(
         (item) => Permission.evaluate("task", item.name, agent.permission).action !== "deny",
       )

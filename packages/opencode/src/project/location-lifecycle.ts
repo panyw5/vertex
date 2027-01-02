@@ -50,7 +50,6 @@ export type DeleteLocationError = LocationBusy | LocationDeleteFailed
 
 export type AdmissionPurpose =
   | "http-request"
-  | "session-create"
   | "session-run"
   | "scheduled-task"
   | "pty"

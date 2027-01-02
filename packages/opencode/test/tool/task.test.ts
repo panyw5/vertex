@@ -684,6 +684,16 @@ describe("tool.task", () => {
             action: "deny",
           },
           {
+            permission: "session_launch",
+            pattern: "*",
+            action: "deny",
+          },
+          {
+            permission: "session_control",
+            pattern: "*",
+            action: "deny",
+          },
+          {
             permission: "bash",
             pattern: "*",
             action: "allow",
@@ -1445,6 +1455,65 @@ describe("tool.task", () => {
 
       expect((yield* jobs.get(child.id))?.status).toBe("cancelled")
       expect((yield* jobs.get(grandchild.id))?.status).toBe("cancelled")
+    }),
+  )
+
+  it.instance("description excludes internal native hidden subagents", () =>
+    Effect.gen(function* () {
+      const agent = yield* Agent.Service
+      const build = yield* agent.get("build")
+      const registry = yield* ToolRegistry.Service
+      const description =
+        (yield* registry.tools({ ...ref, agent: build })).find((tool) => tool.id === TaskTool.id)?.description ?? ""
+
+      expect(description).not.toContain("- math-worker:")
+      expect(description).not.toContain("- math-verifier:")
+    }),
+  )
+
+  it.instance("execute rejects primary agents and internal native hidden agents before asking", () =>
+    Effect.gen(function* () {
+      const { chat, assistant } = yield* seed()
+      const def = yield* (yield* TaskTool).init()
+      const asks: Parameters<Tool.Context["ask"]>[0][] = []
+      const ctx: Tool.Context = {
+        sessionID: chat.id,
+        messageID: assistant.id,
+        agent: "build",
+        abort: new AbortController().signal,
+        extra: { promptOps: stubOps() },
+        messages: [],
+        metadata: () => Effect.void,
+        ask: (input) => Effect.sync(() => void asks.push(input)),
+      }
+
+      for (const primary of ["build", "plan"]) {
+        const exit = yield* def
+          .execute({ description: "invalid primary", prompt: "do work", subagent_type: primary }, ctx)
+          .pipe(Effect.exit)
+        expect(Exit.isFailure(exit)).toBe(true)
+        if (Exit.isFailure(exit)) expect(Cause.pretty(exit.cause)).toContain("is a primary agent")
+      }
+
+      for (const internal of ["compaction", "math-worker", "math-verifier"]) {
+        const exit = yield* def
+          .execute(
+            { description: "invalid internal", prompt: "do work", subagent_type: internal },
+            { ...ctx, extra: { promptOps: stubOps(), bypassAgentCheck: true } },
+          )
+          .pipe(Effect.exit)
+        expect(Exit.isFailure(exit)).toBe(true)
+        if (Exit.isFailure(exit)) expect(Cause.pretty(exit.cause)).toContain("cannot be invoked via task")
+      }
+
+      expect(asks).toEqual([])
+
+      // Explicit bypassAgentCheck (used by subtask: true commands) still allows primary agents.
+      const allowed = yield* def.execute(
+        { description: "subtask command", prompt: "run command", subagent_type: "build" },
+        { ...ctx, extra: { promptOps: stubOps(), bypassAgentCheck: true } },
+      )
+      expect(allowed.output).toContain("task_id:")
     }),
   )
 })

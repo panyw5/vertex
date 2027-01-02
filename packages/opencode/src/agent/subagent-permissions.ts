@@ -1,5 +1,7 @@
-import type { Permission } from "../permission"
+import { Permission } from "../permission"
 import type { Agent } from "./agent"
+
+const SUBAGENT_SESSION_PERMISSIONS = ["session_launch", "session_control"] as const
 
 /**
  * B2: forward parent-agent edit denies only for Plan Mode parents.
@@ -24,7 +26,8 @@ export function isPlanPrimaryAgent(parentAgent: Agent.Info | undefined): boolean
  * 1. Parent **agent** edit deny rules — only when the parent is plan-like (B2).
  * 2. Parent **session** deny rules and external_directory rules.
  * 3. Default `todowrite` and `task` denies if the subagent's own ruleset
- *    doesn't already permit them.
+ *    doesn't already permit them, plus hard session denies for any
+ *    session-management tool already denied by the subagent's own ruleset.
  */
 export function deriveSubagentSessionPermission(input: {
   parentSessionPermission: Permission.Ruleset
@@ -36,6 +39,9 @@ export function deriveSubagentSessionPermission(input: {
   const parentAgentDenies = isPlanPrimaryAgent(input.parentAgent)
     ? (input.parentAgent?.permission.filter((rule) => rule.action === "deny" && rule.permission === "edit") ?? [])
     : []
+  const sessionManagementDenies = SUBAGENT_SESSION_PERMISSIONS.filter(
+    (permission) => Permission.evaluate(permission, "*", input.subagent.permission).action === "deny",
+  ).map((permission) => ({ permission, pattern: "*" as const, action: "deny" as const }))
   return [
     ...parentAgentDenies,
     ...input.parentSessionPermission.filter(
@@ -43,5 +49,6 @@ export function deriveSubagentSessionPermission(input: {
     ),
     ...(canTodo ? [] : [{ permission: "todowrite" as const, pattern: "*" as const, action: "deny" as const }]),
     ...(canTask ? [] : [{ permission: "task" as const, pattern: "*" as const, action: "deny" as const }]),
+    ...sessionManagementDenies,
   ]
 }

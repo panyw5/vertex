@@ -1,6 +1,6 @@
 Create a new, independent top-level session in the current project/workspace and submit its first prompt asynchronously. Use this when the user wants a separate session they can open and continue. For delegated work that should return its answer here, use `task` or an external consultation instead.
 
-- `target.kind: "opencode"`: select a visible OpenCode agent by name via `agent`. Optionally set `model` to `provider/model`.
+- `target.kind: "opencode"`: select a visible primary (or `"all"`) OpenCode agent by name via `agent`. Subagents (`mode: "subagent"`) cannot be launched as top-level sessions; use `task` instead. Optionally set `model` to `provider/model` and `variant` to a supported reasoning or thinking intensity (for example `low`, `medium`, or `high`).
 - `target.kind: "acp"` selects a configured ACP advisor and optionally its advertised model ID.
 - `target.kind: "cli"` starts a persistent text conversation with a local installation. Use `codex`, `claude`, `pi`, `dsh`, `grok` or `droid`. Grok and Droid support verified plain-text message cuts. Their tail branches require unchanged source history until the first new input. This channel uses restricted tool settings. Browser advisors and one-shot consultations have separate lifecycles.
 - Write a self-contained `prompt`: conversation history and project task mounts are not copied. Provide an optional `title` for the new session.

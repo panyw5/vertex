@@ -4,6 +4,8 @@ import { Agent } from "@/agent/agent"
 import { BackgroundJob } from "@/background/job"
 import { Bus } from "@/bus"
 import { Permission } from "@/permission"
+import { Provider } from "@/provider/provider"
+import { ModelID, ProviderID } from "@/provider/schema"
 import { Question } from "@/question"
 import { SessionInput } from "@/session/input"
 import { MessageID, PartID, type SessionID } from "@/session/schema"
@@ -23,6 +25,7 @@ const it = testEffect(
     BackgroundJob.defaultLayer,
     Bus.layer,
     Permission.defaultLayer,
+    Provider.defaultLayer,
     Question.defaultLayer,
     Session.defaultLayer,
     SessionInput.defaultLayer,
@@ -484,5 +487,146 @@ describe("tool.session_control", () => {
         yield* statuses.set(target.id, { type: "idle" })
       }),
     ),
+  )
+
+  it.instance(
+    "validates and forwards model and variant overrides on native send, and updates ACP model before channel send",
+    () =>
+      Effect.gen(function* () {
+        const sessions = yield* Session.Service
+        const inbox = yield* SessionInput.Service
+        const caller = yield* sessions.create()
+        const target = yield* sessions.create({
+          controller: { sessionID: caller.id, via: "launch" },
+          model: { providerID: ProviderID.make("test"), id: ModelID.make("base-model") },
+        })
+        const acpTarget = yield* sessions.create({
+          controller: { sessionID: caller.id, via: "launch" },
+          channel: { kind: "acp", advisor: "codex", model: "old-model" },
+        })
+        const cliTarget = yield* sessions.create({
+          controller: { sessionID: caller.id, via: "launch" },
+          channel: { kind: "cli", advisor: "codex" },
+        })
+        const externalTarget = yield* sessions.create({
+          parentID: caller.id,
+          external: {
+            advisor: "codex",
+            historical: false,
+            sourceMessageID: MessageID.ascending(),
+            sourcePartID: PartID.ascending(),
+            callID: "external-model-test",
+          },
+        })
+        const { ctx, asks } = capture(caller.id)
+        const tool = yield* init
+
+        // Rejects invalid format, unknown variant, CLI model override, ACP variant, and external overrides before asking.
+        yield* expectFailure(
+          tool.execute({ session_id: target.id, action: { kind: "send", prompt: "Hi", model: "bad-format" } }, ctx),
+          "provider/model format",
+        )
+        yield* expectFailure(
+          tool.execute(
+            {
+              session_id: target.id,
+              action: { kind: "send", prompt: "Hi", model: "test/reasoning-model", variant: "invalid" },
+            },
+            ctx,
+          ),
+          'Unknown variant "invalid"',
+        )
+        yield* expectFailure(
+          tool.execute({ session_id: cliTarget.id, action: { kind: "send", prompt: "Hi", model: "gpt-5" } }, ctx),
+          "CLI channel sessions do not support overriding model or variant",
+        )
+        yield* expectFailure(
+          tool.execute({ session_id: acpTarget.id, action: { kind: "send", prompt: "Hi", variant: "high" } }, ctx),
+          "variant is only supported for native OpenCode sessions",
+        )
+        yield* expectFailure(
+          tool.execute(
+            { session_id: externalTarget.id, action: { kind: "send", prompt: "Hi", model: "test/base-model" } },
+            ctx,
+          ),
+          "External consultation sessions do not support overriding model or variant",
+        )
+        expect(asks).toEqual([])
+
+        // Native send with model + variant queues resolved model override.
+        const drained: SessionID[] = []
+        const nativeRes = yield* tool.execute(
+          {
+            session_id: target.id,
+            action: { kind: "send", prompt: "Switch model", model: "test/reasoning-model", variant: "high" },
+          },
+          { ...ctx, extra: { promptOps: { requestDrain: (id: SessionID) => Effect.sync(() => void drained.push(id)) } } },
+        )
+        expect(nativeRes.metadata).toMatchObject({ model: "test/reasoning-model", variant: "high" })
+        expect(drained).toEqual([target.id])
+        expect(yield* inbox.pending(target.id)).toMatchObject([
+          {
+            prompt: {
+              text: "Switch model",
+              model: { providerID: "test", modelID: "reasoning-model", variant: "high" },
+            },
+          },
+        ])
+
+        // Native send with variant only resolves against target's current model.
+        const variantTarget = yield* sessions.create({
+          controller: { sessionID: caller.id, via: "launch" },
+          model: { providerID: ProviderID.make("test"), id: ModelID.make("reasoning-model") },
+        })
+        yield* tool.execute(
+          { session_id: variantTarget.id, action: { kind: "send", prompt: "Lower effort", variant: "low" } },
+          { ...ctx, extra: { promptOps: { requestDrain: () => Effect.void } } },
+        )
+        expect(yield* inbox.pending(variantTarget.id)).toMatchObject([
+          {
+            prompt: {
+              text: "Lower effort",
+              model: { providerID: "test", modelID: "reasoning-model", variant: "low" },
+            },
+          },
+        ])
+
+        // ACP send with model updates the channel model before launching the prompt.
+        const calls: string[] = []
+        const acpRes = yield* tool.execute(
+          { session_id: acpTarget.id, action: { kind: "send", prompt: "Use new ACP model", model: "new-model" } },
+          {
+            ...ctx,
+            extra: {
+              promptOps: {
+                updateChannelModel: (_id: SessionID, model: string) =>
+                  Effect.sync(() => void calls.push(`update:${model}`)),
+              },
+            },
+            launchPrompt: () => Effect.sync(() => void calls.push("launch")),
+          },
+        )
+        expect(acpRes.metadata).toMatchObject({ channel: "acp", model: "new-model" })
+        expect(calls).toEqual(["update:new-model", "launch"])
+      }),
+    {
+      config: {
+        provider: {
+          test: {
+            npm: "@ai-sdk/openai-compatible",
+            name: "Test",
+            options: { baseURL: "http://127.0.0.1:1/v1", apiKey: "test-key" },
+            models: {
+              "base-model": { id: "base-model", name: "Base Model" },
+              "reasoning-model": {
+                id: "reasoning-model",
+                name: "Reasoning Model",
+                variants: { low: {}, high: {} },
+              },
+            },
+          },
+        },
+      },
+    },
   )
 })

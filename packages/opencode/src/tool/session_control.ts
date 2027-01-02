@@ -7,6 +7,7 @@ import { Bus } from "@/bus"
 import { InstanceState } from "@/effect/instance-state"
 import { Permission } from "@/permission"
 import { PermissionID } from "@/permission/schema"
+import { Provider } from "@/provider/provider"
 import { Question } from "@/question"
 import { QuestionID } from "@/question/schema"
 import { effectiveRules } from "@/session/context-access"
@@ -18,6 +19,7 @@ import { Session } from "@/session/session"
 import { SessionStatus } from "@/session/status"
 import { abortable } from "@/util/file-bounds"
 import { interruptSession, isDescendant } from "./session-interrupt"
+import { resolveOpenCodeModel, type ResolvedOpenCodeModel } from "./session-model"
 import * as Tool from "./tool"
 import DESCRIPTION from "./session_control.txt"
 
@@ -37,6 +39,14 @@ export const Parameters = Schema.Struct({
       kind: Schema.Literal("send"),
       prompt: Schema.String.check(Schema.isMinLength(1)),
       mode: Schema.optional(Schema.Literals(["queue", "interrupt"])),
+      model: Schema.optional(Schema.String.check(Schema.isMinLength(1))).annotate({
+        description:
+          "Optional model override. Use provider/model for native OpenCode sessions, or an advertised model ID for ACP sessions.",
+      }),
+      variant: Schema.optional(Schema.String.check(Schema.isMinLength(1))).annotate({
+        description:
+          "Optional reasoning or thinking intensity variant for native OpenCode sessions, for example low, medium, or high.",
+      }),
     }),
     Schema.Struct({
       kind: Schema.Literal("reply_permission"),
@@ -64,6 +74,7 @@ export const SessionControlTool = Tool.define(
     const statuses = yield* SessionStatus.Service
     const background = yield* BackgroundJob.Service
     const permissions = yield* Permission.Service
+    const provider = yield* Provider.Service
     const questions = yield* Question.Service
     const agents = yield* Agent.Service
     const inbox = yield* SessionInput.Service
@@ -151,6 +162,56 @@ export const SessionControlTool = Tool.define(
         return yield* denied("The target session belongs to another workspace")
       }
 
+      let nativeModel: ResolvedOpenCodeModel | undefined
+      let acpModel: string | undefined
+      if (action.kind === "send") {
+        if (!action.prompt.trim() || action.model?.trim() === "" || action.variant?.trim() === "") {
+          return yield* denied("prompt, model, and variant must not be blank when provided")
+        }
+        const hasModelOverride = action.model !== undefined || action.variant !== undefined
+        if (hasModelOverride) {
+          if (target.external) {
+            return yield* denied("External consultation sessions do not support overriding model or variant")
+          }
+          if (target.channel?.kind === "cli") {
+            return yield* denied("CLI channel sessions do not support overriding model or variant after launch")
+          }
+          if (target.channel?.kind === "acp") {
+            if (action.variant !== undefined) {
+              return yield* denied("variant is only supported for native OpenCode sessions")
+            }
+            acpModel = action.model!.trim()
+          } else {
+            const latestUser = yield* sessions
+              .findMessage(target.id, (item) => item.info.role === "user")
+              .pipe(Effect.orDie)
+            const fallback = target.model
+              ? {
+                  providerID: target.model.providerID,
+                  modelID: target.model.id,
+                  ...(target.model.variant && target.model.variant !== "default"
+                    ? { variant: target.model.variant }
+                    : {}),
+                }
+              : Option.isSome(latestUser) && latestUser.value.info.role === "user"
+                ? latestUser.value.info.model
+                : undefined
+            nativeModel = yield* resolveOpenCodeModel({
+              provider,
+              model: action.model,
+              variant: action.variant,
+              fallback,
+              allowDefaultFallback: true,
+            })
+          }
+          yield* log.info("session control send model override validated", {
+            ...fields,
+            acpModel,
+            nativeModel,
+          })
+        }
+      }
+
       const controlled =
         target.controller?.sessionID === caller.id || (yield* isDescendant(sessions, caller.id, target))
       const pattern = `${action.kind}:${target.id}`
@@ -159,7 +220,13 @@ export const SessionControlTool = Tool.define(
         permission: id,
         patterns: [pattern],
         always: [controlled ? `${action.kind}:*` : pattern],
-        metadata: { session_id, action: action.kind, controlled },
+        metadata: {
+          session_id,
+          action: action.kind,
+          controlled,
+          ...(action.kind === "send" && action.model ? { model: action.model.trim() } : {}),
+          ...(action.kind === "send" && action.variant ? { variant: action.variant.trim() } : {}),
+        },
         ...(!controlled && { confirmation: "exact" }),
       })
       yield* log.info("session control authorized", { ...fields, controlled })
@@ -220,10 +287,26 @@ export const SessionControlTool = Tool.define(
           }
           if (target.channel) {
             if (!ctx.launchPrompt) return yield* denied("session_control requires a channel prompt runner")
+            if (acpModel && !ops?.updateChannelModel) {
+              return yield* denied("session_control requires a channel model updater to override ACP models")
+            }
             if (mode === "interrupt") yield* interrupt()
-            yield* log.info("scheduling channel prompt", { ...fields, channel: target.channel.kind, mode })
+            if (acpModel) {
+              yield* log.info("updating ACP channel model before send", {
+                ...fields,
+                channel: target.channel.kind,
+                model: acpModel,
+              })
+              yield* ops!.updateChannelModel!(target.id, acpModel)
+            }
+            yield* log.info("scheduling channel prompt", { ...fields, channel: target.channel.kind, mode, model: acpModel })
             yield* ctx.launchPrompt({ sessionID: target.id, parts: [{ type: "text", text: tagged, metadata }] })
-            return result("Channel prompt scheduled", { session_id, mode, channel: target.channel.kind })
+            return result("Channel prompt scheduled", {
+              session_id,
+              mode,
+              channel: target.channel.kind,
+              ...(acpModel ? { model: acpModel } : {}),
+            })
           }
           if (!ops?.requestDrain)
             return yield* denied("session_control requires a prompt runner to drain queued inputs")
@@ -231,13 +314,32 @@ export const SessionControlTool = Tool.define(
           const input = yield* inbox.admit({
             id: `evt_session_control_${ctx.sessionID}_${ctx.callID ?? crypto.randomUUID()}_${target.id}`,
             sessionID: target.id,
-            prompt: { text: action.prompt, metadata },
+            prompt: {
+              text: action.prompt,
+              metadata,
+              ...(nativeModel ? { model: nativeModel } : {}),
+            },
             source,
             delivery: "deferred",
           })
-          yield* log.info("session input admitted; requesting drain", { ...fields, inputID: input.id, mode })
+          yield* log.info("session input admitted; requesting drain", {
+            ...fields,
+            inputID: input.id,
+            mode,
+            model: nativeModel,
+          })
           yield* ops.requestDrain(target.id, "explicit-drain")
-          return result("Session input queued", { session_id, input_id: input.id, mode })
+          return result("Session input queued", {
+            session_id,
+            input_id: input.id,
+            mode,
+            ...(nativeModel
+              ? {
+                  model: `${nativeModel.providerID}/${nativeModel.modelID}`,
+                  ...(nativeModel.variant ? { variant: nativeModel.variant } : {}),
+                }
+              : {}),
+          })
         }
         case "reply_question": {
           const requestID = action.request_id

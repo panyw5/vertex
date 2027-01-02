@@ -763,3 +763,36 @@ it.instance(
     },
   },
 )
+
+it.instance(
+  "scopes session_launch and session_control defaults across primary, plan, and subagents",
+  () =>
+    Effect.gen(function* () {
+      const build = yield* load((svc) => svc.get("build"))
+      const plan = yield* load((svc) => svc.get("plan"))
+      const general = yield* load((svc) => svc.get("general"))
+      const coder = yield* load((svc) => svc.get("coder"))
+      const customSubagentWithOverride = yield* load((svc) => svc.get("delegator"))
+
+      for (const perm of ["session_launch", "session_control"]) {
+        expect(evalPerm(build, perm)).toBe("ask")
+        expect(evalPerm(plan, perm)).toBe("deny")
+        expect(evalPerm(general, perm)).toBe("deny")
+        expect(evalPerm(coder, perm)).toBe("deny")
+      }
+      expect(evalPerm(customSubagentWithOverride, "session_launch")).toBe("ask")
+      expect(evalPerm(customSubagentWithOverride, "session_control")).toBe("deny")
+    }),
+  {
+    config: {
+      agent: {
+        coder: { mode: "subagent", description: "Code implementation subagent" },
+        delegator: {
+          mode: "subagent",
+          description: "Subagent with explicit launch override",
+          permission: { session_launch: "ask" },
+        },
+      },
+    },
+  },
+)
