@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * Publish a packages/extensions/<name> extension to the panyw5/open-extensions
- * release repository (see AGENTS.md "WLS extension release exception").
+ * release repository (see AGENTS.md "Extension release exception").
  *
  * Usage:
  *   bun script/extension-publish.ts <name> [--repo-dir <path>] [--no-build] [--dry-run]
