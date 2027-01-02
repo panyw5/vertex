@@ -58,6 +58,8 @@ import { getFilename } from "@opencode-ai/core/util/path"
 import { normalizeWheelDelta, shouldMarkBoundaryGesture } from "@/pages/session/message-gesture"
 import { useLanguage } from "@/context/language"
 import { usePlatform } from "@/context/platform"
+import { useLayout } from "@/context/layout"
+import { showToast } from "@opencode-ai/ui/toast"
 import { useSettings } from "@/context/settings"
 import { useSync } from "@/context/sync"
 import { useSDK } from "@/context/sdk"
@@ -289,6 +291,7 @@ function TimelineDiffSummaryRow(props: {
   isSessionActive: () => boolean
   hasTurnDiff: (userMessageID: string, file: string) => boolean
   diffs: SummaryDiff[]
+  sessionFiles: () => string[]
   onReviewDiff?: (file: string, event: MouseEvent) => void
   onReviewAll?: () => void
   onPreviewFile?: (file: string) => void
@@ -301,6 +304,7 @@ function TimelineDiffSummaryRow(props: {
   const sdk = useSDK()
   const globalSDK = useGlobalSDK()
   const platform = usePlatform()
+  const layout = useLayout()
   const [columns, setColumns] = createSignal(4)
   const capacity = createMemo(() => columns() * 2)
   const overflow = createMemo(() => props.diffs.length > capacity())
@@ -336,6 +340,64 @@ function TimelineDiffSummaryRow(props: {
 
   const resolvedSize = (diff: SummaryDiff) => (typeof diff.size === "number" ? diff.size : statSizes[diff.file])
 
+  const [commit, setCommit] = createStore({ busy: false })
+  // Commit every file this session touched (union of all turn diffs) that is still a live Git change.
+  // Files changed only by other sessions or by the user stay out of the commit.
+  const commitSession = async () => {
+    if (commit.busy || !platform.gitStatus || !platform.gitCommit) return
+    const directory = sdk.directory
+    const sessionFiles = props.sessionFiles()
+    console.debug(`[session-commit] start session=${props.sessionID} directory=${directory} files=${sessionFiles.length}`)
+    setCommit("busy", true)
+    let release: (() => void) | undefined
+    try {
+      const status = await platform.gitStatus(directory)
+      if (!status?.branch) {
+        console.debug(`[session-commit] no branch repo=${status ? "yes" : "no"}`)
+        showToast({
+          variant: "error",
+          title: language.t("session.git.commitError"),
+          description: language.t(status ? "session.git.detached" : "session.git.noRepository"),
+        })
+        return
+      }
+      const root = status.root.replace(/\/+$/, "")
+      const live = new Set(status.files.map((entry) => entry.path))
+      const toRepo = (file: string) => (file.startsWith(`${root}/`) ? file.slice(root.length + 1) : file)
+      const paths = [...new Set(sessionFiles.map(toRepo))].filter((file) => live.has(file))
+      console.debug(
+        `[session-commit] status root=${root} branch=${status.branch} live=${live.size} matched=${paths.length} paths=${paths.join(",")}`,
+      )
+      if (!paths.length) {
+        showToast({ title: language.t("session.git.clean") })
+        return
+      }
+      const form = layout.gitForm(status.root)
+      if (form[0].busy) {
+        console.debug(`[session-commit] git form busy root=${status.root}`)
+        return
+      }
+      form[1]({ busy: true, notice: undefined })
+      release = () => form[1]("busy", false)
+      const title = sync.session.get(props.sessionID)?.title?.trim()
+      const message = title || language.t("ui.sessionTurn.diffs.summary", { count: String(paths.length) })
+      await platform.gitCommit(directory, { paths, message, branch: status.branch })
+      console.debug(`[session-commit] committed session=${props.sessionID} files=${paths.length} message=${message}`)
+      showToast({
+        variant: "success",
+        title: language.t("session.git.committed"),
+        description: language.t("session.commit.committedFiles", { count: String(paths.length), message }),
+      })
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err)
+      console.debug(`[session-commit] failed session=${props.sessionID} error=${error}`)
+      showToast({ variant: "error", title: language.t("session.git.commitError"), description: error })
+    } finally {
+      release?.()
+      setCommit("busy", false)
+    }
+  }
+
   onMount(() => {
     if (!grid) return
     const update = () => {
@@ -356,6 +418,19 @@ function TimelineDiffSummaryRow(props: {
         <div data-slot="session-turn-diffs-summary">
           <DiffChanges changes={props.diffs} />
         </div>
+        <Show when={platform.gitCommit && platform.gitStatus}>
+          <Button
+            type="button"
+            size="small"
+            variant="secondary"
+            data-slot="session-turn-diffs-commit"
+            title={language.t("session.commit.tooltip")}
+            disabled={commit.busy}
+            onClick={() => void commitSession()}
+          >
+            {language.t("session.commit.action")}
+          </Button>
+        </Show>
       </div>
       <div ref={grid} data-component="session-turn-diffs-content">
         <For each={visible()}>
@@ -584,6 +659,15 @@ export function MessageTimeline(props: {
     const diffs = user?.summary?.diffs
     return Array.isArray(diffs) && diffs.some((entry) => entry && typeof entry.file === "string" && entry.file === file)
   }
+  const sessionFiles = () => [
+    ...new Set(
+      props.userMessages.flatMap((message) =>
+        (message.summary?.diffs ?? []).flatMap((entry) =>
+          entry && typeof entry.file === "string" ? [entry.file] : [],
+        ),
+      ),
+    ),
+  ]
   const canLayout = () => active() && viewportReady()
 
   useComponentMountProfile(() => ({
@@ -2964,6 +3048,7 @@ export function MessageTimeline(props: {
                 isSessionActive={activeReactive}
                 hasTurnDiff={hasTurnDiff}
                 diffs={item().diffs}
+                sessionFiles={sessionFiles}
                 onReviewDiff={(file, event) =>
                   props.onReviewTurnDiff?.({ userMessageID: item().userMessageID, file, event })
                 }

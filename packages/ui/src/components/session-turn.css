@@ -221,14 +221,21 @@
   [data-component="session-turn-diffs-group"] [data-slot="session-turn-diffs-label"] {
     color: var(--text-weak);
     font-variant-numeric: tabular-nums;
-    font-size: var(--font-size-small);
+    /* Match the diff card filename size. */
+    font-size: calc(var(--font-size-base) - 2px);
+    line-height: 20px;
     font-weight: var(--font-weight-regular);
   }
 
-  [data-slot="session-turn-diffs-summary"] {
+  [data-component="session-turn-diffs-group"] [data-slot="session-turn-diffs-summary"] {
     display: inline-flex;
     align-items: center;
     gap: 8px;
+    flex-shrink: 0;
+    font-size: calc(var(--font-size-base) - 2px);
+  }
+
+  [data-slot="session-turn-diffs-commit"] {
     margin-left: auto;
     flex-shrink: 0;
   }
