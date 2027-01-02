@@ -268,8 +268,6 @@ const ModelVariantRow: Component<{
       }`}
       onPointerEnter={() => props.onEnter(row)}
       onPointerLeave={() => props.onLeave()}
-      onMouseEnter={() => props.onEnter(row)}
-      onMouseLeave={() => props.onLeave()}
     >
       {props.children}
       <span
@@ -417,6 +415,8 @@ const ModelVariantMenu: Component<{
           left: `${pos().left}px`,
           "z-index": VARIANT_Z,
           width: `${VARIANT_WIDTH}px`,
+          // This portal sits outside modal layers that disable pointer events on the body.
+          "pointer-events": "auto",
           "max-height": "min(360px, calc(100vh - 16px))",
           "overflow-y": "auto",
           "background-color": "var(--background-stronger)",
@@ -555,15 +555,16 @@ const ModelList: Component<{
     openTimer = window.setTimeout(() => showVariants(item, row, "hover"), delay)
   }
 
-  const leaveRow = () => {
+  const scheduleVariantClose = (from: "row" | "menu") => {
     clearOpen()
     if (!menu.key) return
     clearClose()
-    logVariant("schedule-close", { key: menu.key, delay: VARIANT_CLOSE_DELAY })
+    logVariant("schedule-close", { key: menu.key, from, delay: VARIANT_CLOSE_DELAY })
     closeTimer = window.setTimeout(() => hideVariants("leave"), VARIANT_CLOSE_DELAY)
   }
 
   const keepVariants = () => {
+    logVariant("menu-enter", { key: menu.key, pendingOpen: openTimer !== undefined, pendingClose: closeTimer !== undefined })
     clearOpen()
     clearClose()
   }
@@ -681,7 +682,9 @@ const ModelList: Component<{
               onEnter={(row) => {
                 if (hasVariant) enterRow(item, row)
               }}
-              onLeave={hasVariant ? leaveRow : () => undefined}
+              onLeave={() => {
+                if (hasVariant) scheduleVariantClose("row")
+              }}
             >
               {content}
             </ModelVariantRow>
@@ -720,7 +723,7 @@ const ModelList: Component<{
             onHighlight={(index) => setMenu("highlight", index)}
             onPick={(value) => pickVariant(open.item, value)}
             onPointerEnter={keepVariants}
-            onPointerLeave={leaveRow}
+            onPointerLeave={() => scheduleVariantClose("menu")}
             onDismiss={(reason) => hideVariants(reason)}
           />
         )}
