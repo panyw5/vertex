@@ -126,6 +126,7 @@ export const layer = Layer.effect(
           "*": "allow",
           doom_loop: "ask",
           session_launch: "ask",
+          session_control: "ask",
           external_consult_write: "ask",
           external_consult_operation: "ask",
           external_directory: {
@@ -190,6 +191,7 @@ export const layer = Layer.effect(
                 question: "allow",
                 plan_exit: "allow",
                 session_launch: "deny",
+                session_control: "deny",
                 external_consult_write: "deny",
                 external_consult_operation: "deny",
                 external_directory: {

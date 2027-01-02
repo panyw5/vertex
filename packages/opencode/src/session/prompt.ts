@@ -299,7 +299,10 @@ export const layer = Layer.effect(
     const ops = Effect.fn("SessionPrompt.ops")(function* () {
       return {
         cancel: (sessionID: SessionID) => cancel(sessionID),
-        requestDrain: (sessionID: SessionID) => requestDrain(sessionID, "background-task"),
+        requestDrain: (sessionID: SessionID, source?: "explicit-drain") =>
+          source === "explicit-drain"
+            ? state.setDrainPolicy(sessionID, "auto").pipe(Effect.andThen(scheduleDrain(sessionID, source)))
+            : requestDrain(sessionID, "background-task"),
         resolvePromptParts: (template: string) => resolvePromptParts(template),
         prompt: (input: PromptInput) => prompt(input).pipe(Effect.catch(Effect.die)),
         loop: (input: LoopInput) => loop(input),

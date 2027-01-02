@@ -61,6 +61,7 @@ export const SessionLaunchTool = Tool.define(
       })
 
       const input = {
+        controller: { sessionID: ctx.sessionID, via: "launch" as const },
         title: title?.trim(),
         workspaceID: caller.workspaceID ?? null,
         permission: caller.permission?.filter((rule) => rule.action !== "allow"),

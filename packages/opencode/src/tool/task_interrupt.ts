@@ -1,6 +1,6 @@
 import * as Tool from "./tool"
 import DESCRIPTION from "./task_interrupt.txt"
-import type { TaskPromptOps } from "./task"
+import { interruptSession, isDescendant } from "./session-interrupt"
 import { BackgroundJob } from "@/background/job"
 import { InstanceState } from "@/effect/instance-state"
 import { Session } from "@/session/session"
@@ -19,20 +19,6 @@ export const Parameters = Schema.Struct({
       "Why the current execution should stop. Send corrective instructions separately when resuming with task.",
   }),
 })
-
-function isDescendant(sessions: Session.Interface, parentID: SessionID, task: Session.Info) {
-  return Effect.gen(function* () {
-    const visited = new Set<SessionID>([task.id])
-    let current = task
-    while (current.parentID) {
-      if (current.parentID === parentID) return true
-      if (visited.has(current.parentID)) return false
-      visited.add(current.parentID)
-      current = yield* sessions.get(current.parentID)
-    }
-    return false
-  })
-}
 
 export const TaskInterruptTool = Tool.define(
   "task_interrupt",
@@ -84,41 +70,26 @@ export const TaskInterruptTool = Tool.define(
         metadata: { task_id: task.id, reason: params.reason },
       })
 
-      const live = yield* statuses.get(task.id)
-      const job = yield* background.get(task.id)
-      yield* log.info("task interruption resolved local execution", {
-        sessionID: ctx.sessionID,
-        taskSessionID: task.id,
-        status: live.type,
-        jobStatus: job?.status,
+      const ops = ctx.extra?.promptOps
+      const fields = { sessionID: ctx.sessionID, taskSessionID: task.id }
+      const interrupted = yield* interruptSession({
+        id: task.id,
+        statuses,
+        background,
+        cancel: ops?.cancel,
+        missingOps: "TaskInterruptTool requires promptOps in ctx.extra",
+        onCancel: Effect.gen(function* () {
+          yield* ctx.metadata({ title: "Interrupting child task", metadata: { task_id: task.id } })
+          yield* log.info("task interruption cancelling execution", fields)
+        }),
+        onState: (stage, state) => log.info(`task interruption ${stage}`, { ...fields, ...state }),
       })
-      if (live.type === "idle" && job?.status !== "running") {
+      if (!interrupted) {
         return {
           title: "No local task execution to interrupt",
           metadata: { task_id: task.id, interrupted: false },
           output: `task_id: ${task.id}\ninterrupted: false\nNo active execution was found on this server. History is unchanged. If another server instance is running this task, stop it there before resuming.`,
         }
-      }
-
-      const ops = ctx.extra?.promptOps as Pick<TaskPromptOps, "cancel"> | undefined
-      if (!ops?.cancel) return yield* Effect.fail(new Error("TaskInterruptTool requires promptOps in ctx.extra"))
-      yield* ctx.metadata({ title: "Interrupting child task", metadata: { task_id: task.id } })
-      yield* log.info("task interruption cancelling execution", { sessionID: ctx.sessionID, taskSessionID: task.id })
-      yield* ops.cancel(task.id)
-      // Cancellation must finish cleanup before a subsequent task(task_id=...) can restart it.
-      if (job?.status === "running") yield* background.wait({ id: task.id })
-      const after = yield* statuses.get(task.id)
-      const remaining = yield* background.get(task.id)
-      yield* log.info("task interruption verified execution", {
-        sessionID: ctx.sessionID,
-        taskSessionID: task.id,
-        status: after.type,
-        jobStatus: remaining?.status,
-      })
-      if (after.type !== "idle" || remaining?.status === "running") {
-        return yield* Effect.fail(
-          new Error("The task is still running; interruption could not be confirmed. Do not resume it yet."),
-        )
       }
 
       return {

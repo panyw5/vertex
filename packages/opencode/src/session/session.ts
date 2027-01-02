@@ -134,6 +134,7 @@ export function fromRow(row: SessionRow): Info {
   if (row.parent_id != null) result.parentID = row.parent_id
   if (row.metadata?.external) result.external = Schema.decodeUnknownSync(ExternalSession)(row.metadata.external)
   if (row.metadata?.channel) result.channel = Schema.decodeUnknownSync(SessionChannel)(row.metadata.channel)
+  if (row.metadata?.controller) result.controller = Schema.decodeUnknownSync(Controller)(row.metadata.controller)
   if (row.agent != null) result.agent = row.agent
   if (row.share_url) result.share = { url: row.share_url }
   if (row.revert != null) result.revert = row.revert
@@ -172,11 +173,12 @@ export function toRow(info: Info) {
     project_id: info.projectID,
     workspace_id: info.workspaceID,
     parent_id: info.parentID,
-    ...(info.external || info.channel
+    ...(info.external || info.channel || info.controller
       ? {
           metadata: {
             ...(info.external ? { external: info.external } : {}),
             ...(info.channel ? { channel: info.channel } : {}),
+            ...(info.controller ? { controller: info.controller } : {}),
           },
         }
       : {}),
@@ -271,6 +273,9 @@ const Model = Schema.Struct({
   variant: optionalOmitUndefined(Schema.String),
 })
 
+export const Controller = Schema.Struct({ sessionID: SessionID, via: Schema.Literal("launch") })
+export type Controller = typeof Controller.Type
+
 export const Info = Schema.Struct({
   fork: Schema.optional(
     Schema.Struct({
@@ -292,6 +297,7 @@ export const Info = Schema.Struct({
   parentID: optionalOmitUndefined(SessionID),
   external: optionalOmitUndefined(ExternalSession),
   channel: optionalOmitUndefined(SessionChannel),
+  controller: optionalOmitUndefined(Controller),
   summary: optionalOmitUndefined(Summary),
   cost: optionalOmitUndefined(Schema.Finite),
   tokens: optionalOmitUndefined(Tokens),
@@ -337,6 +343,7 @@ export const CreateInput = Schema.optional(
     agent: Schema.optional(Schema.String),
     model: Schema.optional(Model),
     channel: Schema.optional(SessionChannel),
+    controller: Schema.optional(Controller),
     permission: Schema.optional(Permission.Ruleset),
     workspaceID: Schema.optional(WorkspaceID),
   }),
@@ -608,6 +615,7 @@ export interface Interface {
   readonly create: (input?: {
     id?: SessionID
     external?: ExternalSession
+    controller?: Controller
     parentID?: SessionID
     title?: string
     agent?: string
@@ -723,6 +731,7 @@ export const layer: Layer.Layer<
     const createNext = Effect.fn("Session.createNext")(function* (input: {
       id?: SessionID
       external?: ExternalSession
+      controller?: Controller
       title?: string
       agent?: string
       model?: Schema.Schema.Type<typeof Model>
@@ -749,6 +758,7 @@ export const layer: Layer.Layer<
         workspaceID: input.workspaceID,
         parentID: input.parentID,
         external: input.external,
+        controller: input.controller,
         channel: input.channel,
         title: input.title ?? createDefaultTitle(!!input.parentID),
         agent: input.agent,
@@ -1018,6 +1028,7 @@ export const layer: Layer.Layer<
     const create = Effect.fn("Session.create")(function* (input?: {
       id?: SessionID
       external?: ExternalSession
+      controller?: Controller
       parentID?: SessionID
       title?: string
       agent?: string
@@ -1043,6 +1054,7 @@ export const layer: Layer.Layer<
       return yield* createNext({
         id: input?.id,
         external: input?.external,
+        controller: input?.controller,
         parentID: input?.parentID,
         directory: ctx.directory,
         path: sessionPath(ctx.worktree, ctx.directory),

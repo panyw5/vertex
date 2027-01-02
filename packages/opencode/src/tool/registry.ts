@@ -13,6 +13,7 @@ import { SessionTranscriptTool } from "./session_transcript"
 import { IssueQueryTool } from "./issue_query"
 import { SessionCreateTool } from "./session_create"
 import { SessionLaunchTool } from "./session_launch"
+import { SessionControlTool } from "./session_control"
 import * as AssistantTools from "./assistant"
 import { BRAIN_TOOLS } from "@/agent-backend/tool-exposure"
 import { TaskInterruptTool } from "./task_interrupt"
@@ -158,6 +159,7 @@ const BUILTINS = {
   issue_query: IssueQueryTool,
   session_create: SessionCreateTool,
   session_launch: SessionLaunchTool,
+  session_control: SessionControlTool,
   assistant_delegate: AssistantTools.Delegate,
   assistant_dispatch_session: AssistantTools.Dispatch,
   assistant_work_status: AssistantTools.Status,
@@ -278,6 +280,7 @@ export const layer: Layer.Layer<
   | Config.Service
   | Plugin.Service
   | Question.Service
+  | Permission.Service
   | Todo.Service
   | ProjectTask.Service
   | Agent.Service
@@ -636,7 +639,7 @@ export const defaultLayer = Layer.suspend(() =>
     .pipe(
       Layer.provide(Config.defaultLayer),
       Layer.provide(Plugin.defaultLayer),
-      Layer.provide(Question.defaultLayer),
+      Layer.provide(Layer.mergeAll(Question.defaultLayer, Permission.defaultLayer)),
       Layer.provide(Todo.defaultLayer),
       Layer.provide(ProjectTask.defaultLayer),
       Layer.provide(Skill.defaultLayer),

@@ -9,6 +9,10 @@ import { SessionID } from "./schema"
 
 const log = Log.create({ service: "session.context-access" })
 
+export function effectiveRules(agent: Permission.Ruleset, session: Session.Info) {
+  return Permission.merge(agent, session.permission ?? [])
+}
+
 export function containsRealPath(directory: string, target: string) {
   try {
     const relative = path.relative(realpathSync.native(directory), realpathSync.native(target))

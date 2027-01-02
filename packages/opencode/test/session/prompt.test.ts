@@ -2327,6 +2327,56 @@ it.instance("agent creates an independent empty session through session_create",
   }),
 )
 
+it.instance("session_control sends a prompt that the native target processes asynchronously", () =>
+  Effect.gen(function* () {
+    const { llm } = yield* useServerConfig(providerCfg)
+    const prompt = yield* SessionPrompt.Service
+    const sessions = yield* Session.Service
+    const caller = yield* sessions.create({
+      title: "Session control caller",
+      permission: [{ permission: "session_control", pattern: "send:*", action: "allow" }],
+    })
+    const target = yield* sessions.create({
+      title: "Session control target",
+      controller: { sessionID: caller.id, via: "launch" },
+    })
+    yield* prompt.prompt({
+      sessionID: caller.id,
+      agent: "build",
+      noReply: true,
+      parts: [{ type: "text", text: "Send a follow-up to the target" }],
+    })
+    yield* llm.tool("session_control", {
+      session_id: target.id,
+      action: { kind: "send", prompt: "Follow-up from caller" },
+    })
+    // Either runner can take the next test response; both must finish.
+    yield* llm.text("Acknowledged")
+    yield* llm.text("Acknowledged")
+    yield* prompt.loop({ sessionID: caller.id })
+    const outgoing = (yield* MessageV2.filterCompactedEffect(caller.id)).flatMap((message) => message.parts)
+    expect(outgoing.some((part) =>
+      part.type === "tool" && part.tool === "session_control" && part.state.status === "completed",
+    )).toBe(true)
+    const received = yield* pollWithTimeout(
+      MessageV2.filterCompactedEffect(target.id).pipe(
+        Effect.map((messages) =>
+          messages.some((message) => message.info.role === "assistant" && message.info.time.completed !== undefined)
+            ? messages.flatMap((message) => message.parts)
+            : undefined,
+        ),
+      ),
+      "target did not process the session_control prompt",
+    )
+    expect(received).toContainEqual(expect.objectContaining({
+      type: "text",
+      text: "Follow-up from caller",
+      metadata: expect.objectContaining({ source: "session-control", from: caller.id }),
+    }))
+    expect(received).toContainEqual(expect.objectContaining({ type: "text", text: "Acknowledged" }))
+  }),
+)
+
 for (const target of [
   { kind: "opencode", agent: "build", model: "test/test-model" },
   { kind: "acp", advisor: "codex", model: "fixture/other" },

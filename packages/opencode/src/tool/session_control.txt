@@ -1,0 +1,17 @@
+# PURPOSE
+Act on an existing session in this workspace. Use session_transcript to read message history.
+
+# PARAMETERS
+- session_id: Exact target session ID.
+- action.kind: One of the following:
+  - status: Show local execution state, pending permission requests and questions, and the latest message ID.
+  - wait: Wait for idle or attention (idle, a permission request, or a question). Defaults to attention and 60000 ms; timeout_ms may be up to 600000. On timeout, returns current status with timed_out: true.
+  - interrupt: Stop local execution without rolling back history or file changes. Optional reason is logged, not delivered. For an external consultation, requests a stop; check status to verify it has ended.
+  - send: Deliver a nonempty prompt. Defaults to queue; mode: interrupt stops native or channel execution before submitting. External consultations use their intervention message queue for either mode and must be available to accept messages.
+  - reply_permission: Reply once or reject to a pending request_id owned by the target; optional message applies to rejection. Your own rules must permit the underlying operation, and a rule requiring confirmation prompts the user. Never grants always on the target.
+  - reply_question: Reply to a pending request_id owned by the target with answers (one array per question), or set reject: true.
+
+# BEHAVIOR
+- The current session, its ancestors, and targets in a different workspace cannot be controlled.
+- The session_control permission matches `<kind>:<session_id>` for every action. For descendants and sessions you launched, a remembered approval may apply to `<kind>:*`. For other targets, only an exact remembered approval or an explicit allow rule can skip confirmation; a remembered wildcard does not apply. Deny rules take precedence over remembered approvals.
+- Send reports acceptance or scheduling, not completion of the target's response. Wait and status describe state visible to this server.

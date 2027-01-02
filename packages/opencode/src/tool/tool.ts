@@ -8,6 +8,7 @@ import { Agent } from "@/agent/agent"
 import type { FileChange } from "@/session/file-change"
 import type { SessionPrompt } from "@/session/prompt"
 import { guardMemory } from "./memory"
+import type { TaskPromptOps } from "./task"
 
 interface Metadata {
   [key: string]: any
@@ -38,9 +39,10 @@ export type Context<M extends Metadata = Metadata> = {
   sessionID: SessionID
   messageID: MessageID
   agent: string
+  agentPermission?: Permission.Ruleset
   abort: AbortSignal
   callID?: string
-  extra?: { [key: string]: unknown }
+  extra?: { [key: string]: unknown; promptOps?: Partial<TaskPromptOps> }
   messages: MessageV2.WithParts[]
   launchPrompt?(input: SessionPrompt.PromptInput): Effect.Effect<void>
   metadata(input: { title?: string; metadata?: M }): Effect.Effect<void>

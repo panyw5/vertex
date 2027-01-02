@@ -12,6 +12,7 @@ import { TestConfig } from "../fixture/config"
 import { AppFileSystem } from "@opencode-ai/core/filesystem"
 import { Plugin } from "@/plugin"
 import { Question } from "@/question"
+import { Permission } from "@/permission"
 import { Todo } from "@/session/todo"
 import { Skill } from "@/skill"
 import { Agent } from "@/agent/agent"
@@ -60,7 +61,7 @@ const registryLayer = (opts: RegistryLayerOptions = {}) =>
       Layer.provide(testInstanceStoreLayer),
       Layer.provide(configLayer),
       Layer.provide(opts.plugin ?? Plugin.defaultLayer),
-      Layer.provide(Question.defaultLayer),
+      Layer.provide(Layer.mergeAll(Question.defaultLayer, Permission.defaultLayer)),
       Layer.provide(Todo.defaultLayer),
       Layer.provide(ProjectTask.defaultLayer),
       Layer.provide(Skill.defaultLayer),
@@ -176,6 +177,7 @@ describe("tool.registry", () => {
         "bash",
         "task",
         "session_create",
+        "session_control",
         "browser_navigate",
         "browser_click",
         "browser_type",

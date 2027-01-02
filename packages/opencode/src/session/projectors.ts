@@ -120,13 +120,11 @@ export function toPartialRow(info: DeepPartial<Session.Info>) {
 
   const row = Object.fromEntries(Object.entries(obj).filter(([_, val]) => val !== undefined))
   const channel = info.channel ?? undefined
-  if (info.external !== undefined || channel !== undefined) {
-    row.metadata = {
-      ...(info.external !== undefined ? { external: info.external } : {}),
-      ...(channel !== undefined ? { channel } : {}),
-    }
+  const metadata = {
+    ...(info.external !== undefined ? { external: info.external } : {}),
+    ...(channel !== undefined ? { channel } : {}),
   }
-  return row
+  return { ...row, ...(Object.keys(metadata).length > 0 && { metadata }) }
 }
 
 export default [
@@ -161,9 +159,11 @@ export default [
         time_updated: sql`${SessionTable.time_updated}`,
         ...patch,
         ...(metadata !== undefined && {
-          metadata: sql`CASE WHEN json_extract(${SessionTable.metadata}, '$.localTransfer') = 1
-            THEN json_set(${JSON.stringify(metadata)}, '$.localTransfer', json('true'))
-            ELSE ${JSON.stringify(metadata)} END`,
+          // Replace top-level fields without dropping controller or merging channel bindings recursively.
+          metadata: sql`json_set(coalesce(${SessionTable.metadata}, '{}'), ${sql.join(
+            Object.entries(metadata).map(([key, value]) => sql`${`$.${key}`}, json(${JSON.stringify(value)})`),
+            sql`, `,
+          )})`,
         }),
       })
       .where(eq(SessionTable.id, data.sessionID))

@@ -77,6 +77,12 @@ export function setScopedRules(ref: ScopeRef, data: Ruleset) {
 // `Permission.ask` can trust its already-typed input and skip the inner
 // `decodeUnknownSync` that would otherwise throw uncaught on any structural
 // mismatch. Same pattern as `Question.Request` in PR #28570.
+export const Requirement = Schema.Struct({
+  permission: Schema.String,
+  patterns: Schema.Array(Schema.String),
+})
+export type Requirement = Schema.Schema.Type<typeof Requirement>
+
 export const Request = Schema.Struct({
   id: PermissionID,
   sessionID: SessionID,
@@ -84,6 +90,8 @@ export const Request = Schema.Struct({
   patterns: Schema.Array(Schema.String),
   metadata: Schema.Record(Schema.String, Schema.Unknown),
   always: Schema.Array(Schema.String),
+  /** Additional rule checks included in the same user confirmation. */
+  requires: Schema.optional(Schema.Array(Requirement)),
   tool: Schema.optional(
     Schema.Struct({
       messageID: MessageID,
@@ -157,22 +165,12 @@ export class NotFoundError extends Schema.TaggedErrorClass<NotFoundError>()("Per
 
 export type Error = DeniedError | RejectedError | CorrectedError
 
-export const Requirement = Schema.Struct({
-  permission: Schema.String,
-  patterns: Schema.Array(Schema.String),
-})
-export type Requirement = Schema.Schema.Type<typeof Requirement>
-
 export const AskInput = Schema.Struct({
   ...Request.fields,
   id: Schema.optional(PermissionID),
   ruleset: Ruleset,
-  /**
-   * Other permissions the same operation needs. Their rules are honoured (deny
-   * still denies), but a required prompt is merged into this single request, so
-   * one operation never asks the user twice.
-   */
-  requires: Schema.optional(Schema.Array(Requirement)),
+  /** Limit remembered approvals to exact matches, or ignore them entirely for a delegated confirmation. */
+  confirmation: Schema.optional(Schema.Literals(["exact", "interactive"])),
 }).annotate({ identifier: "PermissionAskInput" })
 export type AskInput = Schema.Schema.Type<typeof AskInput>
 
@@ -191,6 +189,7 @@ export interface Interface {
 interface PendingEntry {
   info: Request
   requires: readonly Requirement[]
+  confirmation: AskInput["confirmation"]
   owner: Token | undefined
   deferred: Deferred.Deferred<void, RejectedError | CorrectedError>
 }
@@ -214,6 +213,12 @@ export function evaluate(permission: string, pattern: string, ...rulesets: Rules
     )
   }
   return PermissionV2.evaluate(permission, pattern, ...rulesets)
+}
+
+function rememberedRules(approved: Ruleset, confirmation: AskInput["confirmation"], permission: string, pattern: string) {
+  if (confirmation === "interactive") return []
+  if (confirmation === "exact") return approved.filter((rule) => rule.permission === permission && rule.pattern === pattern)
+  return approved
 }
 
 export class Service extends Context.Service<Service, Interface>()("@opencode/Permission") {}
@@ -271,7 +276,7 @@ export const layer = Layer.effect(
       const unattended = mode ? mode !== "user" : yield* ScheduledTaskUnattended.ContextRef
       const imSource = yield* ScheduledTaskUnattended.IMContextRef
       log.info("permission execution context", { mode, unattended, imSource, permission: input.permission })
-      const { ruleset, requires = [], ...request } = input
+      const { ruleset, requires = [], confirmation, ...request } = input
       const cliPrompt = request.permission === "external_agent_tool" && request.metadata.backend === "cli"
       let needsAsk = false
       const checks = [...requires, { permission: request.permission, patterns: request.patterns }]
@@ -285,9 +290,11 @@ export const layer = Layer.effect(
       for (const [check, pattern] of checks.flatMap((item) => item.patterns.map((value) => [item, value] as const))) {
         const explicitConsultGrant = requiresExplicitConsultGrant(check.permission)
         // Remembered consult grants must respect an effective session denial (e.g. Plan).
-        const sessionRule = explicitConsultGrant || mode ? evaluate(check.permission, pattern, ruleset) : undefined
-        const rule =
-          sessionRule?.action === "deny" ? sessionRule : evaluate(check.permission, pattern, ruleset, approved)
+        const guarded = request.permission === "session_control" || confirmation !== undefined
+        const sessionRule = explicitConsultGrant || mode || guarded ? evaluate(check.permission, pattern, ruleset) : undefined
+        const rule = sessionRule?.action === "deny"
+          ? sessionRule
+          : evaluate(check.permission, pattern, ruleset, rememberedRules(approved, confirmation, check.permission, pattern))
         log.info("evaluated", { permission: check.permission, pattern, action: rule })
         const deniedByContext =
           (unattended && mode !== "auto-all" && !imSource && check.permission === "external_directory") ||
@@ -316,6 +323,7 @@ export const layer = Layer.effect(
           continue
         }
         if (rule.action === "allow") continue
+        if (guarded && (unattended || imSource)) return yield* new RejectedError()
         if (unattended || imSource) {
           log.info("turn-local unattended permission allowed", { permission: check.permission, pattern, imSource })
           continue
@@ -333,6 +341,7 @@ export const layer = Layer.effect(
         patterns: request.patterns,
         metadata: mode === "user" ? { ...request.metadata, scheduledPermissionMode: mode } : request.metadata,
         always: request.always,
+        ...(requires.length && { requires }),
         tool: request.tool,
         ...(request.delegation && { delegation: request.delegation }),
       }
@@ -346,7 +355,7 @@ export const layer = Layer.effect(
 
       const deferred = yield* Deferred.make<void, RejectedError | CorrectedError>()
       const owner = yield* RunRequest.register("permission", { ...info, id: String(id) })
-      pending.set(id, { info, requires, deferred, owner })
+      pending.set(id, { info, requires, confirmation, deferred, owner })
       return yield* Effect.ensuring(
         bus
           .publish(Event.Asked, info)
@@ -425,7 +434,9 @@ export const layer = Layer.effect(
         if (item.info.sessionID !== existing.info.sessionID) continue
         if (item.info.permission === "external_agent_tool" && item.info.metadata.backend === "cli") continue
         const ok = [...item.requires, item.info].every((check) =>
-          check.patterns.every((pattern) => evaluate(check.permission, pattern, approved).action === "allow"),
+          check.patterns.every((pattern) =>
+            evaluate(check.permission, pattern, rememberedRules(approved, item.confirmation, check.permission, pattern)).action === "allow",
+          ),
         )
         if (!ok) continue
         if (!RunRequest.cascade(String(id), item.owner)) continue

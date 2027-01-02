@@ -105,6 +105,7 @@ import {
 } from "../groups/session"
 import { ConflictError, InvalidRequestError, PermissionNotFoundError, notFound, SessionBusyError } from "../errors"
 import * as SessionError from "./session-errors"
+import { logReplyOrigin } from "./reply-origin"
 
 const log = Log.create({ service: "session.http" })
 
@@ -1658,6 +1659,7 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session", 
       payload: typeof PermissionResponsePayload.Type
     }) {
       yield* requireSession(ctx.params.sessionID)
+      yield* logReplyOrigin("session.permissionRespond", ctx.params.permissionID, ctx.payload.response)
       yield* permissionSvc.reply({ requestID: ctx.params.permissionID, reply: ctx.payload.response }).pipe(
         Effect.catchTag("Permission.NotFoundError", (error) =>
           Effect.fail(

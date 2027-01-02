@@ -1500,6 +1500,7 @@ export type PermissionConfig =
       bash?: PermissionRuleConfig
       task?: PermissionRuleConfig
       session_launch?: PermissionRuleConfig
+      session_control?: PermissionRuleConfig
       external_consult_write?: PermissionRuleConfig
       external_consult_operation?: PermissionRuleConfig
       external_directory?: PermissionRuleConfig

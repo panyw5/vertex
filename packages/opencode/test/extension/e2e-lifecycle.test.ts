@@ -29,6 +29,7 @@ import { ToolRegistry } from "@/tool/registry"
 import type { Tool } from "@/tool/tool"
 import { Plugin } from "@/plugin"
 import { Question } from "@/question"
+import { Permission } from "@/permission"
 import { Todo } from "@/session/todo"
 import { Skill } from "@/skill"
 import { Agent } from "@/agent/agent"
@@ -76,7 +77,7 @@ const registryLayer = ToolRegistry.layer.pipe(
   Layer.provide(testInstanceStoreLayer),
   Layer.provide(configLayer),
   Layer.provide(Plugin.defaultLayer),
-  Layer.provide(Question.defaultLayer),
+  Layer.provide(Layer.mergeAll(Question.defaultLayer, Permission.defaultLayer)),
   Layer.provide(Todo.defaultLayer),
   Layer.provide(ProjectTask.defaultLayer),
   Layer.provide(Skill.defaultLayer),

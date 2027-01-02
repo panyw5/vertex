@@ -18,7 +18,7 @@ import { SessionProcessor } from "./processor"
 import { PartID } from "./schema"
 import * as Log from "@opencode-ai/core/util/log"
 import { EffectBridge } from "@/effect/bridge"
-import { readRules } from "./context-access"
+import { effectiveRules, readRules } from "./context-access"
 import { SessionCodeMode } from "./code-mode"
 import { CodeModeQuery } from "./code-mode-query"
 import type { CodeModeCatalog } from "./code-mode-catalog"
@@ -94,6 +94,7 @@ export const resolve = Effect.fn("SessionTools.resolve")(function* (input: {
     extra: { model: input.model, bypassAgentCheck: input.bypassAgentCheck, promptOps: input.promptOps },
     launchPrompt: input.launchPrompt,
     agent: input.agent.name,
+    agentPermission: input.agent.permission,
     messages: input.messages,
     recordFileChange: (change) =>
       input.processor
@@ -131,7 +132,7 @@ export const resolve = Effect.fn("SessionTools.resolve")(function* (input: {
       Effect.gen(function* () {
         // Reload for every check so revocation takes effect during a running response.
         const current = yield* input.getSession(input.session.id)
-        const rules = Permission.merge(input.agent.permission, current.permission ?? [])
+        const rules = effectiveRules(input.agent.permission, current)
         const scoped = yield* readRules({
           tool: toolID,
           request: req,
